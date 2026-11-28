@@ -94,9 +94,6 @@ a { color: var(--gold-soft); }
 .stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-left: auto; }
 .stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .stat .v { font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chip-note {
-  font-size: 11px; color: var(--warn); border: 1px solid rgba(255,167,38,.35); border-radius: 4px; padding: 1px 6px;
-}
 
 /* ---------- toolbar ---------- */
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
@@ -379,6 +376,19 @@ footer a { color: var(--sub); }
       return r.json();
     }).finally(function () { clearTimeout(id); });
   }
+  // Forex trading day: the Sunday-evening open belongs to Monday, and a weekend moment looks ahead to Monday.
+  function tradingDay(sec) { var d = Math.floor(sec / 86400), wd = (d + 4) % 7; return wd === 6 ? d + 2 : wd === 0 ? d + 1 : d; }
+  function tradingWeek(sec) { return Math.floor((tradingDay(sec) + 3) / 7); }
+  // biquote's D1 series has a 2-hour Sunday candle; fold it into Monday so daily bars are real sessions
+  function mergeSundays(B) {
+    var out = [];
+    B.forEach(function (b) {
+      var t = tradingDay(b.t) * 86400, last = out[out.length - 1];
+      if (last && last.t === t) { last.h = Math.max(last.h, b.h); last.l = Math.min(last.l, b.l); last.c = b.c; last.v += b.v; }
+      else out.push({ t: t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+    });
+    return out;
+  }
   function bqRow(b) { return { t: Date.parse(b.openTime) / 1000, o: +b.open, h: +b.high, l: +b.low, c: +b.close, v: +b.tickVolume || +b.volume || 0 }; }
   function norm(rows) {
     rows.sort(function (a, b) { return a.t - b.t; });
@@ -393,7 +403,7 @@ footer a { color: var(--sub); }
   /* ================= state ================= */
   var S = {
     tf: TF[load('tf', '15m')] ? load('tf', '15m') : '15m',
-    on: {}, src: null, bars: {}, tick: null, market: null, lastTick: 0, hubUp: false,
+    on: {}, src: null, bars: {}, tick: null, market: null, lastTick: 0, hubUp: false, hubEver: false,
     snapAt: null, A: null, dirty: true, needFull: true
   };
   var saved = load('layers', {});
@@ -453,7 +463,7 @@ footer a { color: var(--sub); }
   function vwap(B, sec) {
     var out = [], pv = 0, vv = 0, key = null;
     for (var i = 0; i < B.length; i++) {
-      var b = B[i], d = Math.floor(b.t / 86400), k;
+      var b = B[i], d = tradingDay(b.t), k;
       if (sec < 3600) k = d;
       else if (sec < 86400) k = Math.floor((d + 3) / 7);
       else { var dt = new Date(b.t * 1000); k = dt.getUTCFullYear() * 12 + dt.getUTCMonth(); }
@@ -701,12 +711,15 @@ footer a { color: var(--sub); }
     var dn = sw.filter(function (s) { return s.type === 'L' && s.p < price && lo[s.i + 1] > s.p; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 3);
     return { above: up, below: dn };
   }
-  function pivotsFromDaily(D) {
+  // pivots come from the last completed session before "today" (on a weekend, that is Friday)
+  function pivotsFromDaily(D, nowSec) {
     if (!D || D.length < 3) return null;
-    var p = D[D.length - 2], P = (p.h + p.l + p.c) / 3, r = p.h - p.l;
+    var today = tradingDay(nowSec), i = D.length - 1;
+    while (i >= 0 && tradingDay(D[i].t) >= today) i--;
+    if (i < 0) return null;
+    var p = D[i], P = (p.h + p.l + p.c) / 3, r = p.h - p.l;
     var out = { P: P, R1: 2 * P - p.l, S1: 2 * P - p.h, R2: P + r, S2: P - r, R3: p.h + 2 * (P - p.l), S3: p.l - 2 * (p.h - P), PDH: p.h, PDL: p.l };
-    var wk = function (b) { return Math.floor((Math.floor(b.t / 86400) + 3) / 7); };
-    var cur = wk(D[D.length - 1]), prev = D.filter(function (b) { return wk(b) === cur - 1; });
+    var cur = tradingWeek(nowSec), prev = D.filter(function (b) { return tradingWeek(b.t) === cur - 1; });
     if (prev.length) { out.PWH = Math.max.apply(null, prev.map(function (b) { return b.h; })); out.PWL = Math.min.apply(null, prev.map(function (b) { return b.l; })); }
     return out;
   }
@@ -752,7 +765,7 @@ footer a { color: var(--sub); }
     var sw = swings(B, sn), st = structure(B, sw, sn);
     var A = {
       B: B, I: I, price: price, atr: atr, sw: sw, ms: st, sr: srZones(B, sw, atr, price), ob: orderBlocks(B, I.atr), fvg: fvgs(B, I.atr),
-      eq: equalLevels(B, sw, atr), fib: fib(B), liq: liqModel(B, price, sw), piv: pivotsFromDaily(S.bars['1D']), rating: rate(B, I)
+      eq: equalLevels(B, sw, atr), fib: fib(B), liq: liqModel(B, price, sw), piv: pivotsFromDaily(S.bars['1D'], (S.src === 'snapshot' ? S.snapAt : Date.now()) / 1000), rating: rate(B, I)
     };
     A.swp = sweeps(B, sw, sn);
     A.pools = pools(B, sw, price);
@@ -1100,15 +1113,21 @@ footer a { color: var(--sub); }
     renderMTF(); renderLadder(); renderLiq();
   }
 
+  var mtfCache = {};
+  function tfSummary(k, B) {
+    var n = B.length - 1, key = B.length + ':' + B[n].t + ':' + B[n].c + ':' + B[n].h + ':' + B[n].l;
+    if (mtfCache[k] && mtfCache[k].key === key) return mtfCache[k];
+    var I = indicators(B, TF[k].sec), c = B[n].c, R = rate(B, I);
+    var e20 = I.ema20[n], e50 = I.ema50[n], e200 = I.ema200[n];
+    var tr = e20 > e50 && (e200 == null || c > e200) ? ['Up', 'pos'] : e20 < e50 && (e200 == null || c < e200) ? ['Down', 'neg'] : ['Range', ''];
+    return (mtfCache[k] = { key: key, tr: tr, r: I.rsi[n], hs: I.hist[n], label: R.label });
+  }
   function renderMTF() {
     var rows = '';
     TFK.forEach(function (k) {
       var B = S.bars[k];
-      if (!B || B.length < 60) { rows += '<tr><td class="num">' + k + '</td><td colspan="4" class="empty">loading…</td></tr>'; return; }
-      var I = indicators(B, TF[k].sec), n = B.length - 1, c = B[n].c, R = rate(B, I);
-      var e20 = I.ema20[n], e50 = I.ema50[n], e200 = I.ema200[n];
-      var tr = e20 > e50 && (e200 == null || c > e200) ? ['Up', 'pos'] : e20 < e50 && (e200 == null || c < e200) ? ['Down', 'neg'] : ['Range', ''];
-      var r = I.rsi[n], hs = I.hist[n];
+      if (!B || B.length < 60) { rows += '<tr><td class="num">' + k + '</td><td colspan="4" class="empty">' + (S.src === 'snapshot' ? 'no data' : 'loading…') + '</td></tr>'; return; }
+      var M = tfSummary(k, B), tr = M.tr, r = M.r, hs = M.hs, R = { label: M.label };
       rows += '<tr' + (k === S.tf ? ' style="background:' + C['panel-2'] + '"' : '') + '><td class="num">' + k + '</td><td class="' + tr[1] + '">' + tr[0] + '</td><td class="r num">' + fmt(r, 1) +
         '</td><td class="r num ' + (hs >= 0 ? 'pos' : 'neg') + '">' + (hs >= 0 ? '▲' : '▼') + '</td><td class="r">' + pillLabel(R.label) + '</td></tr>';
     });
@@ -1200,7 +1219,7 @@ footer a { color: var(--sub); }
     if (S.src === 'snapshot') { setStatus('snapshot', 'Snapshot'); $('age').textContent = dayTime(S.snapAt); return; }
     if (!S.src) return;
     if (S.market === 'closed') { setStatus('closed', 'Market closed'); $('age').textContent = S.tick ? 'last quote ' + dayTime(S.tick.ts) : ''; return; }
-    if (!S.hubUp) { setStatus('offline', 'Reconnecting'); $('age').textContent = ''; return; }
+    if (!S.hubUp) { if (S.hubEver) setStatus('offline', 'Reconnecting'); else setStatus('connecting', 'Connecting'); $('age').textContent = ''; return; }
     if (!S.lastTick) { setStatus('delayed', 'Waiting for ticks'); $('age').textContent = ''; return; }
     var age = (Date.now() - S.lastTick) / 1000;
     $('age').textContent = age < 60 ? Math.round(age) + 's ago' : Math.round(age / 60) + 'm ago';
@@ -1231,7 +1250,8 @@ footer a { color: var(--sub); }
   }
   function applyTick(price, ms) {
     var B = S.bars[S.tf]; if (!B || !B.length) return;
-    var sec = TF[S.tf].sec, bucket = Math.floor(ms / 1000 / sec) * sec, last = B[B.length - 1];
+    var sec = TF[S.tf].sec, last = B[B.length - 1];
+    var bucket = S.tf === '1D' ? tradingDay(ms / 1000) * 86400 : Math.floor(ms / 1000 / sec) * sec;
     if (bucket === last.t) { last.c = price; if (price > last.h) last.h = price; if (price < last.l) last.l = price; last.v += 1; S.dirty = true; }
     else if (bucket > last.t) upsert(S.tf, { t: bucket, o: last.c, h: Math.max(last.c, price), l: Math.min(last.c, price), c: price, v: 1 });
   }
@@ -1240,26 +1260,37 @@ footer a { color: var(--sub); }
   function Hub(url) {
     var self = this; this.tries = 0;
     this.connect = function () {
-      var ws, ready = false;
+      var ws, ready = false, dead = false, last = Date.now(), pt = null, wd = null;
       try { ws = new WebSocket(url); } catch (e) { return self.retry(); }
       self.ws = ws;
-      ws.onopen = function () { ws.send(JSON.stringify({ protocol: 'json', version: 1 }) + RS); };
+      // tear down once, whatever ended the connection, then schedule exactly one reconnect
+      function drop() {
+        if (dead) return; dead = true;
+        clearInterval(pt); clearInterval(wd);
+        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+        try { ws.close(); } catch (x) {}
+        if (self.ws === ws) { S.hubUp = false; tickStatus(); self.retry(); }
+      }
+      // the server pings every 15 s; 45 s of silence means a half-open socket that will never deliver again
+      wd = setInterval(function () { if (Date.now() - last > 45000) drop(); }, 10000);
+      ws.onopen = function () { last = Date.now(); ws.send(JSON.stringify({ protocol: 'json', version: 1 }) + RS); };
       ws.onmessage = function (e) {
+        last = Date.now();
         String(e.data).split(RS).forEach(function (f) {
-          if (!f) return;
+          if (!f || dead) return;
           var m; try { m = JSON.parse(f); } catch (x) { return; }
           if (!ready) {
-            if (m.error) { try { ws.close(); } catch (x) {} return; }
-            ready = true; self.tries = 0; S.hubUp = true;
-            self.pt = setInterval(function () { self.raw({ type: 6 }); }, 15000);
+            if (m.error) { drop(); return; }
+            ready = true; self.tries = 0; S.hubUp = true; S.hubEver = true;
+            pt = setInterval(function () { self.raw({ type: 6 }); }, 15000);
             onHubOpen(); return;
           }
           if (m.type === 1 && hubHandlers[m.target]) hubHandlers[m.target].apply(null, m.arguments || []);
-          else if (m.type === 7) { try { ws.close(); } catch (x) {} }
+          else if (m.type === 7) drop();
         });
       };
-      ws.onclose = function () { clearInterval(self.pt); S.hubUp = false; tickStatus(); self.retry(); };
-      ws.onerror = function () { try { ws.close(); } catch (e) {} };
+      ws.onclose = drop;
+      ws.onerror = drop;
     };
     this.retry = function () { var d = Math.min(30000, 1000 * Math.pow(2, self.tries++)); setTimeout(self.connect, d); };
     this.raw = function (o) { if (self.ws && self.ws.readyState === 1) self.ws.send(JSON.stringify(o) + RS); };
@@ -1271,7 +1302,8 @@ footer a { color: var(--sub); }
     ReceiveCandle: function (c) {
       if (!c || c.symbol !== SYMBOL) return;
       var tf = TFK.find(function (x) { return TF[x].bq === c.interval; });
-      if (tf) upsert(tf, bqRow(c));
+      if (tf === '1D') reloadTf('1D');
+      else if (tf) upsert(tf, bqRow(c));
     },
     ReceiveSubscriptionState: function (list) {
       (list || []).forEach(function (x) { if (x && x.symbol === SYMBOL && x.state) S.market = x.state; });
@@ -1285,44 +1317,77 @@ footer a { color: var(--sub); }
     hub.call('SubscribeCandles', [[SYMBOL], TF[S.tf].bq]);
     candleSub = S.tf;
   }
+  function liveRecently() { return Date.now() - S.lastTick < 60000; }
   function setTick(k) {
     var bid = +k.bid, ask = +k.ask;
     S.tick = { bid: bid, ask: ask, mid: +k.mid || (bid + ask) / 2, high: +k.high, low: +k.low, pct: +k.dayDiffPercent,
       spread: +k.spread || ask - bid, ts: Date.parse(k.timestamp || k.lastQuoteAt) || Date.now() };
-    if (k.marketState) S.market = k.marketState;
+    // a REST poll can lag the stream; while ticks are flowing the stream decides whether the market is open
+    if (k.marketState && !liveRecently()) S.market = k.marketState;
   }
   function onTick(k) {
+    var prevTs = S.tick ? S.tick.ts : 0;
     setTick(k);
-    // the hub replays the last known quote on subscribe; only fresh quotes count as live
-    if (Date.now() - S.tick.ts < 120000) { S.market = 'open'; S.lastTick = Date.now(); applyTick(S.tick.mid, S.tick.ts); }
+    // the hub replays the last known quote on subscribe: a quote counts as live when it is newer than the
+    // one we already hold, or recent by the clock (the device clock can be off, so it is not the only test)
+    var fresh = (prevTs && S.tick.ts > prevTs) || Math.abs(Date.now() - S.tick.ts) < 120000;
+    if (fresh) { S.market = 'open'; S.lastTick = Date.now(); applyTick(S.tick.mid, S.tick.ts); }
     renderHeader(); tickStatus();
+  }
+  // bars can stop one tick short of the final quote; when the market is quiet, end each last bar on that quote
+  function quoteIntoBars() {
+    var t = S.tick; if (!t || !isFinite(t.mid) || liveRecently()) return;
+    var q = t.ts / 1000;
+    TFK.forEach(function (k) {
+      var B = S.bars[k]; if (!B || !B.length) return;
+      var last = B[B.length - 1];
+      var inside = k === '1D' ? tradingDay(q) * 86400 === last.t : q >= last.t && q < last.t + TF[k].sec;
+      if (!inside || last.c === t.mid) return;
+      last.c = t.mid; if (t.mid > last.h) last.h = t.mid; if (t.mid < last.l) last.l = t.mid;
+      if (k === S.tf) S.dirty = true;
+    });
   }
 
   /* ================= data loading ================= */
+  function prepBars(tf, rows) { var B = norm(rows.map(bqRow)); return tf === '1D' ? mergeSundays(B) : B; }
   function loadBars(tf) {
-    return getJSON(BQ + '/' + SYMBOL + '/ohlc?interval=' + TF[tf].bq + '&limit=1000').then(function (j) { return norm((j.bars || []).map(bqRow)); });
+    return getJSON(BQ + '/' + SYMBOL + '/ohlc?interval=' + TF[tf].bq + '&limit=1000').then(function (j) { return prepBars(tf, j.bars || []); });
   }
   function mergeBars(k, B) {
     var cur = S.bars[k];
     if (cur && cur.length && B.length && cur[cur.length - 1].t > B[B.length - 1].t) B.push(cur[cur.length - 1]);
     S.bars[k] = B;
+    quoteIntoBars();
+    // the chart must be redrawn from the new array, or it drifts from the analysis built on it
+    if (k === S.tf) { S.needFull = true; S.dirty = true; }
+    if (k === '1D') S.dirty = true;
   }
-  function loadQuote() { return getJSON(BQ + '/' + SYMBOL).then(function (k) { setTick(k); renderHeader(); tickStatus(); }); }
-  function loadOthers() {
-    TFK.forEach(function (k) {
-      if (k === S.tf) return;
-      loadBars(k).then(function (B) { mergeBars(k, B); if (k === '1D') S.dirty = true; scheduleSide(); }).catch(function () {});
-    });
-  }
+  function reloadTf(k) { loadBars(k).then(function (B) { mergeBars(k, B); scheduleSide(); }).catch(function () {}); }
+  function loadQuote() { return getJSON(BQ + '/' + SYMBOL).then(function (k) { setTick(k); quoteIntoBars(); renderHeader(); tickStatus(); }); }
+  function loadOthers() { TFK.forEach(function (k) { if (k !== S.tf) reloadTf(k); }); }
 
   function showChart() { $('loading').hidden = true; }
+  function chartMessage(html) {
+    $('loading').hidden = false; $('loadingText').innerHTML = html;
+    var r = $('retryTf'); if (r) r.addEventListener('click', function () { selectTf(S.tf); });
+  }
   function selectTf(tf) {
     S.tf = tf; store('tf', tf);
     Array.prototype.forEach.call($('tfs').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.tf === tf)); });
-    var go = function () { S.needFull = true; recompute(true); fitRecent(); };
-    if (S.bars[tf] && S.bars[tf].length) go();
+    // fit the view once per switch; a later refresh of the same data must not undo the viewer's zoom
+    var fitted = false;
+    var go = function () { S.needFull = true; recompute(true); if (!fitted) { fitRecent(); fitted = true; } showChart(); };
+    var have = S.bars[tf] && S.bars[tf].length >= 30;
+    if (have) go();
+    else chartMessage(S.src === 'snapshot' ? 'This snapshot has no ' + tf + ' candles.' : 'Loading ' + tf + ' candles…');
     if (S.src === 'snapshot') return;
-    loadBars(tf).then(function (B) { mergeBars(tf, B); if (S.tf === tf) go(); }).catch(function () {});
+    loadBars(tf).then(function (B) {
+      mergeBars(tf, B);
+      if (S.tf !== tf) return;
+      if (B.length >= 30) go(); else if (!have) chartMessage('biquote returned too few ' + tf + ' candles to analyse.');
+    }).catch(function () {
+      if (S.tf === tf && !have) chartMessage('Couldn’t load ' + tf + ' candles from biquote.io.<br><button class="iconbtn" id="retryTf" type="button">Try again</button>');
+    });
     subCandles();
   }
   function fitRecent() {
@@ -1331,8 +1396,9 @@ footer a { color: var(--sub); }
     ts.setVisibleLogicalRange({ from: B.length - n, to: B.length + 12 });
   }
 
-  var timers = false;
+  var timers = false, bootRetry = null;
   function boot() {
+    clearTimeout(bootRetry);
     setStatus('connecting', 'Connecting'); $('loading').hidden = false;
     $('loadingText').textContent = 'Connecting to biquote.io…';
     loadBars(S.tf).then(function (B) {
@@ -1349,9 +1415,10 @@ footer a { color: var(--sub); }
   function snapshot() {
     return getJSON('snapshot.json', 8000).then(function (j) {
       S.src = 'snapshot'; S.snapAt = j.fetchedAt;
-      TFK.forEach(function (k) { if (j.candles[k]) S.bars[k] = norm(j.candles[k].map(bqRow)); });
-      if (j.quote) setTick(j.quote);
+      TFK.forEach(function (k) { if (j.candles[k]) S.bars[k] = prepBars(k, j.candles[k]); });
+      if (j.quote) { setTick(j.quote); quoteIntoBars(); }
       tickStatus();
+      if (!S.bars[S.tf] || S.bars[S.tf].length < 30) { S.tf = TFK.find(function (k) { return S.bars[k] && S.bars[k].length >= 30; }) || S.tf; selectTfButtons(); }
       $('srcNote').textContent = 'biquote.io · MT5 feed · snapshot';
       var bn = $('banner');
       bn.innerHTML = '<span><b>Snapshot from ' + dayTime(j.fetchedAt) + '.</b> Claude’s viewer blocks live market connections, so this copy can’t stream. ' +
@@ -1360,11 +1427,15 @@ footer a { color: var(--sub); }
       bn.querySelector('.x').addEventListener('click', function () { bn.hidden = true; });
       recompute(true); fitRecent(); showChart();
     }).catch(function () {
+      // no snapshot beside the page means this is the live page: keep trying on our own
       setStatus('offline', 'Offline');
-      $('loadingText').innerHTML = 'Couldn’t reach biquote.io from this network.<br><button class="iconbtn" id="retry" type="button">Try again</button>';
+      $('loadingText').innerHTML = 'Couldn’t reach biquote.io from this network. Retrying in 20 s.<br><button class="iconbtn" id="retry" type="button">Try again now</button>';
       $('retry').addEventListener('click', boot);
+      bootRetry = setTimeout(boot, 20000);
     });
   }
+
+  function selectTfButtons() { Array.prototype.forEach.call($('tfs').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.tf === S.tf)); }); }
 
   /* ================= controls ================= */
   TFK.forEach(function (k) {

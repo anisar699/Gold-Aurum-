@@ -22,6 +22,7 @@ XAU/USD (gold vs US dollar) analysis and short-duration scalping-setup assistant
 | `docker-compose.yml` | One-command backend start (optionally with a free Cloudflare HTTPS tunnel) |
 | `docs/` | Setup, build, data-licensing notes, test report, limitations, Roman Urdu user guide |
 | `web/xau-live.html` | Standalone live XAU/USD technical-analysis chart for any browser (no backend needed): biquote.io MT5 feed, S/R, pivots, liquidation heatmap, liquidity sweeps, SMC structure, indicators |
+| `web/tests/`, `web/tools/` | Checks for the live chart (indicators vs a reference library, marking audit, market-time rules, stream/history/UI regressions, script integrity, screenshots; `cd web/tests && npm install && npm test`) and the artifact/snapshot build scripts |
 | `.github/workflows/ci.yml` | CI: backend tests, app typecheck/lint/tests, Android APK build artifact |
 
 ## Architecture

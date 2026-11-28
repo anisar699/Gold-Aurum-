@@ -150,7 +150,7 @@ a { color: var(--gold-soft); }
 
 /* layer menu */
 .pop {
-  position: fixed; z-index: 60; width: 318px; max-width: calc(100vw - 24px);
+  position: fixed; z-index: 120; width: 318px; max-width: calc(100vw - 24px);
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 6px;
   box-shadow: 0 16px 40px rgba(0,0,0,.55);
 }
@@ -271,6 +271,33 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
 .statusbar a { color: var(--sub); }
 .statusbar .end { margin-left: auto; }
 
+/* ---------- full view: the chart alone fills the screen; tools slide in from the top ---------- */
+.ghost[aria-pressed="true"] { color: #17130a; background: var(--gold); border-color: var(--gold); }
+body.full { overflow: hidden; }
+body.full .chart-wrap { position: fixed; inset: 0; z-index: 90; height: auto; border: 0; }
+body.full .tools {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 95; overflow: visible; flex-wrap: wrap;
+  padding: calc(7px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 7px max(12px, env(safe-area-inset-left, 0px));
+  background: rgba(16,15,12,.94); border-bottom: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  transition: transform .2s ease, opacity .2s ease;
+}
+body.full.idle .tools { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+body.full .legend { top: calc(10px + env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); }
+.handle {
+  position: fixed; z-index: 96; top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(80px + env(safe-area-inset-right, 0px));
+  display: none; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 99px; cursor: pointer; font-size: 11.5px;
+  color: var(--sub); background: rgba(37,34,28,.85); border: 1px solid var(--line);
+}
+.handle:hover { color: var(--fg); }
+.handle svg { width: 10px; height: 10px; }
+body.full.idle .handle { display: inline-flex; }
+.toast {
+  position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 110;
+  max-width: calc(100vw - 32px); padding: 8px 14px; border-radius: 8px; font-size: 12.5px; color: var(--fg); text-align: center;
+  background: rgba(37,34,28,.96); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.45);
+}
+.toast kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel); color: var(--gold-soft); }
+
 /* ---------- smaller screens: the frame flows, panel stacks under the chart ---------- */
 @media (max-width: 1080px) {
   html, body { height: auto; }
@@ -333,7 +360,8 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
     <div id="menus"></div>
     <span class="sep"></span>
     <div class="seg" id="presets" role="group" aria-label="Layer presets"></div>
-    <button class="ghost push" id="fit" type="button"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg>Reset view</button>
+    <button class="ghost push" id="full" type="button" aria-pressed="false" title="Full view (F)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4.5 1H1v3.5M7.5 1H11v3.5M11 7.5V11H7.5M1 7.5V11h3.5"/></svg><span id="fullLabel">Full view</span></button>
+    <button class="ghost" id="fit" type="button"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg>Reset view</button>
   </nav>
 
   <div class="notice" id="banner" role="status" hidden></div>
@@ -402,6 +430,8 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
   </footer>
 </div>
 <div class="pop" id="pop" role="dialog" aria-modal="false" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<button class="handle" id="handle" type="button" aria-label="Show chart tools"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>Tools</button>
 
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"></script>
 <script>
@@ -1619,7 +1649,62 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
     Array.prototype.forEach.call($('pop').querySelectorAll('.opt'), function (b) { b.setAttribute('aria-pressed', String(S.on[b.dataset.id])); });
   });
   document.addEventListener('click', closeMenu);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && openGroup) { var b = menuBtns[openGroup]; closeMenu(); b.focus(); } });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && openGroup) { var b = menuBtns[openGroup]; closeMenu(); b.focus(); return; }
+    if (e.key === 'Escape' && isFull()) { setFull(false); return; }
+    var t = e.target && e.target.tagName;
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && t !== 'INPUT' && t !== 'TEXTAREA') { e.preventDefault(); setFull(!isFull()); }
+  });
+
+  /* ---------- full view: chart only, browser fullscreen when the frame allows it ---------- */
+  var idleTimer = null, toastTimer = null, inFs = false, toolsHover = false, toolsEl = document.querySelector('.tools');
+  // a real mouse over the tools keeps them open; touch leaves a sticky :hover behind, so it does not count
+  // phones send a synthetic "mouse" enter after a tap, so hover only counts where the device really hovers
+  var canHover = window.matchMedia ? matchMedia('(hover: hover)').matches : true;
+  toolsEl.addEventListener('pointerenter', function (e) { if (canHover && e.pointerType === 'mouse') toolsHover = true; });
+  toolsEl.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') toolsHover = false; });
+  function isFull() { return document.body.classList.contains('full'); }
+  function toast(html, ms) {
+    var t = $('toast'); t.innerHTML = html; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, ms || 3500);
+  }
+  function wake() {
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () {
+      if (!isFull()) return;
+      // keep the tools while they are in use: mouse over them, a menu open, or keyboard focus inside
+      if (openGroup || toolsHover || toolsEl.querySelector(':focus-visible')) { wake(); return; }
+      document.body.classList.add('idle');
+    }, 2500);
+  }
+  function setFull(on) {
+    if (on === isFull()) return;
+    closeMenu();
+    document.body.classList.toggle('full', on);
+    $('full').setAttribute('aria-pressed', String(on));
+    $('fullLabel').textContent = on ? 'Exit full view' : 'Full view';
+    if (on) {
+      wake();
+      toast(matchMedia('(hover: none)').matches ? 'Full view · tap <b>Tools</b> at the top for timeframes, layers and exit'
+        : 'Full view · <kbd>Esc</kbd> or <kbd>F</kbd> to exit · move the pointer to the top for tools');
+      var el = document.documentElement;
+      try { var r = el.requestFullscreen && el.requestFullscreen({ navigationUI: 'hide' }); if (r && r.catch) r.catch(function () {}); } catch (x) {}
+    } else {
+      clearTimeout(idleTimer); document.body.classList.remove('idle'); $('toast').hidden = true;
+      if (document.fullscreenElement && document.exitFullscreen) { try { var q = document.exitFullscreen(); if (q && q.catch) q.catch(function () {}); } catch (x) {} }
+    }
+  }
+  document.addEventListener('fullscreenchange', function () {
+    if (document.fullscreenElement) inFs = true;
+    else if (inFs) { inFs = false; setFull(false); }   // the browser's own Esc ends full view too
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (isFull() && (e.clientY < 72 || toolsHover)) wake();
+  });
+  $('full').addEventListener('click', function () { setFull(!isFull()); });
+  $('handle').addEventListener('click', wake);
+  document.addEventListener('touchstart', function (e) { if (isFull() && e.touches[0] && e.touches[0].clientY < 72) wake(); }, { passive: true });
   window.addEventListener('resize', closeMenu);
   document.querySelector('.tools').addEventListener('scroll', closeMenu);
 

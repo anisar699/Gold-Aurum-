@@ -21,7 +21,7 @@ XAU/USD (gold vs US dollar) analysis and short-duration scalping-setup assistant
 | `mt5/AurumBridge.mq5` | Optional MetaTrader 5 expert advisor that sends your broker's (e.g. Exness) quotes for price comparison |
 | `docker-compose.yml` | One-command backend start (optionally with a free Cloudflare HTTPS tunnel) |
 | `docs/` | Setup, build, data-licensing notes, test report, limitations, Roman Urdu user guide |
-| `web/xau-live.html` | Standalone live XAU/USD technical-analysis chart for any browser (no backend needed): OKX feed, S/R, pivots, liquidation heatmap + real liquidations, SMC structure, indicators |
+| `web/xau-live.html` | Standalone live XAU/USD technical-analysis chart for any browser (no backend needed): biquote.io MT5 feed, S/R, pivots, liquidation heatmap, liquidity sweeps, SMC structure, indicators |
 | `.github/workflows/ci.yml` | CI: backend tests, app typecheck/lint/tests, Android APK build artifact |
 
 ## Architecture

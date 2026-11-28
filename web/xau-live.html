@@ -88,6 +88,7 @@ a { color: var(--gold-soft); }
 .status[data-s="live"] .dot { background: var(--up); box-shadow: 0 0 0 0 rgba(38,166,154,.6); animation: pulse 2s infinite; }
 .status[data-s="delayed"] .dot, .status[data-s="snapshot"] .dot { background: var(--warn); }
 .status[data-s="offline"] .dot { background: var(--down); }
+.status[data-s="closed"] .dot { background: var(--sub); }
 .status .age { color: var(--muted); font-weight: 500; letter-spacing: 0; text-transform: none; font-family: var(--font-mono); }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(38,166,154,.55); } 70% { box-shadow: 0 0 0 7px rgba(38,166,154,0); } 100% { box-shadow: 0 0 0 0 rgba(38,166,154,0); } }
 .stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-left: auto; }
@@ -219,19 +220,19 @@ footer a { color: var(--sub); }
     <div class="brand">
       <span class="mark">AURUM</span>
       <span class="pair">XAU/USD</span>
-      <span class="src" id="srcNote">Gold · live feed</span>
+      <span class="src" id="srcNote">biquote.io · MT5 feed</span>
     </div>
     <div class="quote">
       <span class="price" id="price">—</span>
       <span class="chg num" id="chg"></span>
     </div>
     <span class="status" id="status" data-s="connecting"><span class="dot"></span><span id="statusText">Connecting</span><span class="age" id="age"></span></span>
-    <span class="chip-note" id="weekend" hidden>Spot market closed · perpetual trades 24/7</span>
     <div class="stats">
-      <div class="stat"><span class="lbl">24h High</span><span class="v" id="h24">—</span></div>
-      <div class="stat"><span class="lbl">24h Low</span><span class="v" id="l24">—</span></div>
-      <div class="stat"><span class="lbl">Open interest</span><span class="v" id="oi">—</span></div>
-      <div class="stat"><span class="lbl">Funding</span><span class="v" id="fund">—</span></div>
+      <div class="stat"><span class="lbl">Bid</span><span class="v" id="bid">—</span></div>
+      <div class="stat"><span class="lbl">Ask</span><span class="v" id="ask">—</span></div>
+      <div class="stat"><span class="lbl">Spread</span><span class="v" id="spr">—</span></div>
+      <div class="stat"><span class="lbl">Day high</span><span class="v" id="dh">—</span></div>
+      <div class="stat"><span class="lbl">Day low</span><span class="v" id="dl">—</span></div>
       <div class="stat"><span class="lbl">ATR 14</span><span class="v" id="atrv">—</span></div>
     </div>
   </header>
@@ -287,17 +288,20 @@ footer a { color: var(--sub); }
       </section>
 
       <section class="card">
-        <h2><span class="lbl">Liquidations</span><span class="hint" id="liqHint">OKX · last 24h</span></h2>
-        <div id="liqReal"></div>
-        <div class="lbl sub-h">Estimated liquidation pockets</div>
+        <h2><span class="lbl">Liquidity</span><span class="hint">pockets · pools · sweeps</span></h2>
+        <div class="lbl">Estimated liquidation pockets</div>
         <div class="pockets" id="pockets"></div>
+        <div class="lbl sub-h">Resting liquidity (untaken highs / lows)</div>
+        <div id="pools"></div>
+        <div class="lbl sub-h">Recent liquidity sweeps</div>
+        <div id="sweeps"></div>
       </section>
     </aside>
   </main>
 
   <footer>
-    <span id="feedNote">Price: OKX XAU-USDT perpetual, which tracks spot XAU/USD within a few dollars.</span>
-    <span>Liquidation pockets are modelled from volume and 10–100x leverage, not exchange data. Bubbles are real OKX liquidations.</span>
+    <span id="feedNote">Price: biquote.io XAUUSD, a MetaTrader 5 broker feed (mid price, tick volume).</span>
+    <span>Liquidation pockets are modelled from tick volume and 10–100x leverage. Spot gold has no public liquidation data.</span>
     <span>Analysis aid only, not financial advice.</span>
     <span>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></span>
   </footer>
@@ -310,17 +314,15 @@ footer a { color: var(--sub); }
 
   /* ================= config ================= */
   var LIVE_URL = 'https://raw.githack.com/anisar699/Gold-Aurum-/ccr-05b9fa79-o8s8br/web/xau-live.html';
-  var INST = 'XAU-USDT-SWAP', FAMILY = 'XAU-USDT', CTVAL = 0.001;
-  var OKX = 'https://www.okx.com/api/v5';
-  var WS_PUB = 'wss://ws.okx.com/ws/v5/public', WS_BIZ = 'wss://ws.okx.com/ws/v5/business';
-  var BN = 'https://data-api.binance.vision/api/v3', BN_WS = 'wss://data-stream.binance.vision/stream?streams=';
+  var SYMBOL = 'XAUUSD', BQ = 'https://biquote.io/api', HUB = 'wss://biquote.io/hubs/tick';
   var TF = {
-    '1m':  { okx: '1m',    bn: '1m',  sec: 60 },
-    '5m':  { okx: '5m',    bn: '5m',  sec: 300 },
-    '15m': { okx: '15m',   bn: '15m', sec: 900 },
-    '1H':  { okx: '1H',    bn: '1h',  sec: 3600 },
-    '4H':  { okx: '4H',    bn: '4h',  sec: 14400 },
-    '1D':  { okx: '1Dutc', bn: '1d',  sec: 86400 }
+    '1m':  { bq: '1m',  sec: 60 },
+    '5m':  { bq: '5m',  sec: 300 },
+    '15m': { bq: '15m', sec: 900 },
+    '30m': { bq: '30m', sec: 1800 },
+    '1H':  { bq: '1h',  sec: 3600 },
+    '4H':  { bq: '4h',  sec: 14400 },
+    '1D':  { bq: '1d',  sec: 86400 }
   };
   var TFK = Object.keys(TF);
   var TZ = -new Date().getTimezoneOffset() * 60;   // chart shows the viewer's local time
@@ -333,7 +335,7 @@ footer a { color: var(--sub); }
     { id: 'fib',    g: 'g-levels', name: 'Fibonacci', sw: '--violet', on: false },
     { id: 'vp',     g: 'g-levels', name: 'Volume profile', sw: '--info', on: true },
     { id: 'heat',   g: 'g-liq', name: 'Liquidation heatmap', sw: '--warn', on: true },
-    { id: 'liq',    g: 'g-liq', name: 'Liquidations (real)', sw: '--down', on: true },
+    { id: 'swp',    g: 'g-liq', name: 'Liquidity sweeps', sw: '--down', on: true },
     { id: 'eq',     g: 'g-liq', name: 'Equal highs/lows', sw: '--gold-soft', on: true },
     { id: 'ms',     g: 'g-smc', name: 'BOS / CHoCH', sw: '--fg', on: true },
     { id: 'ob',     g: 'g-smc', name: 'Order blocks', sw: '--up', on: true },
@@ -377,9 +379,7 @@ footer a { color: var(--sub); }
       return r.json();
     }).finally(function () { clearTimeout(id); });
   }
-  function okx(path) { return getJSON(OKX + path).then(function (j) { if (j.code !== '0') throw new Error('OKX ' + j.code + ' ' + j.msg); return j.data; }); }
-  function okxRow(r) { return { t: +r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[6] }; }
-  function bnRow(r) { return { t: r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }; }
+  function bqRow(b) { return { t: Date.parse(b.openTime) / 1000, o: +b.open, h: +b.high, l: +b.low, c: +b.close, v: +b.tickVolume || +b.volume || 0 }; }
   function norm(rows) {
     rows.sort(function (a, b) { return a.t - b.t; });
     var out = [];
@@ -390,17 +390,11 @@ footer a { color: var(--sub); }
     }
     return out;
   }
-  function liqRow(d) {
-    var side = d.posSide === 'long' || d.posSide === 'short' ? d.posSide : (d.side === 'sell' ? 'long' : 'short');
-    var px = +d.bkPx;
-    return { t: +d.ts / 1000, px: px, side: side, usd: +d.sz * CTVAL * px, id: d.ts + ':' + d.bkPx + ':' + d.sz };
-  }
-
   /* ================= state ================= */
   var S = {
     tf: TF[load('tf', '15m')] ? load('tf', '15m') : '15m',
-    on: {}, src: null, bars: {}, liqs: [], liqIds: {}, tick: null, oi: null, funding: null,
-    lastMsg: 0, snapAt: null, A: null, dirty: true, needFull: true
+    on: {}, src: null, bars: {}, tick: null, market: null, lastTick: 0, hubUp: false,
+    snapAt: null, A: null, dirty: true, needFull: true
   };
   var saved = load('layers', {});
   LAYERS.forEach(function (l) { S.on[l.id] = saved[l.id] == null ? l.on : !!saved[l.id]; });
@@ -688,6 +682,25 @@ footer a { color: var(--sub); }
     }
     return { segs: segs, prof: prof, bin: bin, maxW: maxW, maxSeg: maxSeg || 1, above: pockets('short'), below: pockets('long') };
   }
+  // a wick that runs a confirmed swing high/low and closes back inside = stops taken, liquidity swept
+  function sweeps(B, sw, n) {
+    var out = [], lastH = null, lastL = null, si = 0;
+    for (var i = 0; i < B.length; i++) {
+      while (si < sw.length && sw[si].i + n <= i) { var s = sw[si++]; if (s.type === 'H') lastH = { i: s.i, p: s.p, done: false }; else lastL = { i: s.i, p: s.p, done: false }; }
+      var b = B[i];
+      if (lastH && !lastH.done && b.h > lastH.p) { if (b.c < lastH.p) out.push({ i: i, from: lastH.i, p: lastH.p, ext: b.h, side: 'buy' }); lastH.done = true; }
+      if (lastL && !lastL.done && b.l < lastL.p) { if (b.c > lastL.p) out.push({ i: i, from: lastL.i, p: lastL.p, ext: b.l, side: 'sell' }); lastL.done = true; }
+    }
+    return out.slice(-12);
+  }
+  function pools(B, sw, price) {
+    var n = B.length, hi = new Array(n + 1), lo = new Array(n + 1), i;
+    hi[n] = -Infinity; lo[n] = Infinity;
+    for (i = n - 1; i >= 0; i--) { hi[i] = Math.max(hi[i + 1], B[i].h); lo[i] = Math.min(lo[i + 1], B[i].l); }
+    var up = sw.filter(function (s) { return s.type === 'H' && s.p > price && hi[s.i + 1] < s.p; }).sort(function (a, b) { return a.p - b.p; }).slice(0, 3);
+    var dn = sw.filter(function (s) { return s.type === 'L' && s.p < price && lo[s.i + 1] > s.p; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 3);
+    return { above: up, below: dn };
+  }
   function pivotsFromDaily(D) {
     if (!D || D.length < 3) return null;
     var p = D[D.length - 2], P = (p.h + p.l + p.c) / 3, r = p.h - p.l;
@@ -741,6 +754,8 @@ footer a { color: var(--sub); }
       B: B, I: I, price: price, atr: atr, sw: sw, ms: st, sr: srZones(B, sw, atr, price), ob: orderBlocks(B, I.atr), fvg: fvgs(B, I.atr),
       eq: equalLevels(B, sw, atr), fib: fib(B), liq: liqModel(B, price, sw), piv: pivotsFromDaily(S.bars['1D']), rating: rate(B, I)
     };
+    A.swp = sweeps(B, sw, sn);
+    A.pools = pools(B, sw, price);
     A.vp = visibleProfile(B);
     return A;
   }
@@ -996,8 +1011,9 @@ footer a { color: var(--sub); }
         ctx.fillText(b.kind, (x0 + x1) / 2, y + (b.dir === 1 ? -2 : 2));
       });
       ctx.textAlign = 'center';
+      var swept = {}; if (S.on.swp) A.swp.forEach(function (x) { swept[x.i] = 1; });
       A.sw.slice(-18).forEach(function (s) {
-        if (!s.lab || s.i < vr.from || s.i > vr.to) return;
+        if (!s.lab || s.i < vr.from || s.i > vr.to || swept[s.i]) return;
         var x = X(s.i), y = Y(s.p); if (x == null || y == null) return;
         ctx.font = '600 9.5px ' + MONO;
         ctx.fillStyle = s.lab === 'HH' || s.lab === 'HL' ? rgba(C.up, 0.95) : rgba(C.down, 0.95);
@@ -1006,19 +1022,20 @@ footer a { color: var(--sub); }
       });
       ctx.textAlign = 'left';
     }
-    // real liquidations from OKX as bubbles at the bankruptcy price
-    if (S.on.liq && S.liqs.length && B.length) {
-      var t0 = B[0].t, sec = TF[S.tf].sec;
-      S.liqs.forEach(function (q) {
-        if (q.t < t0) return;
-        var idx = bsearch(B, q.t); if (idx < vr.from - 1 || idx > vr.to + 1) return;
-        var x = X(idx), y = Y(q.px); if (x == null || y == null) return;
-        var r = clamp(2 + 3 * Math.log10(Math.max(1, q.usd / 500)), 2, 16);
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = q.side === 'long' ? rgba(C.down, 0.5) : rgba(C.up, 0.5); ctx.fill();
-        ctx.strokeStyle = q.side === 'long' ? rgba(C.down, 0.95) : rgba(C.up, 0.95); ctx.lineWidth = 1; ctx.stroke();
-      });
-    }
+    // liquidity sweeps: dotted line from the swept swing to the wick, arrow at the wick tip
+    if (S.on.swp) A.swp.forEach(function (s) {
+      if (s.i < vr.from - 2 || s.i > vr.to + 2) return;
+      var x = X(s.i), x0 = X(s.from), y = Y(s.p), ye = Y(s.ext); if (x == null || x0 == null || y == null || ye == null) return;
+      var col = s.side === 'buy' ? C.down : C.up, up = s.side === 'buy';
+      ctx.strokeStyle = rgba(col, 0.85); ctx.lineWidth = 1; ctx.setLineDash([1, 2]);
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = col; ctx.beginPath();
+      if (up) { ctx.moveTo(x - 4, ye - 10); ctx.lineTo(x + 4, ye - 10); ctx.lineTo(x, ye - 4); }
+      else { ctx.moveTo(x - 4, ye + 10); ctx.lineTo(x + 4, ye + 10); ctx.lineTo(x, ye + 4); }
+      ctx.closePath(); ctx.fill();
+      ctx.font = '700 9.5px ' + MONO; ctx.textAlign = 'center'; ctx.textBaseline = up ? 'bottom' : 'top';
+      ctx.fillText('SWEEP', x, up ? ye - 12 : ye + 12); ctx.textAlign = 'left';
+    });
     // right-hand label column: most important first, nudged at most one row, dropped if no room
     right.sort(function (a, b) { return a.pr - b.pr || a.y - b.y; });
     var placed = [], xR = W - (profW ? Math.min(profW, 56) : 0) - 4;
@@ -1112,6 +1129,8 @@ footer a { color: var(--sub); }
     A.liq.above.forEach(function (x) { add(x.p, 'Short-liq pocket (est.)', C.up); });
     A.liq.below.forEach(function (x) { add(x.p, 'Long-liq pocket (est.)', C.down); });
     A.eq.forEach(function (e) { add(e.p, e.t === 'H' ? 'Equal highs (liquidity)' : 'Equal lows (liquidity)', C['gold-soft']); });
+    if (A.pools.above[0]) add(A.pools.above[0].p, 'Buy-side liquidity', C['gold-soft']);
+    if (A.pools.below[0]) add(A.pools.below[0].p, 'Sell-side liquidity', C['gold-soft']);
     A.ob.forEach(function (o) { add((o.top + o.bot) / 2, o.dir === 1 ? 'Bull order block' : 'Bear order block', o.dir === 1 ? C.up : C.down); });
     A.fvg.forEach(function (g) { add((g.top + g.bot) / 2, 'Fair value gap', g.dir === 1 ? C.info : C.violet); });
     var step = p > 1000 ? 50 : 10, r0 = Math.floor(p / step) * step;
@@ -1127,26 +1146,7 @@ footer a { color: var(--sub); }
   }
 
   function renderLiq() {
-    var A = S.A, el = $('liqReal');
-    if (S.src === 'binance') {
-      el.innerHTML = '<div class="empty">Real liquidations come from the OKX feed, which is not reachable right now. The chart is using the PAXG price instead.</div>';
-    } else {
-      var now = S.src === 'snapshot' ? S.snapAt / 1000 : Date.now() / 1000, day = S.liqs.filter(function (q) { return q.t >= now - 86400; });
-      var L = 0, Sh = 0, nL = 0, nS = 0, big = null;
-      day.forEach(function (q) { if (q.side === 'long') { L += q.usd; nL++; } else { Sh += q.usd; nS++; } if (!big || q.usd > big.usd) big = q; });
-      var tot = L + Sh || 1, h = '';
-      h += '<div class="kv"><span class="neg">Longs liquidated</span><span>' + usd(L) + ' · ' + nL + '</span></div>';
-      h += '<div class="kv"><span class="pos">Shorts liquidated</span><span>' + usd(Sh) + ' · ' + nS + '</span></div>';
-      h += '<div class="split"><i style="width:' + (L / tot * 100).toFixed(1) + '%;background:' + C.down + '"></i><i style="width:' + (Sh / tot * 100).toFixed(1) + '%;background:' + C.up + '"></i></div>';
-      if (big) h += '<div class="kv"><span>Largest</span><span>' + usd(big.usd) + ' ' + (big.side === 'long' ? 'long' : 'short') + ' @ ' + fmt(big.px) + ' · ' + hhmm(big.t) + '</span></div>';
-      var recent = S.liqs.slice(-10).reverse();
-      if (recent.length) {
-        h += '<div class="feed"><table><tbody>' + recent.map(function (q) {
-          return '<tr><td class="num">' + hhmm(q.t) + '</td><td class="' + (q.side === 'long' ? 'neg' : 'pos') + '">' + (q.side === 'long' ? 'Long' : 'Short') + '</td><td class="r num">' + fmt(q.px) + '</td><td class="r num">' + usd(q.usd) + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
-      } else h += '<div class="empty">No liquidations reported yet.</div>';
-      el.innerHTML = h;
-    }
+    var A = S.A;
     var mx = Math.max.apply(null, A.liq.above.concat(A.liq.below).map(function (x) { return x.w; }).concat([1e-9]));
     var ph = '';
     A.liq.above.slice().sort(function (a, b) { return b.p - a.p; }).forEach(function (x) {
@@ -1157,38 +1157,56 @@ footer a { color: var(--sub); }
       ph += '<span class="neg">Long liq</span><span class="meter"><i style="width:' + (x.w / mx * 100).toFixed(0) + '%;background:' + C.down + '"></i></span><span class="num">' + fmt(x.p, 1) + '</span>';
     });
     $('pockets').innerHTML = ph;
+
+    var B = A.B, pl = '';
+    function poolRow(s, side) {
+      var d = s.p - A.price;
+      return '<div class="kv"><span>' + (side === 'buy' ? 'High ' : 'Low ') + dayTime(B[s.i].t * 1000) + '</span><span>' + fmt(s.p) + ' <span class="' + (d >= 0 ? 'pos' : 'neg') + '">' + (d >= 0 ? '+' : '') + fmt(d) + '</span></span></div>';
+    }
+    A.pools.above.slice().reverse().forEach(function (s) { pl += poolRow(s, 'buy'); });
+    A.pools.below.forEach(function (s) { pl += poolRow(s, 'sell'); });
+    $('pools').innerHTML = pl || '<div class="empty">No untaken swing highs or lows in the loaded range.</div>';
+
+    var rec = A.swp.slice(-6).reverse();
+    $('sweeps').innerHTML = rec.length ? '<div class="tbl-wrap"><table><tbody>' + rec.map(function (s) {
+      return '<tr><td class="num">' + dayTime(B[s.i].t * 1000) + '</td><td class="' + (s.side === 'buy' ? 'neg' : 'pos') + '">' + (s.side === 'buy' ? 'Highs swept' : 'Lows swept') +
+        '</td><td class="r num">' + fmt(s.p) + '</td><td class="r num" style="color:' + C.muted + '">' + (s.side === 'buy' ? '+' : '−') + fmt(Math.abs(s.ext - s.p)) + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty">No sweeps in the loaded range.</div>';
   }
 
   function renderHeader() {
-    var B = S.bars[S.tf], t = S.tick, last = t && t.last != null ? t.last : B && B.length ? B[B.length - 1].c : null;
+    var B = S.bars[S.tf], t = S.tick, last = t ? t.mid : B && B.length ? B[B.length - 1].c : null;
     var pe = $('price'), prev = parseFloat(pe.dataset.v || 'NaN');
-    if (last != null) {
+    if (last != null && isFinite(last)) {
       pe.textContent = fmt(last);
-      if (isFinite(prev) && last !== prev) { pe.classList.remove('tick-up', 'tick-down'); void pe.offsetWidth; pe.classList.add(last > prev ? 'tick-up' : 'tick-down'); }
+      if (isFinite(prev) && last !== prev) {
+        pe.classList.remove('tick-up', 'tick-down'); void pe.offsetWidth; pe.classList.add(last > prev ? 'tick-up' : 'tick-down');
+        clearTimeout(renderHeader.ft); renderHeader.ft = setTimeout(function () { pe.classList.remove('tick-up', 'tick-down'); }, 700);
+      }
       pe.dataset.v = String(last);
       document.title = fmt(last) + ' · Aurum XAU Live';
     }
-    if (t && t.open24h) {
-      var ch = last - t.open24h, pc = ch / t.open24h * 100;
-      $('chg').textContent = (ch >= 0 ? '+' : '') + fmt(ch) + ' (' + (ch >= 0 ? '+' : '') + pc.toFixed(2) + '%) 24h';
-      $('chg').className = 'chg num ' + (ch >= 0 ? 'pos' : 'neg');
-      $('h24').textContent = fmt(t.high24h); $('l24').textContent = fmt(t.low24h);
-    }
-    if (S.oi) $('oi').textContent = fmt(S.oi.oz, 0) + ' oz · ' + usd(S.oi.usd);
-    if (S.funding != null) $('fund').textContent = (S.funding * 100).toFixed(4) + '% / 8h';
+    if (!t) return;
+    var closed = S.market === 'closed';
+    $('chg').textContent = closed || !isFinite(t.pct) ? '' : (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '% today';
+    $('chg').className = 'chg num ' + (t.pct >= 0 ? 'pos' : 'neg');
+    $('bid').textContent = fmt(t.bid); $('ask').textContent = fmt(t.ask); $('spr').textContent = fmt(t.spread);
+    $('dh').textContent = fmt(t.high); $('dl').textContent = fmt(t.low);
   }
 
   /* ================= status ================= */
   function setStatus(s, text) { var el = $('status'); el.dataset.s = s; $('statusText').textContent = text; }
-  setInterval(function () {
-    var now = new Date(), d = now.getUTCDay(), h = now.getUTCHours();
-    $('weekend').hidden = !(d === 6 || (d === 5 && h >= 21) || (d === 0 && h < 22));
-    if (S.src === 'snapshot') { $('age').textContent = dayTime(S.snapAt); return; }
-    if (!S.lastMsg) return;
-    var age = (Date.now() - S.lastMsg) / 1000;
+  function tickStatus() {
+    if (S.src === 'snapshot') { setStatus('snapshot', 'Snapshot'); $('age').textContent = dayTime(S.snapAt); return; }
+    if (!S.src) return;
+    if (S.market === 'closed') { setStatus('closed', 'Market closed'); $('age').textContent = S.tick ? 'last quote ' + dayTime(S.tick.ts) : ''; return; }
+    if (!S.hubUp) { setStatus('offline', 'Reconnecting'); $('age').textContent = ''; return; }
+    if (!S.lastTick) { setStatus('delayed', 'Waiting for ticks'); $('age').textContent = ''; return; }
+    var age = (Date.now() - S.lastTick) / 1000;
     $('age').textContent = age < 60 ? Math.round(age) + 's ago' : Math.round(age / 60) + 'm ago';
-    if (age < 15) setStatus('live', 'Live'); else if (age < 90) setStatus('delayed', 'Delayed'); else setStatus('offline', 'Reconnecting');
-  }, 1000);
+    if (age < 30) setStatus('live', 'Live'); else setStatus('delayed', 'Delayed');
+  }
+  setInterval(tickStatus, 1000);
 
   /* ================= recompute loop ================= */
   function recompute(full) {
@@ -1214,100 +1232,86 @@ footer a { color: var(--sub); }
   function applyTick(price, ms) {
     var B = S.bars[S.tf]; if (!B || !B.length) return;
     var sec = TF[S.tf].sec, bucket = Math.floor(ms / 1000 / sec) * sec, last = B[B.length - 1];
-    if (bucket === last.t) { last.c = price; if (price > last.h) last.h = price; if (price < last.l) last.l = price; S.dirty = true; }
-    else if (bucket > last.t && bucket - last.t < sec * 3) upsert(S.tf, { t: bucket, o: last.c, h: Math.max(last.c, price), l: Math.min(last.c, price), c: price, v: 0 });
+    if (bucket === last.t) { last.c = price; if (price > last.h) last.h = price; if (price < last.l) last.l = price; last.v += 1; S.dirty = true; }
+    else if (bucket > last.t) upsert(S.tf, { t: bucket, o: last.c, h: Math.max(last.c, price), l: Math.min(last.c, price), c: price, v: 1 });
   }
-  function addLiq(q) {
-    if (S.liqIds[q.id]) return;
-    S.liqIds[q.id] = 1; S.liqs.push(q);
-    S.liqs.sort(function (a, b) { return a.t - b.t; });
-    if (S.liqs.length > 1500) S.liqs.shift();
-  }
-
-  /* ================= sockets ================= */
-  function Sock(url, onOpen, onMsg, ping) {
-    var self = this; this.tries = 0; this.closed = false;
+  /* ================= biquote stream: SignalR JSON protocol over a plain WebSocket ================= */
+  var RS = '\u001e', hub = null, candleSub = null;
+  function Hub(url) {
+    var self = this; this.tries = 0;
     this.connect = function () {
-      var ws;
+      var ws, ready = false;
       try { ws = new WebSocket(url); } catch (e) { return self.retry(); }
       self.ws = ws;
-      ws.onopen = function () { self.tries = 0; onOpen(self); if (ping) self.pt = setInterval(function () { try { ws.send('ping'); } catch (e) {} }, 20000); };
-      ws.onmessage = function (e) { if (e.data === 'pong') return; var m; try { m = JSON.parse(e.data); } catch (x) { return; } S.lastMsg = Date.now(); onMsg(m); };
-      ws.onclose = function () { clearInterval(self.pt); if (!self.closed) self.retry(); };
+      ws.onopen = function () { ws.send(JSON.stringify({ protocol: 'json', version: 1 }) + RS); };
+      ws.onmessage = function (e) {
+        String(e.data).split(RS).forEach(function (f) {
+          if (!f) return;
+          var m; try { m = JSON.parse(f); } catch (x) { return; }
+          if (!ready) {
+            if (m.error) { try { ws.close(); } catch (x) {} return; }
+            ready = true; self.tries = 0; S.hubUp = true;
+            self.pt = setInterval(function () { self.raw({ type: 6 }); }, 15000);
+            onHubOpen(); return;
+          }
+          if (m.type === 1 && hubHandlers[m.target]) hubHandlers[m.target].apply(null, m.arguments || []);
+          else if (m.type === 7) { try { ws.close(); } catch (x) {} }
+        });
+      };
+      ws.onclose = function () { clearInterval(self.pt); S.hubUp = false; tickStatus(); self.retry(); };
       ws.onerror = function () { try { ws.close(); } catch (e) {} };
     };
     this.retry = function () { var d = Math.min(30000, 1000 * Math.pow(2, self.tries++)); setTimeout(self.connect, d); };
-    this.send = function (o) { if (self.ws && self.ws.readyState === 1) self.ws.send(JSON.stringify(o)); };
+    this.raw = function (o) { if (self.ws && self.ws.readyState === 1) self.ws.send(JSON.stringify(o) + RS); };
+    this.call = function (target, args) { self.raw({ type: 1, target: target, arguments: args }); };
     this.connect();
   }
-  var biz = null, pub = null, bnws = null, subTf = null;
-  function okxSubCandle() {
-    if (!biz) return;
-    if (subTf && subTf !== S.tf) biz.send({ op: 'unsubscribe', args: [{ channel: 'candle' + TF[subTf].okx, instId: INST }] });
-    biz.send({ op: 'subscribe', args: [{ channel: 'candle' + TF[S.tf].okx, instId: INST }] });
-    subTf = S.tf;
+  var hubHandlers = {
+    ReceiveTick: function (k) { if (k && k.symbol === SYMBOL) onTick(k); },
+    ReceiveCandle: function (c) {
+      if (!c || c.symbol !== SYMBOL) return;
+      var tf = TFK.find(function (x) { return TF[x].bq === c.interval; });
+      if (tf) upsert(tf, bqRow(c));
+    },
+    ReceiveSubscriptionState: function (list) {
+      (list || []).forEach(function (x) { if (x && x.symbol === SYMBOL && x.state) S.market = x.state; });
+      renderHeader(); tickStatus();
+    }
+  };
+  function onHubOpen() { hub.call('Subscribe', [[SYMBOL]]); candleSub = null; subCandles(); tickStatus(); }
+  function subCandles() {
+    if (!hub || !S.hubUp) return;
+    if (candleSub && candleSub !== S.tf) hub.call('UnsubscribeCandles', [[SYMBOL], TF[candleSub].bq]);
+    hub.call('SubscribeCandles', [[SYMBOL], TF[S.tf].bq]);
+    candleSub = S.tf;
   }
-  function startOKXSockets() {
-    biz = new Sock(WS_BIZ, function () { subTf = null; okxSubCandle(); }, function (m) {
-      if (!m.arg || !m.data || m.arg.channel.indexOf('candle') !== 0) return;
-      var tf = TFK.find(function (k) { return 'candle' + TF[k].okx === m.arg.channel; });
-      if (tf) m.data.forEach(function (r) { upsert(tf, okxRow(r)); });
-    }, true);
-    pub = new Sock(WS_PUB, function (s) {
-      s.send({ op: 'subscribe', args: [
-        { channel: 'tickers', instId: INST }, { channel: 'liquidation-orders', instType: 'SWAP' },
-        { channel: 'open-interest', instId: INST }, { channel: 'funding-rate', instId: INST }] });
-    }, function (m) {
-      if (!m.arg || !m.data) return;
-      var ch = m.arg.channel;
-      if (ch === 'tickers') { var d = m.data[0]; setTick(d); applyTick(+d.last, +d.ts); renderHeader(); }
-      else if (ch === 'liquidation-orders') {
-        var hit = false;
-        m.data.forEach(function (x) { if (x.instFamily === FAMILY || x.instId === INST) { (x.details || []).forEach(function (d) { addLiq(liqRow(d)); hit = true; }); } });
-        if (hit) { overlay.refresh(); scheduleSide(); }
-      } else if (ch === 'open-interest') { S.oi = { oz: +m.data[0].oiCcy, usd: +m.data[0].oiUsd }; renderHeader(); }
-      else if (ch === 'funding-rate') { S.funding = +m.data[0].fundingRate; renderHeader(); }
-    }, true);
+  function setTick(k) {
+    var bid = +k.bid, ask = +k.ask;
+    S.tick = { bid: bid, ask: ask, mid: +k.mid || (bid + ask) / 2, high: +k.high, low: +k.low, pct: +k.dayDiffPercent,
+      spread: +k.spread || ask - bid, ts: Date.parse(k.timestamp || k.lastQuoteAt) || Date.now() };
+    if (k.marketState) S.market = k.marketState;
   }
-  function setTick(d) { S.tick = { last: +d.last, open24h: +d.open24h || +d.sodUtc0, high24h: +d.high24h, low24h: +d.low24h, ts: +d.ts }; }
-  function startBinanceSocket() {
-    if (bnws) { try { bnws.closed = true; bnws.ws.close(); } catch (e) {} }
-    var tf = S.tf;
-    bnws = new Sock(BN_WS + 'paxgusdt@kline_' + TF[tf].bn + '/paxgusdt@miniTicker', function () {}, function (m) {
-      var d = m.data; if (!d) return;
-      if (d.e === 'kline' && tf === S.tf) upsert(tf, { t: d.k.t / 1000, o: +d.k.o, h: +d.k.h, l: +d.k.l, c: +d.k.c, v: +d.k.v });
-      else if (d.e === '24hrMiniTicker') { S.tick = { last: +d.c, open24h: +d.o, high24h: +d.h, low24h: +d.l, ts: d.E }; renderHeader(); }
-    }, false);
+  function onTick(k) {
+    setTick(k);
+    // the hub replays the last known quote on subscribe; only fresh quotes count as live
+    if (Date.now() - S.tick.ts < 120000) { S.market = 'open'; S.lastTick = Date.now(); applyTick(S.tick.mid, S.tick.ts); }
+    renderHeader(); tickStatus();
   }
 
   /* ================= data loading ================= */
-  function loadBars(tf, deep) {
-    if (S.src === 'binance') return getJSON(BN + '/klines?symbol=PAXGUSDT&interval=' + TF[tf].bn + '&limit=' + (deep ? 600 : 300)).then(function (a) { return norm(a.map(bnRow)); });
-    var b = TF[tf].okx;
-    return okx('/market/candles?instId=' + INST + '&bar=' + b + '&limit=300').then(function (a) {
-      if (!deep || !a.length) return norm(a.map(okxRow));
-      return okx('/market/history-candles?instId=' + INST + '&bar=' + b + '&limit=300&after=' + a[a.length - 1][0])
-        .then(function (h) { return norm(a.concat(h).map(okxRow)); }, function () { return norm(a.map(okxRow)); });
-    });
+  function loadBars(tf) {
+    return getJSON(BQ + '/' + SYMBOL + '/ohlc?interval=' + TF[tf].bq + '&limit=1000').then(function (j) { return norm((j.bars || []).map(bqRow)); });
   }
-  function loadOKXExtras() {
-    okx('/market/ticker?instId=' + INST).then(function (d) { setTick(d[0]); renderHeader(); }).catch(function () {});
-    okx('/public/open-interest?instId=' + INST).then(function (d) { S.oi = { oz: +d[0].oiCcy, usd: +d[0].oiUsd }; renderHeader(); }).catch(function () {});
-    okx('/public/funding-rate?instId=' + INST).then(function (d) { S.funding = +d[0].fundingRate; renderHeader(); }).catch(function () {});
-    var page = function (after, left) {
-      okx('/public/liquidation-orders?instType=SWAP&instFamily=' + FAMILY + '&state=filled&limit=100' + (after ? '&after=' + after : '')).then(function (d) {
-        var det = (d[0] && d[0].details) || [];
-        det.forEach(function (x) { addLiq(liqRow(x)); });
-        overlay.refresh(); scheduleSide();
-        if (left > 0 && det.length === 100) page(det[det.length - 1].ts, left - 1);
-      }).catch(function () {});
-    };
-    page(null, 4);
+  function mergeBars(k, B) {
+    var cur = S.bars[k];
+    if (cur && cur.length && B.length && cur[cur.length - 1].t > B[B.length - 1].t) B.push(cur[cur.length - 1]);
+    S.bars[k] = B;
   }
+  function loadQuote() { return getJSON(BQ + '/' + SYMBOL).then(function (k) { setTick(k); renderHeader(); tickStatus(); }); }
   function loadOthers() {
     TFK.forEach(function (k) {
       if (k === S.tf) return;
-      loadBars(k, false).then(function (B) { var cur = S.bars[k]; if (!cur || cur.length <= B.length) S.bars[k] = B; else { B.forEach(function (b) { upsert(k, b); }); } if (k === '1D') S.dirty = true; scheduleSide(); }).catch(function () {});
+      loadBars(k).then(function (B) { mergeBars(k, B); if (k === '1D') S.dirty = true; scheduleSide(); }).catch(function () {});
     });
   }
 
@@ -1315,12 +1319,11 @@ footer a { color: var(--sub); }
   function selectTf(tf) {
     S.tf = tf; store('tf', tf);
     Array.prototype.forEach.call($('tfs').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.tf === tf)); });
-    var have = S.bars[tf];
     var go = function () { S.needFull = true; recompute(true); fitRecent(); };
-    if (S.src === 'snapshot') { go(); return; }
-    if (have && have.length) go();
-    loadBars(tf, true).then(function (B) { S.bars[tf] = B; if (S.tf === tf) go(); }).catch(function () {});
-    if (S.src === 'okx') okxSubCandle(); else if (S.src === 'binance') startBinanceSocket();
+    if (S.bars[tf] && S.bars[tf].length) go();
+    if (S.src === 'snapshot') return;
+    loadBars(tf).then(function (B) { mergeBars(tf, B); if (S.tf === tf) go(); }).catch(function () {});
+    subCandles();
   }
   function fitRecent() {
     var B = S.bars[S.tf]; if (!B) return;
@@ -1328,51 +1331,37 @@ footer a { color: var(--sub); }
     ts.setVisibleLogicalRange({ from: B.length - n, to: B.length + 12 });
   }
 
+  var timers = false;
   function boot() {
     setStatus('connecting', 'Connecting'); $('loading').hidden = false;
-    $('loadingText').textContent = 'Connecting to the gold feed…';
-    S.src = 'okx';
-    loadBars(S.tf, true).then(function (B) {
+    $('loadingText').textContent = 'Connecting to biquote.io…';
+    loadBars(S.tf).then(function (B) {
       if (B.length < 30) throw new Error('short');
-      S.bars[S.tf] = B; S.lastMsg = Date.now();
-      $('srcNote').textContent = 'OKX XAU-USDT perpetual';
+      S.src = 'biquote'; S.bars[S.tf] = B;
       recompute(true); fitRecent(); showChart();
-      loadOthers(); loadOKXExtras(); startOKXSockets();
-      setInterval(function () { loadOthers(); }, 60000);
-      setInterval(function () { okx('/public/open-interest?instId=' + INST).then(function (d) { S.oi = { oz: +d[0].oiCcy, usd: +d[0].oiUsd }; }).catch(function () {}); }, 120000);
-    }).catch(function () {
-      S.src = 'binance';
-      return loadBars(S.tf, true).then(function (B) {
-        if (B.length < 30) throw new Error('short');
-        S.bars[S.tf] = B; S.lastMsg = Date.now();
-        $('srcNote').textContent = 'PAXG/USDT (Binance) · OKX unreachable';
-        $('feedNote').textContent = 'Price: PAXG/USDT on Binance, a gold-backed token that tracks spot XAU/USD. OKX was unreachable from this network.';
-        $('liqHint').textContent = 'needs OKX feed';
-        recompute(true); fitRecent(); showChart(); loadOthers(); startBinanceSocket();
-        setInterval(function () { loadOthers(); }, 60000);
-      });
+      loadQuote().catch(function () {});
+      loadOthers();
+      if (!hub) hub = new Hub(HUB);
+      if (!timers) { timers = true; setInterval(loadOthers, 60000); setInterval(function () { loadQuote().catch(function () {}); }, 60000); }
     }).catch(function () { return snapshot(); });
   }
 
   function snapshot() {
     return getJSON('snapshot.json', 8000).then(function (j) {
       S.src = 'snapshot'; S.snapAt = j.fetchedAt;
-      TFK.forEach(function (k) { if (j.candles[k]) S.bars[k] = norm(j.candles[k].map(okxRow)); });
-      (j.liqs || []).forEach(function (d) { addLiq(liqRow(d)); });
-      if (j.ticker) setTick(j.ticker);
-      if (j.oi) S.oi = { oz: +j.oi.oiCcy, usd: +j.oi.oiUsd };
-      if (j.funding) S.funding = +j.funding.fundingRate;
-      setStatus('snapshot', 'Snapshot');
-      $('srcNote').textContent = 'OKX XAU-USDT perpetual · snapshot';
+      TFK.forEach(function (k) { if (j.candles[k]) S.bars[k] = norm(j.candles[k].map(bqRow)); });
+      if (j.quote) setTick(j.quote);
+      tickStatus();
+      $('srcNote').textContent = 'biquote.io · MT5 feed · snapshot';
       var bn = $('banner');
       bn.innerHTML = '<span><b>Snapshot from ' + dayTime(j.fetchedAt) + '.</b> Claude’s viewer blocks live market connections, so this copy can’t stream. ' +
-        '<a href="' + LIVE_URL + '" target="_blank" rel="noopener">Open the live chart</a> for streaming prices and liquidations.</span><button class="x" type="button" aria-label="Dismiss">×</button>';
+        '<a href="' + LIVE_URL + '" target="_blank" rel="noopener">Open the live chart</a> for streaming biquote prices.</span><button class="x" type="button" aria-label="Dismiss">×</button>';
       bn.hidden = false;
       bn.querySelector('.x').addEventListener('click', function () { bn.hidden = true; });
       recompute(true); fitRecent(); showChart();
     }).catch(function () {
       setStatus('offline', 'Offline');
-      $('loadingText').innerHTML = 'Couldn’t reach OKX or Binance from this network.<br><button class="iconbtn" id="retry" type="button">Try again</button>';
+      $('loadingText').innerHTML = 'Couldn’t reach biquote.io from this network.<br><button class="iconbtn" id="retry" type="button">Try again</button>';
       $('retry').addEventListener('click', boot);
     });
   }

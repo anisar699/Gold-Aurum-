@@ -478,9 +478,9 @@ body.full.idle .handle { display: inline-flex; }
 
   var LAYERS = [
     { id: 'sr',     g: 'g-levels', name: 'Support / Resistance', sw: '--gold', on: true, desc: 'Clustered swing zones with touch count' },
-    { id: 'piv',    g: 'g-levels', name: 'Pivots · PDH/PDL', sw: '--sub', on: true, desc: 'Daily pivots, previous day and week high/low' },
+    { id: 'piv',    g: 'g-levels', name: 'Pivots · PDH/PDL', sw: '--sub', on: true, desc: 'Pivots (D to 15m, W to 4H, M on 1D), prev day/week H/L' },
     { id: 'fib',    g: 'g-levels', name: 'Fibonacci', sw: '--violet', on: false, desc: 'Retracement of the last major swing' },
-    { id: 'sess',   g: 'g-levels', name: 'Sessions · Asia range', sw: '--violet', on: true, desc: 'Asia range box, London and New York session bars' },
+    { id: 'sess',   g: 'g-levels', name: 'Sessions · Asia range', sw: '--violet', on: true, desc: 'Asia range (00:00–06:00 UTC), London and New York bars' },
     { id: 'vp',     g: 'g-levels', name: 'Volume profile', sw: '--info', on: true, desc: 'Volume at price for the visible range' },
     { id: 'heat',   g: 'g-liq', name: 'Liquidation levels', sw: '--warn', on: true, desc: 'Strongest modelled 10–100x liquidation pockets' },
     { id: 'heatx',  g: 'g-liq', name: 'Liquidation heatmap', sw: '--warn', on: false, desc: 'Every modelled leveraged cohort as a line' },
@@ -663,6 +663,14 @@ body.full.idle .handle { display: inline-flex; }
     if (first >= 0) { var w = wilder(dx.slice(first), n); for (var q = 0; q < w.length; q++) a[first + q] = w[q]; }
     return { adx: a, pdi: pdi, mdi: mdi };
   }
+  function williams(B, n) {
+    return B.map(function (b, i) {
+      if (i < n - 1) return null;
+      var hh = -Infinity, ll = Infinity;
+      for (var j = i - n + 1; j <= i; j++) { if (B[j].h > hh) hh = B[j].h; if (B[j].l < ll) ll = B[j].l; }
+      return hh === ll ? -50 : (hh - b.c) / (hh - ll) * -100;
+    });
+  }
   function cci(B, n) {
     var tp = B.map(function (b) { return (b.h + b.l + b.c) / 3; }), m = sma(tp, n);
     return tp.map(function (v, i) {
@@ -700,9 +708,14 @@ body.full.idle .handle { display: inline-flex; }
     }
     return { breaks: breaks, trend: trend };
   }
+  // S/R: swing points clustered within half an ATR. A zone earns its place by reactions (candles whose wick
+  // tagged it while the body stayed outside). A zone that price has closed through against its current role
+  // three or more times since its last swing (closes above a resistance, below a support) is not being
+  // respected and is dropped. Support built from old highs, or resistance built from old lows, has changed
+  // role and is named a flip.
   function srZones(B, sw, atr, price) {
     var tol = atr * 0.5;
-    var pts = sw.slice(-90).map(function (s) { return { p: s.p, i: s.i }; }).sort(function (a, b) { return a.p - b.p; });
+    var pts = sw.slice(-90).map(function (s) { return { p: s.p, i: s.i, t: s.type }; }).sort(function (a, b) { return a.p - b.p; });
     var cl = [];
     pts.forEach(function (pt) {
       var c = cl[cl.length - 1];
@@ -710,18 +723,29 @@ body.full.idle .handle { display: inline-flex; }
       else cl.push({ lo: pt.p, hi: pt.p, mean: pt.p, pts: [pt] });
     });
     var z = cl.map(function (c) {
-      var pad = atr * 0.12, idx = c.pts.map(function (p) { return p.i; });
-      return { top: c.hi + pad, bot: c.lo - pad, mid: c.mean, n: c.pts.length, from: Math.min.apply(null, idx), last: Math.max.apply(null, idx) };
+      var pad = atr * 0.12, idx = c.pts.map(function (p) { return p.i; }), nH = c.pts.filter(function (p) { return p.t === 'H'; }).length;
+      var q = { top: c.hi + pad, bot: c.lo - pad, mid: c.mean, n: c.pts.length, nH: nH, nL: c.pts.length - nH,
+        from: Math.min.apply(null, idx), last: Math.max.apply(null, idx), touch: 0, upClose: 0, downClose: 0 };
+      for (var k = q.from; k < B.length; k++) {
+        var b = B[k];
+        if (k > q.last) { if (b.c > q.top) q.upClose++; else if (b.c < q.bot) q.downClose++; }
+        if (b.h < q.bot || b.l > q.top) continue;
+        var bt = Math.max(b.o, b.c), bb = Math.min(b.o, b.c);
+        if (bb > q.top || bt < q.bot) q.touch++;
+      }
+      q.hits = Math.max(q.n, q.touch);
+      return q;
     });
-    var above = z.filter(function (q) { return q.bot > price; }).sort(function (a, b) { return a.bot - b.bot; });
-    var below = z.filter(function (q) { return q.top < price; }).sort(function (a, b) { return b.top - a.top; });
+    var above = z.filter(function (q) { return q.bot > price && q.upClose < 3; }).sort(function (a, b) { return a.bot - b.bot; });
+    var below = z.filter(function (q) { return q.top < price && q.downClose < 3; }).sort(function (a, b) { return b.top - a.top; });
     var inside = z.filter(function (q) { return q.bot <= price && q.top >= price; });
-    function pick(list) { var out = []; list.forEach(function (q, k) { if (out.length < 4 && (q.n >= 2 || k < 2)) out.push(q); }); return out; }
-    var R = pick(above).map(function (q) { q.kind = 'R'; return q; });
-    var Sp = pick(below).map(function (q) { q.kind = 'S'; return q; });
-    inside.forEach(function (q) { q.kind = 'SR'; });
+    function pick(list) { var out = []; list.forEach(function (q, k) { if (out.length < 3 && (q.hits >= 2 || k === 0)) out.push(q); }); return out; }
+    var R = pick(above).map(function (q) { q.kind = 'R'; q.flip = q.nL > q.nH; return q; });
+    var Sp = pick(below).map(function (q) { q.kind = 'S'; q.flip = q.nH > q.nL; return q; });
+    inside.forEach(function (q) { q.kind = 'SR'; q.flip = false; });
     return R.concat(Sp, inside);
   }
+  function zoneName(z) { return z.kind === 'R' ? (z.flip ? 'Flip resistance' : 'Resistance') : z.kind === 'S' ? (z.flip ? 'Flip support' : 'Support') : 'Zone at price'; }
   function orderBlocks(B, atr) {
     var res = [];
     for (var i = 3; i < B.length; i++) {
@@ -863,9 +887,9 @@ body.full.idle .handle { display: inline-flex; }
     var dn = sw.filter(function (s) { return s.type === 'L' && s.p < price && lo[s.i + 1] > s.p; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 3);
     return { above: up, below: dn };
   }
-  // pivots come from the last completed session before "today" (on a weekend, that is Friday)
-  // trading sessions with daylight saving handled by the zone database: Asia (Tokyo) 00:00–09:00 UTC,
-  // London and New York 08:00–17:00 local. Only drawn on intraday charts up to 1H.
+  // trading sessions with daylight saving handled by the zone database: Asia = Tokyo cash session
+  // 00:00–06:00 UTC (09:00–15:00 JST), which ends before Frankfurt and London open, so the Asia range
+  // never takes in the London open; London and New York 08:00–17:00 local. Intraday charts up to 1H.
   function zoneFmt(tz) { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); } catch (e) { return null; } }
   var FMT_LON = zoneFmt('Europe/London'), FMT_NY = zoneFmt('America/New_York'), zoneCache = {}, zoneCount = 0;
   function zoneMin(fmt, key, sec) {
@@ -879,7 +903,7 @@ body.full.idle .handle { display: inline-flex; }
     var boxes = [], asia = [], lon = [], ny = [], cur = null;
     for (var i = 0; i < B.length; i++) {
       var t = B[i].t, um = Math.floor(t / 60) % 1440, wd = new Date(t * 1000).getUTCDay(), day = Math.floor(t / 86400);
-      var a = um < 540 && wd >= 1 && wd <= 5;
+      var a = um < 360 && wd >= 1 && wd <= 5;
       var lm = FMT_LON ? zoneMin(FMT_LON, 'L', t) : -1, nm = FMT_NY ? zoneMin(FMT_NY, 'N', t) : -1;
       asia.push(a); lon.push(lm >= 480 && lm < 1020); ny.push(nm >= 480 && nm < 1020);
       if (!a) continue;
@@ -888,15 +912,25 @@ body.full.idle .handle { display: inline-flex; }
     }
     return { boxes: boxes, asia: asia, lon: lon, ny: ny, last: boxes[boxes.length - 1] || null };
   }
-  function pivotsFromDaily(D, nowSec) {
+  // Classic floor pivots. The period follows the chart like TradingView's "Auto" setting: daily pivots up
+  // to 15m, weekly up to 4H, monthly on 1D, always from the last completed period (on a weekend, Friday's
+  // session and this week). Previous day and week high/low are kept on every chart.
+  function monthKey(sec) { var d = new Date(tradingDay(sec) * 86400000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); }
+  function pivotsFromDaily(D, nowSec, tfSec) {
     if (!D || D.length < 3) return null;
     var today = tradingDay(nowSec), i = D.length - 1;
     while (i >= 0 && tradingDay(D[i].t) >= today) i--;
     if (i < 0) return null;
-    var p = D[i], P = (p.h + p.l + p.c) / 3, r = p.h - p.l;
-    var out = { P: P, R1: 2 * P - p.l, S1: 2 * P - p.h, R2: P + r, S2: P - r, R3: p.h + 2 * (P - p.l), S3: p.l - 2 * (p.h - P), PDH: p.h, PDL: p.l };
-    var cur = tradingWeek(nowSec), prev = D.filter(function (b) { return tradingWeek(b.t) === cur - 1; });
-    if (prev.length) { out.PWH = Math.max.apply(null, prev.map(function (b) { return b.h; })); out.PWL = Math.min.apply(null, prev.map(function (b) { return b.l; })); }
+    var pd = D[i], wk = tradingWeek(nowSec), mo = monthKey(nowSec);
+    var prevW = D.filter(function (b) { return tradingWeek(b.t) === wk - 1; });
+    var prevM = D.filter(function (b) { return monthKey(b.t) === mo - 1; });
+    var mode = tfSec >= 86400 ? 'M' : tfSec > 900 ? 'W' : 'D';
+    var src = mode === 'D' ? [pd] : mode === 'W' ? prevW : prevM;
+    if (!src.length) { src = [pd]; mode = 'D'; }
+    var H = Math.max.apply(null, src.map(function (b) { return b.h; })), Lo = Math.min.apply(null, src.map(function (b) { return b.l; }));
+    var Cl = src[src.length - 1].c, P = (H + Lo + Cl) / 3, r = H - Lo;
+    var out = { mode: mode, P: P, R1: 2 * P - Lo, S1: 2 * P - H, R2: P + r, S2: P - r, R3: H + 2 * (P - Lo), S3: Lo - 2 * (H - P), PDH: pd.h, PDL: pd.l };
+    if (prevW.length) { out.PWH = Math.max.apply(null, prevW.map(function (b) { return b.h; })); out.PWL = Math.min.apply(null, prevW.map(function (b) { return b.l; })); }
     return out;
   }
 
@@ -907,14 +941,15 @@ body.full.idle .handle { display: inline-flex; }
     return {
       ema20: ema(c, 20), ema50: ema(c, 50), ema200: ema(c, 200), bb: bollinger(c, 20, 2), rsi: rsi(c, 14),
       macd: m, sig: sig, hist: m.map(function (v, i) { return v != null && sig[i] != null ? v - sig[i] : null; }),
-      atr: wilder(trueRange(B), 14), vwap: vwap(B, sec), st: supertrend(B, 10, 3), stoch: stoch(B, 14, 3, 3), adx: adx(B, 14), cci: cci(B, 20)
+      atr: wilder(trueRange(B), 14), vwap: vwap(B, sec), vwapA: sec < 3600 ? 'D' : sec < 86400 ? 'W' : 'M',
+      st: supertrend(B, 10, 3), stoch: stoch(B, 14, 3, 3), adx: adx(B, 14), cci: cci(B, 20), wr: williams(B, 14)
     };
   }
   function rate(B, I) {
     var n = B.length - 1, c = B[n].c, list = [];
     function add(g, name, val, s) { list.push({ g: g, name: name, val: val, s: s }); }
     function ma(name, v) { if (v != null) add('ma', name, v, c > v ? 1 : c < v ? -1 : 0); }
-    ma('EMA 20', I.ema20[n]); ma('EMA 50', I.ema50[n]); ma('EMA 200', I.ema200[n]); ma('VWAP', I.vwap[n]);
+    ma('EMA 20', I.ema20[n]); ma('EMA 50', I.ema50[n]); ma('EMA 200', I.ema200[n]); ma('VWAP (' + I.vwapA + ')', I.vwap[n]);
     if (I.ema20[n] != null && I.ema50[n] != null) add('ma', 'EMA 20 vs 50', null, I.ema20[n] > I.ema50[n] ? 1 : -1);
     if (I.st.dir[n]) add('ma', 'Supertrend', I.st.val[n], I.st.dir[n]);
     var r = I.rsi[n], rp = I.rsi[n - 1];
@@ -926,8 +961,9 @@ body.full.idle .handle { display: inline-flex; }
     if (a != null) add('osc', 'ADX 14', a, a > 20 ? (I.adx.pdi[n] > I.adx.mdi[n] ? 1 : -1) : 0);
     var cc = I.cci[n], cp = I.cci[n - 1];
     if (cc != null) add('osc', 'CCI 20', cc, cc < -100 && cc > cp ? 1 : cc > 100 && cc < cp ? -1 : 0);
-    if (n >= 11) { var mo = c - B[n - 10].c, mp = B[n - 1].c - B[n - 11].c; add('osc', 'Momentum 10', mo, mo > 0 && mo > mp ? 1 : mo < 0 && mo < mp ? -1 : 0); }
-    if (I.bb.up[n] != null) add('osc', 'Bollinger %B', (c - I.bb.lo[n]) / ((I.bb.up[n] - I.bb.lo[n]) || 1) * 100, c < I.bb.lo[n] ? 1 : c > I.bb.up[n] ? -1 : 0);
+    if (n >= 11) { var mo = c - B[n - 10].c, mp = B[n - 1].c - B[n - 11].c; add('osc', 'Momentum 10', mo, mo > mp ? 1 : mo < mp ? -1 : 0); }
+    var w = I.wr[n], wp = I.wr[n - 1];
+    if (w != null && wp != null) add('osc', 'Williams %R 14', w, w < -80 && w > wp ? 1 : w > -20 && w < wp ? -1 : 0);
     var b = 0, s = 0; list.forEach(function (x) { if (x.s > 0) b++; else if (x.s < 0) s++; });
     var score = list.length ? (b - s) / list.length : 0;
     return { list: list, buy: b, sell: s, neutral: list.length - b - s, score: score, label: verdict(score) };
@@ -941,7 +977,7 @@ body.full.idle .handle { display: inline-flex; }
     var sw = swings(B, sn), st = structure(B, sw, sn);
     var A = {
       B: B, I: I, price: price, atr: atr, sw: sw, ms: st, sr: srZones(B, sw, atr, price), ob: orderBlocks(B, I.atr), fvg: fvgs(B, I.atr),
-      eq: equalLevels(B, sw, atr), fib: fib(B), liq: liqModel(B, price, sw), piv: pivotsFromDaily(S.bars['1D'], (S.src === 'snapshot' ? S.snapAt : Date.now()) / 1000), rating: rate(B, I)
+      eq: equalLevels(B, sw, atr), fib: fib(B), liq: liqModel(B, price, sw), piv: pivotsFromDaily(S.bars['1D'], (S.src === 'snapshot' ? S.snapAt : Date.now()) / 1000, sec), rating: rate(B, I)
     };
     A.swp = sweeps(B, sw, sn);
     A.sess = sessions(B, sec);
@@ -1086,7 +1122,7 @@ body.full.idle .handle { display: inline-flex; }
   function box(ctx, i0, top, bot, W, fill, stroke) {
     var x0 = i0 == null ? 0 : X(i0), y0 = Y(top), y1 = Y(bot);
     if (x0 == null || y0 == null || y1 == null) return null;
-    x0 = Math.max(0, x0 - 3);
+    x0 = Math.max(0, x0 - Math.max(1, ts.options().barSpacing) / 2);
     if (x0 > W) return null;
     var y = Math.min(y0, y1), h = Math.max(1, Math.abs(y1 - y0));
     ctx.fillStyle = fill; ctx.fillRect(x0, y, W - x0, h);
@@ -1227,7 +1263,8 @@ body.full.idle .handle { display: inline-flex; }
         var v = pv[d[0]]; if (v == null) return;
         var major = d[0] === 'P' || d[0] === 'R1' || d[0] === 'S1' || d[0].length > 2;
         var y = hline(v, null, rgba(d[1], major ? 0.42 : 0.22), d[0].length > 2 ? [2, 3] : [6, 4]);
-        if (y != null) right.push({ y: y, pr: d[0].length > 2 ? 2 : 3, text: d[0] + ' ' + fmt(v), color: d[1] });
+        var nm = d[0].length > 2 || pv.mode === 'D' ? d[0] : d[0] + '·' + pv.mode;
+        if (y != null) right.push({ y: y, pr: d[0].length > 2 ? 2 : 3, text: nm + ' ' + fmt(v), color: d[1] });
       });
     }
     if (S.on.vp && A.vp) {
@@ -1239,7 +1276,7 @@ body.full.idle .handle { display: inline-flex; }
     if (S.on.sr) A.sr.forEach(function (z) {
       var y = Y(z.mid); if (y == null) return;
       var col = z.kind === 'R' ? C.down : z.kind === 'S' ? C.up : C.gold;
-      right.push({ y: y, pr: 0, text: (z.kind === 'R' ? 'Resistance ' : z.kind === 'S' ? 'Support ' : 'S/R flip ') + fmt(z.mid) + (z.n > 1 ? ' ×' + z.n : ''), color: col });
+      right.push({ y: y, pr: 0, text: zoneName(z) + ' ' + fmt(z.mid) + (z.hits > 1 ? ' ×' + z.hits : ''), color: col });
     });
     if (S.on.eq) A.eq.forEach(function (e) {
       var y = Y(e.p), x0 = X(e.from); if (y == null || x0 == null) return;
@@ -1360,7 +1397,7 @@ body.full.idle .handle { display: inline-flex; }
     if (I) {
       var parts = [];
       if (S.on.ema) parts.push('<span style="color:' + C.ema20 + '">EMA20 ' + fmt(I.ema20[i]) + '</span>', '<span style="color:' + C.ema50 + '">EMA50 ' + fmt(I.ema50[i]) + '</span>', '<span style="color:' + C.ema200 + '">EMA200 ' + fmt(I.ema200[i]) + '</span>');
-      if (S.on.vwap) parts.push('<span style="color:' + C.vwap + '">VWAP ' + fmt(I.vwap[i]) + '</span>');
+      if (S.on.vwap) parts.push('<span style="color:' + C.vwap + '">VWAP·' + I.vwapA + ' ' + fmt(I.vwap[i]) + '</span>');
       parts.push('<span class="k">RSI</span> ' + fmt(I.rsi[i], 1));
       parts.push('<span class="k">MACD</span> ' + fmt(I.hist[i], 2));
       h += '<br><span class="ind">' + parts.join('  ') + '</span>';
@@ -1434,9 +1471,10 @@ body.full.idle .handle { display: inline-flex; }
   function renderLadder() {
     var A = S.A, p = A.price, lv = [];
     function add(price, name, color) { if (price != null && isFinite(price)) lv.push({ p: price, name: name, color: color }); }
-    A.sr.forEach(function (z) { add(z.mid, (z.kind === 'R' ? 'Resistance' : z.kind === 'S' ? 'Support' : 'S/R flip') + (z.n > 1 ? ' ×' + z.n : ''), z.kind === 'R' ? C.down : z.kind === 'S' ? C.up : C.gold); });
+    A.sr.forEach(function (z) { add(z.mid, zoneName(z) + (z.hits > 1 ? ' ×' + z.hits : ''), z.kind === 'R' ? C.down : z.kind === 'S' ? C.up : C.gold); });
     if (A.piv) ['P', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3', 'PDH', 'PDL', 'PWH', 'PWL'].forEach(function (k) {
-      var nm = { P: 'Daily pivot', PDH: 'Prev day high', PDL: 'Prev day low', PWH: 'Prev week high', PWL: 'Prev week low' }[k] || ('Pivot ' + k);
+      var per = { D: 'Daily', W: 'Weekly', M: 'Monthly' }[A.piv.mode];
+      var nm = { P: per + ' pivot', PDH: 'Prev day high', PDL: 'Prev day low', PWH: 'Prev week high', PWL: 'Prev week low' }[k] || (per + ' ' + k);
       add(A.piv[k], nm, k[0] === 'R' ? C.down : k[0] === 'S' ? C.up : k[0] === 'P' && k.length > 1 && k[1] === 'W' ? C.violet : C.sub);
     });
     var n = A.B.length - 1;

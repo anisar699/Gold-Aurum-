@@ -19,7 +19,11 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
     await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
     await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
     if (opts.noSnapshot) await p.route(/snapshot\.json/, r => r.fulfill({ status: 404, body: 'none' }));
-    const restCalls = [];
+    const restCalls = [], histCalls = [];
+    if (opts.hist) {
+      await p.addInitScript(() => { window.AURUM_HIST = 'https://hist.test/api/history'; });
+      await p.route('https://hist.test/**', r => { const u = new URL(r.request().url()); histCalls.push(u.searchParams.get('tf')); return opts.hist(u, r); });
+    }
     await p.route(/biquote\.io\/api\//, r => {
       restCalls.push(r.request().url());
       if (opts.rest) return opts.rest(r);
@@ -40,7 +44,7 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
       });
     });
     await p.goto(app.url);
-    return { p, ctx, sockets, restCalls, send: (target, arg) => sockets[sockets.length - 1].send(frame({ type: 1, target, arguments: [arg] })) };
+    return { p, ctx, sockets, restCalls, histCalls, send: (target, arg) => sockets[sockets.length - 1].send(frame({ type: 1, target, arguments: [arg] })) };
   }
 
   // ---- live page: confluence, ATR distances, level alert, structure alert, day range ----
@@ -139,6 +143,32 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
   const off = await O.p.evaluate(() => ({ src: review.S.src, status: document.getElementById('statusText').textContent, banner: !document.getElementById('banner').hidden && document.getElementById('banner').textContent }));
   ok('offline visit shows the saved candles, clearly labelled', off.src === 'cache' && off.status === 'Offline · saved candles' && /saved/.test(off.banner), off);
   await O.ctx.close();
+
+  // ---- stored history (Cloudflare /api/history) extends biquote's window ----
+  const step = { '15m': 900, '1h': 3600 };
+  // the fixture's whole window moved back by its own span, so it ends just before biquote's first candle
+  const older = tf => { const k = KEYS[tf], rows = snapshot.candles[k], ts = rows.map(b => Date.parse(b.openTime)),
+    sh = Math.max(...ts) - Math.min(...ts) + (step[tf] || 0) * 1000;
+    return rows.map(b => ({ ...b, openTime: new Date(Date.parse(b.openTime) - sh).toISOString(), isOpen: false })); };
+  const Hp = await page({ hist: (u, r) => { const tf = u.searchParams.get('tf');
+    return r.fulfill({ json: { symbol: 'XAUUSD', interval: tf, bars: step[tf] ? older(tf).concat(snapshot.candles[KEYS[tf]]) : [] }, headers: { 'Access-Control-Allow-Origin': '*' } }); } });
+  await Hp.p.waitForFunction(() => review.S.bars['15m'] && review.S.bars['15m'].length > 300 && review.S.bars['1H'] && review.S.bars['1H'].length > 300, null, { timeout: 15000 }).catch(() => {});
+  await Hp.p.waitForTimeout(1300);
+  const hs = await Hp.p.evaluate(() => { const B = review.S.bars['15m']; let gaps = 0; for (let i = 1; i < B.length; i++) if (B[i].t <= B[i - 1].t) gaps++;
+    return { n: B.length, n1h: review.S.bars['1H'].length, order: gaps, open: B.slice(0, -1).filter(b => b.open).length, legend: document.getElementById('legend').textContent }; });
+  ok('stored history is put in front of biquote\'s window (15m and 1H double)', hs.n === 2 * snapshot.candles['15m'].length && hs.n1h === 2 * snapshot.candles['1H'].length && hs.order === 0 && hs.open === 0, hs);
+  ok('with the longer history EMA 200 has a value', /EMA200 [\d,]+\.\d\d/.test(hs.legend), hs.legend.slice(0, 140));
+  const calls15 = Hp.histCalls.filter(t => t === '15m').length;
+  await Hp.p.evaluate(() => review.S.dirty = true);
+  await Hp.p.evaluate(() => window.dispatchEvent(new Event('online')));   // refetches biquote history now
+  await Hp.p.waitForTimeout(1200);
+  ok('stored history is asked for once per timeframe, not on every refresh', calls15 === 1 && Hp.histCalls.filter(t => t === '15m').length === 1, Hp.histCalls);
+  ok('after a refresh the older candles are still there', (await Hp.p.evaluate(() => review.S.bars['15m'].length)) === hs.n);
+  await Hp.ctx.close();
+  const Hf = await page({ hist: (u, r) => r.fulfill({ status: 503, body: 'down' }) });
+  await Hf.p.waitForFunction(() => review.S.bars['15m'] && review.S.bars['15m'].length > 30, null, { timeout: 15000 }).catch(() => {});
+  ok('a failing history API leaves the chart on biquote alone', (await Hf.p.evaluate(() => review.S.bars['15m'].length)) === snapshot.candles['15m'].length);
+  await Hf.ctx.close();
 
   // ---- Retry-After: biquote asks to wait, the page waits and says so ----
   let limited = false;

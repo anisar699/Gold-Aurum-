@@ -514,6 +514,9 @@ body.full.idle .handle { display: inline-flex; }
   /* ================= config ================= */
   var LIVE_URL = 'https://aurum-xau-live.nisarahmed0699.workers.dev/';   // Cloudflare, deployed on every push
   var SYMBOL = 'XAUUSD', BQ = 'https://biquote.io/api', HUB = 'wss://biquote.io/hubs/tick';
+  // the Cloudflare site keeps its own candle history (/api/history) that reaches further back than biquote;
+  // anywhere else (Claude's viewer, local tests) there is none unless a test names one
+  var HIST = window.AURUM_HIST || (/\.workers\.dev$/.test(location.hostname) ? '/api/history' : null);
   var TF = {
     '1m':  { bq: '1m',  sec: 60 },
     '5m':  { bq: '5m',  sec: 300 },
@@ -646,7 +649,7 @@ body.full.idle .handle { display: inline-flex; }
   var S = {
     tf: TF[load('tf', '15m')] ? load('tf', '15m') : '15m',
     on: {}, src: null, bars: {}, tick: null, market: null, hubUp: false, hubEver: false, hubOpenAt: 0, seedPending: false,
-    lastAdv: 0, gen: {}, rev: {}, stale: {}, tab: 'overview',
+    lastAdv: 0, gen: {}, rev: {}, stale: {}, tab: 'overview', histAt: {},
     snapAt: null, A: null, dirty: true, needFull: true, tool: null, measure: null, levels: []
   };
   var saved = load('layers', {});
@@ -2089,10 +2092,28 @@ body.full.idle .handle { display: inline-flex; }
   // each timeframe's requests carry a generation; a response that a newer request has overtaken is dropped
   function fetchBars(tf) {
     var g = S.gen[tf] = (S.gen[tf] || 0) + 1, started = Date.now();
-    return getJSON(BQ + '/' + SYMBOL + '/ohlc?interval=' + TF[tf].bq + '&limit=1000').then(function (j) {
+    return Promise.all([getJSON(BQ + '/' + SYMBOL + '/ohlc?interval=' + TF[tf].bq + '&limit=1000'), storedHistory(tf)]).then(function (res) {
       if (S.gen[tf] !== g) { var e = new Error('superseded'); e.superseded = true; throw e; }
-      return { B: prepBars(tf, j && j.bars), started: started };
+      var rows = res[0] && Array.isArray(res[0].bars) ? res[0].bars : [], older = [];
+      // stored candles only fill in before biquote's window; inside it biquote stays authoritative
+      if (res[1].length && rows.length) {
+        var first = Math.min.apply(null, rows.map(function (r) { return Date.parse(r && r.openTime); }).filter(isFinite));
+        older = res[1].filter(function (r) { return r && Date.parse(r.openTime) < first; }).map(function (r) { return Object.assign({}, r, { isOpen: false }); });
+      }
+      return { B: prepBars(tf, older.concat(rows)), started: started, stored: older.length };
     });
+  }
+  // the stored history is fetched once per timeframe and again after three hours (ten minutes after a
+  // failure); it never holds up or breaks the chart: any problem just means biquote's window alone
+  function storedHistory(tf) {
+    var now = Date.now(), at = S.histAt[tf];
+    if (!HIST || (at && now - at.t < (at.ok ? 3 * 3600000 : 600000))) return Promise.resolve([]);
+    S.histAt[tf] = { t: now, ok: false };
+    return getJSON(HIST + '?tf=' + TF[tf].bq + '&limit=1200', 4000).then(function (j) {
+      var bars = j && Array.isArray(j.bars) ? j.bars : [];
+      S.histAt[tf] = { t: Date.now(), ok: true };
+      return bars;
+    }, function () { return []; });
   }
   // merge by time: the provider window is authoritative inside its range, older bars we already hold are
   // kept, newer live-built bars survive, and a forming bar keeps a close that is fresher than the request

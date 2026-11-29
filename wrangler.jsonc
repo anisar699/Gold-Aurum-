@@ -1,11 +1,19 @@
 // Cloudflare Workers Builds: the build command (node web/tools/build_site.mjs) writes dist/ — the live
 // chart as index.html plus _headers with its security headers — and `npx wrangler deploy` uploads that
-// folder as static assets. No Worker script runs. workers_dev keeps the *.workers.dev address switched on.
+// folder as static assets together with worker/index.mjs, which answers /api/history from the D1 candle
+// store and refills it from biquote every 15 minutes. Static files are served first; the Worker only sees
+// requests no file matches. workers_dev keeps the *.workers.dev address switched on.
 // "name" must match the Worker's name in the dashboard.
 {
   "name": "aurum-xau-live",
+  "main": "worker/index.mjs",
   "compatibility_date": "2026-11-28",
   "workers_dev": true,
   "preview_urls": false,
-  "assets": { "directory": "./dist" }
+  "assets": { "directory": "./dist" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "aurum-history", "database_id": "60a62377-b8b1-4d05-8aa8-f822988fdf09" }
+  ],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": true }
 }

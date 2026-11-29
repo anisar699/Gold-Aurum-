@@ -11,7 +11,8 @@ module.exports = function (file) {
   const names = ['clamp', 'tradingDay', 'tradingWeek', 'mergeSundays', 'bqRow', 'norm', 'ema', 'sma', 'rsi', 'trueRange', 'wilder',
     'bollinger', 'vwapKey', 'vwap', 'supertrend', 'stoch', 'adx', 'williams', 'cci', 'swings', 'structure', 'srZones', 'zoneName',
     'contiguous', 'orderBlocks', 'fvgs', 'equalLevels', 'fib', 'volProfile', 'liqModel', 'sweeps', 'pools', 'zoneFmt', 'zoneMin',
-    'sessions', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory'];
+    'sessions', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory',
+    'overlapZones', 'levelHits', 'retryDelay'];
   const consts = ['LEVS', 'MMR'].map(n => src.match(new RegExp('var ' + n + ' = [^;]+;'))[0]).join('');
   const code = consts + 'var MAXBARS = 1200, FMT_LON, FMT_NY, zoneCache = {}, zoneCount = 0;' + names.map(grab).join('\n') +
     "FMT_LON = zoneFmt('Europe/London'); FMT_NY = zoneFmt('America/New_York'); return {" + names.join(',') + '};';

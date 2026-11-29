@@ -1,6 +1,7 @@
-// Builds the Cloudflare Pages site: OUTDIR/index.html is the live page, OUTDIR/_headers its security headers.
+// Builds the Cloudflare site (Workers static assets via wrangler.jsonc, or Pages): OUTDIR/index.html is the
+// live page, OUTDIR/_headers its security headers.
 // The Content-Security-Policy allows the page's one inline script by its SHA-256, so the hash is worked out
-// on every build and can never go stale. Pages build command: node web/tools/build_site.mjs  (output: dist)
+// on every build and can never go stale. Build command: node web/tools/build_site.mjs  (output: dist)
 // usage: node web/tools/build_site.mjs [OUTDIR]
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';

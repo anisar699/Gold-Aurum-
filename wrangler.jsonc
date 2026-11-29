@@ -1,8 +1,11 @@
 // Cloudflare Workers Builds: the build command (node web/tools/build_site.mjs) writes dist/ — the live
 // chart as index.html plus _headers with its security headers — and `npx wrangler deploy` uploads that
-// folder as static assets. No Worker script runs. "name" must match the Worker's name in the dashboard.
+// folder as static assets. No Worker script runs. workers_dev keeps the *.workers.dev address switched on.
+// "name" must match the Worker's name in the dashboard.
 {
   "name": "aurum-xau-live",
   "compatibility_date": "2026-11-28",
+  "workers_dev": true,
+  "preview_urls": false,
   "assets": { "directory": "./dist" }
 }

@@ -11,8 +11,9 @@
     "ui": "node browser/ui.js",
     "sri": "node browser/sri.js",
     "screens": "node browser/screens.js",
-    "test": "npm run indicators && npm run audit && npm run unit && npm run analysis && npm run stream && npm run ui && npm run features && npm run sri",
-    "features": "node browser/features.js"
+    "test": "npm run indicators && npm run audit && npm run unit && npm run analysis && npm run stream && npm run ui && npm run features && npm run sri && npm run site",
+    "features": "node browser/features.js",
+    "site": "node browser/site.js"
   },
   "dependencies": {
     "lightweight-charts": "5.0.9",

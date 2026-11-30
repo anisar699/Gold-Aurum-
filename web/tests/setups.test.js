@@ -81,6 +81,14 @@ for (const id of ['scalp', 'intraday']) {
   }
   ok(id + ': no repaint, setups on every prefix equal the full run up to that candle', full.setups.length > 0 && bad.length === 0, { setups: full.setups.length, mismatches: bad.slice(0, 5) });
 }
+// one decision per type, direction and candle: no id twice among setups and rejections
+for (const id of ['scalp', 'intraday']) {
+  const m = L.saMode(id), o = L.saRun({ m, B: prep(m.ex), L: prep(m.liq), X: prep(m.bias), H1: prep('1H'), H4: prep('4H'), D: prep('1D'), set: set({ types: { A: true, B: true, C: true, D: true } }), zc: {} });
+  const ids = o.setups.concat(o.rejected).map(s => s.id), dup = ids.filter((x, k) => ids.indexOf(x) !== k);
+  ok(id + ': every candidate is decided once (no duplicate ids)', ids.length > 5 && dup.length === 0, { n: ids.length, dup });
+  const close2 = o.setups.filter(s => s.tps.some((t, k) => k && Math.abs(t - s.tps[k - 1]) < 0.25 * Math.abs(s.entry - s.sl) - 1e-9));
+  ok(id + ': targets are at least 0.25R apart', close2.length === 0, close2.map(s => s.id + ' ' + s.tps.join('/')));
+}
 // no look-ahead: rewriting every candle after the signal leaves the setup as it was
 const fut = B1.map((b, k) => k > 36 ? { t: b.t, o: b.o + 40, h: b.h + 45, l: b.l + 35, c: b.c + 40, v: b.v, open: false } : b);
 const sF = run(fut).setups.find(s => s.id === s1.id) || {};

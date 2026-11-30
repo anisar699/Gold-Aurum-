@@ -25,8 +25,9 @@ each part maps to the web chart and where the web version differs.
     "touching TP1 (unconfirmed)" from live quotes, and Show on chart / Copy levels / Dismiss.
   - **Liquidity**: BSL above and SSL below with type, price, distance in $ and ATR, strength and state; tap a row to
     mark the pool on the chart.
-  - **History**: the last 50 setups with outcome and R, plus rejected candidates with the reason ("Low R:R", "Grade
-    C", "SL too wide"…). Tapping one opens its card on top.
+  - **History**: the last 50 setups with outcome and R, grade-C setups and live rejections (spread, market closed…)
+    with the reason; "Show every rejected candidate" adds the rest (low R:R, stop too tight or wide). Tapping one opens
+    its card on top.
   - **Stats**: by setup type × mode × session: N, % reaching TP1, average R (expectancy), profit factor, longest
     losing run; "Insufficient sample" below 30 trades.
 - **Risk, size and rules** (under the views): balance, risk %, contract size, lot step, minimum lot, broker offset,
@@ -75,7 +76,8 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
 - **D · FVG Retrace** (experimental, off by default): the candle after an A confirmation or a B break leaves a
   3-candle fair value gap; a limit at the gap's middle, SL beyond the sweep low or the level.
 - **Targets**: TP1 = the nearest opposing pool or intact internal swing paying at least 1R; TP2 = the next pool; TP3 =
-  the next pool from a higher timeframe or a session level. Anything missing is an R multiple (labelled "R-target").
+  the next pool from a higher timeframe or a session level. Each target is at least max(`tol`, 0.25R) beyond the one
+  before (two pools a few cents apart are the same liquidity). Anything missing is an R multiple ("R-target").
 - **Filters**: R:R to TP1 after spread ≥ the mode's minimum; SL distance between 0.3 and 2.0 × ATR; on the newest
   candle, the live spread ≤ max($0.40, 25% of the SL distance); one active setup per direction per mode (an opposite
   one is tagged "Conflict"); 3 candles' rest in a direction after a stop; grade at least the publish grade (B).
@@ -95,7 +97,7 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
 | Spec (Android) | Web chart |
 |---|---|
 | `LiquidityMap`, `SetupDetector`, `SetupTracker`, `SetupStats`, `PositionSize` | Pure functions in the page: `saRun` (pools, detection, filters, grade), `saTrack`, `saStats`, `saSize`. The tests and the replay runner load the same code. |
-| `SetupJournal` (SQLite / AtomicFile) | Browser storage (`aurum.saJournal`): a setup published while the page is live keeps its entry, SL and targets forever; events are only added; a candidate rejected live (spread, blocked feed) stays rejected. Newest 300 per mode. |
+| `SetupJournal` (SQLite / AtomicFile) | Browser storage (`aurum.saJournal`): a setup published while the page is live keeps its entry, SL and targets forever (and is replayed even if a later window would block its direction); events are only added; every candidate decided on the live candle keeps its decision, rejections included, so a later replay over a shifted window cannot change it. Each candle gets one decision per type and direction (the newest sweep, the strongest retested level). Newest 300 per mode. |
 | Detection on `MonitorRuntime`'s thread, `MarketRepository.demand` | The page already loads every timeframe (biquote windows plus the Cloudflare history store); the analyzer reruns only when a closed candle changes (about 10 ms for 720 candles). No extra provider requests. |
 | "Setup alerts" notification channel, background monitoring | The page's alerts: toast, sound and a browser notification while the tab is hidden ("Notify in background"). The page has to be open. A persisted watermark plus the page's start time mean a reload never replays old setups as new alerts. |
 | Scalp View card, first-run dialog | One page: the Setups tab, with a first-run notice in the tab and the disclaimer under it. |

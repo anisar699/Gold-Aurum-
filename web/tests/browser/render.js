@@ -68,8 +68,13 @@ const WORDS = /^(BOS|CHoCH|SWEEP|HH|HL|LH|LL|EH|EL|FVG|Bull OB|Bear OB|Asia|Lond
   await D.p.click('#tab-levels');
   await D.p.waitForTimeout(500);
   // a level of your own placed exactly on a ladder level shares that level's row
+  // every timeframe loaded (the ladder lists each one's nearest support and resistance); take the level nearest price
+  await D.p.waitForFunction(() => ['1m', '5m', '15m', '30m', '1H', '4H', '1D'].every(k => review.S.bars[k] && review.S.bars[k].length > 60));
+  await D.p.waitForTimeout(400);
   const onto = await D.p.evaluate(() => {
-    const b = [...document.querySelectorAll('#ladder .bell')].find(x => !/My level/.test(x.dataset.n));
+    review.renderLadder();
+    const bells = [...document.querySelectorAll('#ladder .bell')].filter(x => !/My level/.test(x.dataset.n)), mid = review.S.A.price;
+    const b = bells.sort((x, y) => Math.abs(+x.dataset.p - mid) - Math.abs(+y.dataset.p - mid))[0];
     review.S.levels = [+b.dataset.p]; window.__ontoName = b.dataset.n;
     review.renderLadder();
     return +b.dataset.p;

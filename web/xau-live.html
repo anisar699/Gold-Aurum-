@@ -398,7 +398,18 @@ body.full.idle .handle { display: inline-flex; }
 .sa-row .m { grid-column: 1 / -1; font-size: 11px; color: var(--muted); }
 .sa-row.off { opacity: .55; }
 .sa-row .str { color: var(--gold); letter-spacing: 1px; }
+.srtf td { vertical-align: top; padding: 5px 0; }
+.srtf td.num { padding-top: 7px; }
+.srp { display: flex; justify-content: flex-end; align-items: baseline; gap: 3px; width: 100%; background: none; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; font: inherit; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.srp.S { color: #52d3c4; }
+.srp.R { color: #ff7d7a; }
+.srp sup { font-size: 9.5px; color: var(--gold-soft); min-width: 18px; text-align: left; }
+.srp small { font-size: 10.5px; color: var(--muted); min-width: 40px; text-align: right; }
+.srp:hover { border-color: var(--line); }
+.srp:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.srp[aria-pressed="true"] { border-color: var(--gold); background: rgba(212,175,55,.08); }
 .sa-out.win { color: #52d3c4; }
+.sa-allc { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); margin: 10px 0 4px; cursor: pointer; }
 .sa-out.loss { color: #ff7d7a; }
 .sa-set { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 10px; font-size: 11.5px; }
 .sa-set label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
@@ -527,7 +538,12 @@ details.sa-more summary:hover { color: var(--fg); }
           <section class="sec">
             <h2><span class="lbl">Key levels</span><span class="hint">distance from price</span></h2>
             <div class="ladder" id="ladder"></div>
-            <p class="caption">Support and resistance cluster the swing highs and lows of the chart's timeframe; ×n counts separate tests from the side the zone now faces. Confluence is where 15m, 1H and 4H zones overlap. Pivots are TradingView "Traditional" (R3 = H + 2(P − L)), daily up to 15m, weekly up to 4H, monthly on 1D, from the last completed period. "Untaken" means no later candle reached the level. The Asia range is 00:00–06:00 UTC. Distances are in dollars and in multiples of the chart's ATR 14.</p>
+            <p class="caption">Support and resistance cluster the swing highs and lows of each timeframe (the chart's own, and the nearest one each side of every other timeframe); ×n counts separate tests from the side the zone now faces. Confluence is where 15m, 1H and 4H zones overlap. Pivots are TradingView "Traditional" (R3 = H + 2(P − L)), daily up to 15m, weekly up to 4H, monthly on 1D, from the last completed period. "Untaken" means no later candle reached the level. The Asia range is 00:00–06:00 UTC. Distances are in dollars and in multiples of the chart's ATR 14.</p>
+          </section>
+          <section class="sec" aria-labelledby="srTitle">
+            <h2><span class="lbl" id="srTitle">S/R by timeframe</span><span class="hint">nearest 2 each side</span></h2>
+            <div class="tbl-wrap"><table class="srtf" id="srTf"><thead><tr><th>TF</th><th class="r">Support</th><th class="r">Resistance</th></tr></thead><tbody></tbody></table></div>
+            <p class="caption">Each timeframe's own zones from its closed candles: swing highs and lows within half an ATR clustered, kept while price respects them; ×n counts separate tests. The small figure is the distance from price in dollars. Tap a level to be alerted when price reaches it.</p>
           </section>
           <section class="sec alerts" aria-labelledby="alertsTitle">
             <h2><span class="lbl" id="alertsTitle">Alerts</span><span class="hint">while this page is open</span></h2>
@@ -1339,7 +1355,8 @@ details.sa-more summary:hover { color: var(--fg); }
     var X = inp.X || [], xSw = X.length > 9 ? swings(X, 3) : [], xe = ema(X.map(function (b) { return b.c; }), 50);
     if (xSw.length) structure(X, xSw, 3);
     var Z = [['1H', inp.H1 || []], ['4H', inp.H4 || []]], D = inp.D || [], zc = inp.zc || {};
-    var pools = [], watches = [], busy = { 1: -1, '-1': -1 }, cool = { 1: -1, '-1': -1 }, pid = 0;
+    var pools = [], watches = [], busy = { 1: -1, '-1': -1 }, cool = { 1: -1, '-1': -1 }, pid = 0, tried = {};
+    out.liveI = live.i;
     var lp = 0, xp = 0, xj = -1, lastX = 0, exN = 0, exAdd = 0, zj = [-1, -1], xH = null, xL = null, runs = {}, broken = {}, disp = {}, lastTd = null, lastWk = null;
     var tpCfg = { pend: m.pend, hold: m.hold, be: set.be, split: set.split };
     // pools ------------------------------------------------------------------------------------------------
@@ -1404,16 +1421,18 @@ details.sa-more summary:hover { color: var(--fg); }
       var t1 = cand.find(function (c) { return (c.p - entry) * d >= R; }), tps = [], nm = [];
       if (t1) {
         tps.push(t1.p); nm.push(t1.nm);
-        var t2 = cand.find(function (c) { return c.pool && (c.p - t1.p) * d > tol; });
+        // the next target must be a real step further (a pool a few cents away is the same liquidity)
+        var gap = Math.max(tol, 0.25 * R);
+        var t2 = cand.find(function (c) { return c.pool && (c.p - t1.p) * d > gap; });
         if (t2) {
           tps.push(t2.p); nm.push(t2.nm);
-          var t3 = cand.find(function (c) { return c.pool && (c.p - t2.p) * d > tol && (c.pool.span > sec || c.pool.tags.length); });
+          var t3 = cand.find(function (c) { return c.pool && (c.p - t2.p) * d > gap && (c.pool.span > sec || c.pool.tags.length); });
           if (t3) { tps.push(t3.p); nm.push(t3.nm); }
         }
       }
       // R multiples beyond the last target (the first one past it by more than the tolerance)
       while (tps.length < 3) {
-        var r = tps.length ? Math.max(1, Math.floor(((tps[tps.length - 1] - entry) * d + tol) / R) + 1) : 1;
+        var r = tps.length ? Math.max(1, Math.floor(((tps[tps.length - 1] - entry) * d + Math.max(tol, 0.25 * R)) / R) + 1) : 1;
         tps.push(entry + d * r * R); nm.push('R-target ' + r + 'R');
       }
       return { tps: tps, nm: nm };
@@ -1422,7 +1441,10 @@ details.sa-more summary:hover { color: var(--fg); }
     function make(k, d, i, ref) {
       var b = B[i], a = atr[i], buf = Math.max(0.10, 0.05 * a, 2 * sp), tol = Math.max(0.15, 0.10 * a), now = b.t + sec;
       var id = m.id[0] + k + (d > 0 ? 'L' : 'S') + b.t, fr = frozen[id];
-      if (busy[d] >= i || cool[d] >= i) return null;   // one setup per direction; 3 candles' rest after a stop
+      if (tried[id]) return null;   // one decision per type, direction and candle
+      // one setup per direction and 3 candles' rest after a stop; a setup already in the journal stands regardless
+      if ((!fr || fr.rej) && (busy[d] >= i || cool[d] >= i)) return null;
+      tried[id] = 1;
       var lim = ref.limit != null ? ref.limit : set.entry === 'limit' && k === 'A' ? (B[ref.S].h + B[ref.S].l) / 2 + d * sp / 2
         : set.entry === 'limit' && k === 'B' ? (d > 0 ? ref.L.top : ref.L.bot) + d * sp / 2 : null;
       var entry = lim != null ? lim : b.c + d * sp / 2, sl = ref.x - d * buf, R = (entry - sl) * d;
@@ -1514,6 +1536,7 @@ details.sa-more summary:hover { color: var(--fg); }
       if (m.or) { sessionRun('lor', ss.lor, lm === 480, b, i, tol, ['London OR H', 'London OR L'], dayEnd); sessionRun('nor', ss.nor, nm === 480, b, i, tol, ['NY OR H', 'NY OR L'], dayEnd); }
       if (a == null || i < 20) { addConfirmed(i, tol); stepPools(b, buf, T1); continue; }
       // 1) candidates waiting for a confirmation or a retest
+      var retests = [];
       watches = watches.filter(function (w) {
         if (w.k === 'A') {
           var S = B[w.s], x = w.d > 0 ? S.l : S.h;
@@ -1525,8 +1548,12 @@ details.sa-more summary:hover { color: var(--fg); }
         var Lv = w.L;
         if (w.d > 0 ? b.c < Lv.bot - buf : b.c > Lv.top + buf) return false;
         var re = w.d > 0 ? b.l <= Lv.top + buf / 2 && b.c > Lv.top : b.h >= Lv.bot - buf / 2 && b.c < Lv.bot;
-        if (re) { make('B', w.d, i, { S: w.s, L: Lv, x: w.d > 0 ? Math.min(b.l, Lv.bot) : Math.max(b.h, Lv.top), strong: Lv.strong, via: Lv.name, body: Math.abs(B[w.s].c - B[w.s].o) }); return false; }
+        if (re) { retests.push(w); return false; }
         return i - w.s < 6;
+      });
+      retests.sort(function (x, y) { return (y.L.strong ? 1 : 0) - (x.L.strong ? 1 : 0) || (x.d > 0 ? y.L.top - x.L.top : x.L.bot - y.L.bot); }).forEach(function (w) {
+        var Lv = w.L;
+        make('B', w.d, i, { S: w.s, L: Lv, x: w.d > 0 ? Math.min(b.l, Lv.bot) : Math.max(b.h, Lv.top), strong: Lv.strong, via: Lv.name, body: Math.abs(B[w.s].c - B[w.s].o) });
       });
       // experimental D: the candle after a sweep confirmation or a break leaves a fair value gap; a limit at its middle
       var dp = disp[i - 1];
@@ -1545,6 +1572,7 @@ details.sa-more summary:hover { color: var(--fg); }
           });
           if (best) {
             var lh = lastSwing(d > 0 ? 'H' : 'L', i, d > 0 ? 'LH' : 'HL');
+            watches = watches.filter(function (w) { return !(w.k === 'A' && w.d === d); });   // the newest sweep is the one that counts
             watches.push({ k: 'A', d: d, s: i, lh: lh ? lh.p : null, strong: saStrong(best, T0), via: (d > 0 ? 'SSL · ' : 'BSL · ') + saPoolName(best, T0) + ' ' + best.price.toFixed(2) });
           }
         }
@@ -1673,7 +1701,7 @@ details.sa-more summary:hover { color: var(--fg); }
     var key = [Bc.length, L.t, L.o, L.h, L.l, L.c, S.gen[k] || 0, S.rev[k] && k !== S.tf ? S.rev[k] : 0].join(':');
     if (zoneCache2[k] && zoneCache2[k].key === key) return zoneCache2[k].z;
     var atrs = wilder(trueRange(Bc), 14), atr = atrs[atrs.length - 1] || (L.h - L.l) || 1;
-    var z = srZones(Bc, swings(Bc, TF[k].sec >= 86400 ? 3 : 4), atr, L.c).map(function (q) { return { top: q.top, bot: q.bot, hits: q.hits, tf: k }; });
+    var z = srZones(Bc, swings(Bc, TF[k].sec >= 86400 ? 3 : 4), atr, L.c).map(function (q) { return { top: q.top, bot: q.bot, mid: q.mid, hits: q.hits, tf: k }; });
     zoneCache2[k] = { key: key, z: z };
     return z;
   }
@@ -2209,10 +2237,46 @@ details.sa-more summary:hover { color: var(--fg); }
     $('mtf').tBodies[0].innerHTML = rows;
   }
 
+  // a timeframe's zones split by the price now: the nearest n resistances above and supports below
+  function srNear(k, p, n) {
+    var z = zonesFor(k) || [];
+    return { ok: !!zonesFor(k), R: z.filter(function (q) { return q.mid > p; }).sort(function (a, b) { return a.mid - b.mid; }).slice(0, n),
+      S: z.filter(function (q) { return q.mid <= p; }).sort(function (a, b) { return b.mid - a.mid; }).slice(0, n) };
+  }
+  // support and resistance of every timeframe, nearest two each side; a tap arms an alert at the level
+  var srHtml = '';
+  function renderSrTf() {
+    var A = S.A; if (!A) return;
+    var p = A.price, atr = A.atr || 1;
+    var btn = function (q, kind, k) {
+      var nm = (kind === 'R' ? 'Resistance ' : 'Support ') + k + (q.hits > 1 ? ' ×' + q.hits : ''), d = q.mid - p, on = alertAt(q.mid) >= 0;
+      return '<button type="button" class="srp ' + kind + '" data-p="' + q.mid + '" data-n="' + esc(nm) + '" aria-pressed="' + on + '" title="' + esc(nm) + ' · ' + fmt(q.bot) + '–' + fmt(q.top) +
+        ' · ' + (d >= 0 ? '+' : '') + fmt(d) + ' (' + (Math.abs(d) / atr).toFixed(1) + '× ' + S.tf + ' ATR) · tap for an alert" aria-label="' + (on ? 'Cancel the alert at ' : 'Alert me at ') + fmt(q.mid) + ', ' + esc(nm) + '">' +
+        fmt(q.mid) + (q.hits > 1 ? '<sup>×' + q.hits + '</sup>' : '<sup></sup>') + '<small>' + (d >= 0 ? '+' : '−') + fmt(Math.abs(d), 1) + '</small></button>';
+    };
+    var rows = TFK.map(function (k) {
+      var sr = srNear(k, p, 2);
+      if (!sr.ok) return '<tr><td class="num">' + k + '</td><td colspan="2" class="empty">' + (S.src === 'snapshot' ? 'not in this snapshot' : 'loading…') + '</td></tr>';
+      var cell = function (list, kind) { return list.length ? list.map(function (q) { return btn(q, kind, k); }).join('') : '<span class="empty">none in range</span>'; };
+      return '<tr' + (k === S.tf ? ' class="cur"' : '') + '><td class="num">' + k + '</td><td class="r">' + cell(sr.S, 'S') + '</td><td class="r">' + cell(sr.R, 'R') + '</td></tr>';
+    }).join('');
+    if (rows === srHtml) return;
+    var el = $('srTf').tBodies[0], fe = document.activeElement, fp = fe && el.contains(fe) ? fe.dataset.p : null;
+    srHtml = rows; el.innerHTML = rows;
+    if (fp) { var nb = el.querySelector('.srp[data-p="' + fp + '"]'); if (nb) nb.focus({ preventScroll: true }); }
+  }
   function renderLadder() {
+    renderSrTf();
     var A = S.A, p = A.price, lv = [];
     function add(price, name, color) { if (price != null && isFinite(price)) lv.push({ p: price, name: name, color: color }); }
-    A.sr.forEach(function (z) { add(z.mid, zoneName(z) + (z.hits > 1 ? ' ×' + z.hits : ''), z.kind === 'R' ? C.down : z.kind === 'S' ? C.up : C.gold); });
+    A.sr.forEach(function (z) { add(z.mid, zoneName(z) + ' ' + S.tf + (z.hits > 1 ? ' ×' + z.hits : ''), z.kind === 'R' ? C.down : z.kind === 'S' ? C.up : C.gold); });
+    // every other timeframe's nearest support and resistance (the full set is in the table below)
+    TFK.forEach(function (k) {
+      if (k === S.tf) return;
+      var sr = srNear(k, p, 1);
+      if (sr.R[0]) add(sr.R[0].mid, 'Resistance ' + k + (sr.R[0].hits > 1 ? ' ×' + sr.R[0].hits : ''), C.down);
+      if (sr.S[0]) add(sr.S[0].mid, 'Support ' + k + (sr.S[0].hits > 1 ? ' ×' + sr.S[0].hits : ''), C.up);
+    });
     A.conf.forEach(function (o) { add(o.mid, 'Confluence ' + o.tfs.join(' + '), C.gold); });
     if (A.piv) ['P', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3', 'PDH', 'PDL', 'PWH', 'PWL'].forEach(function (k) {
       var per = { D: 'Daily', W: 'Weekly', M: 'Monthly' }[A.piv.mode];
@@ -2247,8 +2311,8 @@ details.sa-more summary:hover { color: var(--fg); }
       else if ((' · ' + m.name + ' · ').indexOf(' · ' + x.name + ' · ') < 0) m.name += ' · ' + x.name;
     });
     lv = one;
-    var above = lv.filter(function (x) { return x.p > p; }).sort(function (a, b) { return a.p - b.p; }).slice(0, 7).reverse();
-    var below = lv.filter(function (x) { return x.p < p; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 7);
+    var above = lv.filter(function (x) { return x.p > p; }).sort(function (a, b) { return a.p - b.p; }).slice(0, 8).reverse();
+    var below = lv.filter(function (x) { return x.p < p; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 8);
     function row(x) {
       var d = x.p - p, on = alertAt(x.p) >= 0;
       return '<div class="row"><span class="k" style="background:' + x.color + '"></span><span class="t" title="' + esc(x.name) + '">' + esc(x.name) + '</span><span class="p">' + fmt(x.p) +
@@ -2370,8 +2434,8 @@ details.sa-more summary:hover { color: var(--fg); }
     AL.levels = AL.levels.slice(-24);
     // the pressed state shows at once; the ladder catches up on its next refresh
     var on = alertAt(p) >= 0;
-    Array.prototype.forEach.call(document.querySelectorAll('#ladder .bell'), function (b) { if (Math.abs(+b.dataset.p - p) < 0.005) b.setAttribute('aria-pressed', String(on)); });
-    saveAlerts(); renderAlerts(); ladderHtml = ''; scheduleSide();
+    Array.prototype.forEach.call(document.querySelectorAll('#ladder .bell, #srTf .srp'), function (b) { if (Math.abs(+b.dataset.p - p) < 0.005) b.setAttribute('aria-pressed', String(on)); });
+    saveAlerts(); renderAlerts(); ladderHtml = ''; srHtml = ''; scheduleSide();
   }
   function checkLevelAlerts(mid) {
     var hit = levelHits(AL.levels, mid); if (!hit.length) return;
@@ -2447,6 +2511,7 @@ details.sa-more summary:hover { color: var(--fg); }
   var SA = { set: saLoadSet(), mode: load('saMode', 'scalp') === 'intraday' ? 'intraday' : 'scalp', out: {}, key: {}, zc: {}, J: saLoadJournal(),
     wm: load('saWm', {}) || {}, boot: Date.now() / 1000, hide: [], sel: null, hl: null, hits: [], rev: 0, html: '', jTimer: null };
   SA.view = ['active', 'liq', 'hist', 'stats'].indexOf(load('saView', 'active')) >= 0 ? load('saView', 'active') : 'active';
+  SA.allCand = false;
   SA.hide = (function () { var v = load('saHide', []); return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }).slice(-100) : []; })();
   function saSave() { store('sa', SA.set); SA.rev++; }
   function saSaveJournal() {
@@ -2514,7 +2579,8 @@ details.sa-more summary:hover { color: var(--fg); }
       s.ev.forEach(function (e) { if (!r.ev.some(function (x) { return x.k === e.k && x.n === e.n && x.t === e.t; })) { r.ev.push(e); changed = true; } });
       if (r.status !== s.status || r.R !== s.R || r.done !== s.done) { r.status = s.status; r.R = s.R; r.done = s.done; r.tp1 = s.tp1; r.amb = s.amb; r.fill = s.fill != null ? true : null; changed = true; }
     });
-    out.rejected.forEach(function (s) { if (s.liveRej && !J[s.id]) { J[s.id] = { id: s.id, mode: s.mode, type: s.type, d: s.d, tf: s.tf, t: s.t, sig: s.sig, entry: s.entry, sl: s.sl, rej: s.why }; changed = true; } });
+    // every decision on the live candle is final, rejections too (later replays with a different window keep it)
+    out.rejected.forEach(function (s) { if ((s.liveRej || (out.fresh && s.i === out.liveI)) && !J[s.id]) { J[s.id] = { id: s.id, mode: s.mode, type: s.type, d: s.d, tf: s.tf, t: s.t, sig: s.sig, entry: s.entry, sl: s.sl, rej: s.why }; changed = true; } });
     if (changed) saSaveJournal();
   }
   var SA_EV = { CREATED: 'New setup', FILLED: 'Entry filled', TP_HIT: 'TP hit', SL_HIT: 'SL hit', BE: 'Stopped at breakeven', EXPIRED: 'Expired', INVALIDATED: 'Invalidated', TIMEOUT: 'Timeout' };
@@ -2717,16 +2783,24 @@ details.sa-more summary:hover { color: var(--fg); }
           '</span><span class="d">' + (d >= 0 ? '+' : '') + fmt(d) + ' · ' + (Math.abs(d) / atr).toFixed(1) + '× ATR</span><span class="m"><span class="str">' + '●●●●●'.slice(0, Math.max(1, p.str)) + '</span> ' +
           (p.state === 'ACTIVE' ? 'active' : p.state === 'SWEPT' ? 'swept ✓' : 'taken ✓') + ' · ' + p.tf + (p.touches > 1 ? ' · ' + p.touches + ' touches' : '') + '</span></button>';
       };
-      var bsl = out.pools.filter(function (p) { return p.side === 'BSL' && (p.state !== 'ACTIVE' || p.price > price); }).sort(function (a, b) { return a.price - b.price; }).slice(0, 10).reverse();
-      var ssl = out.pools.filter(function (p) { return p.side === 'SSL' && (p.state !== 'ACTIVE' || p.price < price); }).sort(function (a, b) { return b.price - a.price; }).slice(0, 10);
+      // active pools nearest to price first (up to 8), then the four most recently swept or taken
+      var side = function (sd, up) {
+        var act = out.pools.filter(function (p) { return p.side === sd && p.state === 'ACTIVE' && (up ? p.price > price : p.price < price); })
+          .sort(function (a, b) { return up ? a.price - b.price : b.price - a.price; }).slice(0, 8);
+        var gone = out.pools.filter(function (p) { return p.side === sd && p.state !== 'ACTIVE'; }).sort(function (a, b) { return b.st - a.st; }).slice(0, 4);
+        return up ? act.reverse().concat(gone) : act.concat(gone);
+      };
+      var bsl = side('BSL', true), ssl = side('SSL', false);
       h = '<div class="sa-liq"><h3>Above price · buy-side liquidity (BSL)</h3>' + (bsl.map(row).join('') || '<div class="empty">None in the loaded range.</div>') +
         '<h3>Below price · sell-side liquidity (SSL)</h3>' + (ssl.map(row).join('') || '<div class="empty">None in the loaded range.</div>') +
         '<p class="caption">' + m.name + ' map from ' + m.ex + ' and ' + m.liq + ' swings' + (m.pd ? ', PDH/PDL' : '') + (m.pw ? ', PWH/PWL' : '') + (m.asia ? ', Asia H/L' : '') + (m.or ? ', London and NY opening ranges' : '') +
         '. Swept: traded through and closed back; taken: two closes beyond. Strength: equal highs/lows ×3 &gt; previous day/week &gt; Asia and opening ranges &gt; one swing. Tap a row to mark it on the chart.</p></div>';
     } else if (SA.view === 'hist') {
-      var all = saAll(SA.mode).slice(0, 50), pick = SA.sel ? saFind(SA.sel) : null;
+      // setups, grade-C setups and live rejections by default; every rejected candidate on request
+      var all = saAll(SA.mode).filter(function (s) { return SA.allCand || !s.rej || /^Grade|^Spread|^Market|stale|clock|not current/.test(s.rej); }).slice(0, 50), pick = SA.sel ? saFind(SA.sel) : null;
       // the setup picked (from this list or a box on the chart) opens on top
       h = pick && !pick.rej && pick.mode === SA.mode ? saCard(pick) : '';
+      h += '<label class="sa-allc"><input type="checkbox" id="saAllCand"' + (SA.allCand ? ' checked' : '') + '> Show every rejected candidate (low R:R, stop too tight or wide)</label>';
       h += all.length ? '<div class="sa-hist">' + all.map(function (s) {
         var cls = s.rej ? '' : s.done ? (saWin(s) ? ' win' : s.R < 0 ? ' loss' : '') : '';
         return '<button type="button" class="sa-row' + (s.rej ? ' off' : '') + (SA.sel === s.id ? ' hl' : '') + '" data-id="' + esc(s.id) + '"><span>' + saDir(s.d) + ' · ' + SA_TYPES[s.type] + (s.grade ? ' · ' + s.grade : '') + '</span><span class="p">' + fmt(s.entry) +
@@ -2752,7 +2826,11 @@ details.sa-more summary:hover { color: var(--fg); }
   // the parts that change every second: countdowns, "x min ago", and a live quote touching a level
   function saClock() {
     var now = Date.now() / 1000;
-    Array.prototype.forEach.call(document.querySelectorAll('#pane-setups [data-until]'), function (e) { put2(e, saMMSS(+e.dataset.until - now)); });
+    // a countdown that has run out waits for the next candle (the market may be in its break or closed)
+    Array.prototype.forEach.call(document.querySelectorAll('#pane-setups [data-until]'), function (e) {
+      var left = +e.dataset.until - now;
+      put2(e, left > 0 ? saMMSS(left) : S.market === 'closed' ? 'the next candle (market closed)' : 'the next candle close');
+    });
     Array.prototype.forEach.call(document.querySelectorAll('#pane-setups [data-ago]'), function (e) { put2(e, ago((now - +e.dataset.ago) * 1000)); });
     Array.prototype.forEach.call(document.querySelectorAll('#pane-setups [data-touch]'), function (e) {
       var s = saFind(e.dataset.touch), t = S.tick, txt = '';
@@ -2825,7 +2903,9 @@ details.sa-more summary:hover { color: var(--fg); }
     SA.view = b.dataset.v; store('saView', SA.view); SA.html = ''; renderSetups();
   });
   $('saAck').addEventListener('click', function () { store('saAck', true); renderSetups(); });
+  $('saBody').addEventListener('change', function (e) { if (e.target.id === 'saAllCand') { SA.allCand = e.target.checked; SA.html = ''; renderSetups(); } });
   $('saBody').addEventListener('click', function (e) {
+    if (e.target.closest('.sa-allc')) return;
     var a = e.target.closest('[data-act]'), card = e.target.closest('[data-id]'), pool = e.target.closest('[data-pool]');
     if (a && card) {
       var id = card.dataset.id;
@@ -3526,6 +3606,7 @@ details.sa-more summary:hover { color: var(--fg); }
 
   // ---- alerts ----
   $('ladder').addEventListener('click', function (e) { var b = e.target.closest('.bell'); if (b) armLevel(+b.dataset.p, b.dataset.n); });
+  $('srTf').addEventListener('click', function (e) { var b = e.target.closest('.srp'); if (b) armLevel(+b.dataset.p, b.dataset.n); });
   $('alArmed').addEventListener('click', function (e) { var b = e.target.closest('button[data-p]'); if (b) armLevel(+b.dataset.p, ''); });
   $('alBos').addEventListener('click', function () { AL.bos = !AL.bos; primeAudio(); saveAlerts(); renderAlerts(); });
   $('alSweep').addEventListener('click', function () { AL.sweep = !AL.sweep; primeAudio(); saveAlerts(); renderAlerts(); });

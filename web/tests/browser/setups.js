@@ -91,11 +91,25 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
   await p.click('#saViews [data-v="liq"]');
   const liq = await p.evaluate(() => ({ h: [...document.querySelectorAll('#saBody h3')].map(e => e.textContent), rows: document.querySelectorAll('#saBody .sa-row').length }));
   ok('the Liquidity view lists BSL above and SSL below with rows', liq.h.length === 2 && /BSL/.test(liq.h[0]) && /SSL/.test(liq.h[1]) && liq.rows > 2, liq);
+  const order = await p.evaluate(() => {
+    const out = [];
+    document.querySelectorAll('#saBody .sa-liq').forEach(box => {
+      let list = null;
+      box.childNodes.forEach(n => { if (n.tagName === 'H3') out.push(list = []); else if (n.classList && n.classList.contains('sa-row')) list.push(n.querySelector('.m').textContent.includes('active') ? 'A' : 'X'); });
+    });
+    return out.map(l => l.join(''));
+  });
+  ok('Liquidity lists the active pools nearest price before the swept and taken ones', order.length === 2 && order.every(l => /^A*X*$/.test(l)) && order.some(l => l.includes('A')), order);
   await p.click('#saBody .sa-row');
   ok('tapping a pool marks it on the chart', await p.evaluate(() => review.SA.hl != null && document.querySelector('#saBody .sa-row.hl') != null));
   await p.click('#saViews [data-v="hist"]');
   const hist = await p.evaluate(() => [...document.querySelectorAll('#saBody .sa-row')].map(e => e.textContent));
   ok('History lists setups with outcome and R, and rejected candidates with the reason', hist.some(t => /(TP\d ✓|SL ✗|Timeout|Breakeven|Expired)/.test(t)) && hist.some(t => /Rejected.*(Grade|Low R:R|SL too)/.test(t)), hist.slice(0, 4));
+  const before = hist.length;
+  await p.check('#saAllCand');
+  const every = await p.evaluate(() => [...document.querySelectorAll('#saBody .sa-row')].map(e => e.textContent));
+  ok('History shows setups and grade-C candidates by default, every rejected candidate on request', every.length > before && every.some(t => /Rejected.*(Low R:R|SL too)/.test(t)) && !hist.some(t => /Rejected.*(Low R:R|SL too)/.test(t)), { before, after: every.length });
+  await p.uncheck('#saAllCand');
   await p.click('#saViews [data-v="stats"]');
   ok('Stats says "Insufficient sample" below 30 trades', /Insufficient sample/.test(await p.textContent('#saBody')));
   await p.click('#saViews [data-v="hist"]');
@@ -104,6 +118,22 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
   const clip = await p.evaluate(() => navigator.clipboard.readText());
   ok('Copy levels puts the order on the clipboard', /^XAUUSD (BUY|SELL)( LIMIT)? @ \d+\.\d\d SL \d+\.\d\d TP1 \d+\.\d\d TP2 \d+\.\d\d TP3 \d+\.\d\d$/.test(clip), clip);
   ok('the disclaimer is on the panel', /not financial advice and not a guarantee/.test(await p.textContent('#saDisc')));
+
+  // ---- Levels: support and resistance of every timeframe ----
+  await p.evaluate(() => review.selectTab('levels'));
+  await p.waitForTimeout(700);
+  const sr = await p.evaluate(() => [...document.querySelectorAll('#srTf tbody tr')].map(r => ({ tf: r.cells[0].textContent, s: r.cells[1].querySelectorAll('.srp').length, r: r.cells[2] ? r.cells[2].querySelectorAll('.srp').length : 0,
+    ok: [...r.querySelectorAll('.srp.S')].every(b => +b.dataset.p <= review.S.A.price) && [...r.querySelectorAll('.srp.R')].every(b => +b.dataset.p > review.S.A.price) })));
+  ok('the Levels tab lists support and resistance for every timeframe, on the right side of price', sr.map(x => x.tf).join() === '1m,5m,15m,30m,1H,4H,1D' && sr.every(x => x.s + x.r > 0 && x.s <= 2 && x.r <= 2 && x.ok), sr);
+  const lad = await p.evaluate(() => [...document.querySelectorAll('#ladder .row .t')].map(e => e.textContent));
+  ok('the key levels name support and resistance with their timeframe, from more than one timeframe', new Set(lad.filter(t => /^(Support|Resistance|Flip)/.test(t)).map(t => (t.match(/(1m|5m|15m|30m|1H|4H|1D)/) || [])[1])).size >= 2, lad);
+  const lv = await p.evaluate(() => { const b = document.querySelector('#srTf .srp'); return { p: +b.dataset.p, n: b.dataset.n }; });
+  await p.click('#srTf .srp[data-p="' + lv.p + '"]');
+  const armedSr = await p.evaluate(p => ({ al: review.SA && document.querySelectorAll('#alArmed .chip').length, pressed: document.querySelector('#srTf .srp[data-p="' + p + '"]').getAttribute('aria-pressed') }), lv.p);
+  ok('tapping a timeframe level arms an alert there', armedSr.al === 1 && armedSr.pressed === 'true', armedSr);
+  await p.click('#srTf .srp[data-p="' + lv.p + '"]');
+  ok('tapping it again cancels the alert', (await p.evaluate(() => document.querySelectorAll('#alArmed .chip').length)) === 0);
+  await p.screenshot({ path: path.join(env.out, 'levels-sr.png') });
 
   // ---- alerts: once, and never again after a reload ----
   for (let k = 0; k < 3; k++) { send('ReceiveTick', tick(3650 + k * 0.2, Date.now() + k)); await p.waitForTimeout(80); }

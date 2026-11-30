@@ -3,7 +3,7 @@
 //  - the page is served from the assets with its security headers; unknown paths get 404
 //  - a scheduled run stores every timeframe; the API returns it newest first in biquote's shape
 //  - the next run writes only the new candle and the one before it, and the forming candle is updated
-//  - /api/history/status reports the stored range; a bad timeframe is a 400
+//  - /api/history/status reports the stored range and row counts; a bad timeframe is a 400
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -38,7 +38,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     let h; for (let i = 0; i < 30; i++) { h = JSON.parse((await get('/api/history?tf=15m&limit=5000')).text); if (h.bars.length) break; await wait(500); }
     ok('a scheduled run stores the 15m window, newest first', h.bars.length === snap.candles['15m'].length && Date.parse(h.bars[0].openTime) > Date.parse(h.bars[1].openTime), h.bars.length);
     const st = JSON.parse((await get('/api/history/status')).text);
-    ok('every timeframe is stored, status shows the range', ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].every(k => st[k] && st[k].first < st[k].last), st);
+    ok('every timeframe is stored, status shows the range and the row count', ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].every(k => st[k] && st[k].first < st[k].last &&
+      st[k].rows > 30 && st[k].open >= 0 && st[k].open <= 1), st);
 
     const last = snap.candles['15m'][0], t = new Date(Date.parse(last.openTime) + 900000).toISOString();
     extra = { openTime: t, open: last.close, high: last.close + 2, low: last.close - 1, close: last.close + 1, tickVolume: 10, isOpen: true };

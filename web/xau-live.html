@@ -95,7 +95,9 @@ a { color: var(--gold-soft); }
 .inst .nm { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .quote { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .qline { display: flex; align-items: baseline; gap: 10px; }
-.price { font-family: var(--font-mono); font-weight: 700; font-size: 30px; letter-spacing: -.02em; line-height: 1; transition: color .35s; font-variant-numeric: tabular-nums; }
+/* the tick flash switches colour without a transition: quotes arrive several times a second, and a colour
+   transition would keep the main thread restyling and repainting the price on every frame */
+.price { font-family: var(--font-mono); font-weight: 700; font-size: 30px; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
 .price.tick-up { color: var(--up); }
 .price.tick-down { color: var(--down); }
 .chg { font-family: var(--font-mono); font-size: 13px; font-weight: 500; }
@@ -104,14 +106,17 @@ a { color: var(--gold-soft); }
   border: 1px solid var(--line); background: var(--panel); font-size: 10.5px; font-weight: 600;
   letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
 }
-.status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.status .dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 .status[data-s="live"] { border-color: rgba(38,166,154,.4); }
-.status[data-s="live"] .dot { background: var(--up); animation: pulse 2s infinite; }
+.status[data-s="live"] .dot { background: var(--up); }
+/* the live pulse is a ring that only scales and fades (transform and opacity run on the compositor); an
+   animated box-shadow repainted the pill on every frame for as long as the page was live */
+.status[data-s="live"] .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgba(38,166,154,.55); animation: pulse 2s infinite; will-change: transform, opacity; }
 .status[data-s="delayed"] .dot, .status[data-s="snapshot"] .dot { background: var(--warn); }
 .status[data-s="offline"] .dot { background: var(--down); }
 .status[data-s="closed"] .dot { background: var(--sub); }
 .status .age { color: var(--muted); font-weight: 500; letter-spacing: 0; text-transform: none; font-family: var(--font-mono); font-size: 11px; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(38,166,154,.55); } 70% { box-shadow: 0 0 0 6px rgba(38,166,154,0); } 100% { box-shadow: 0 0 0 0 rgba(38,166,154,0); } }
+@keyframes pulse { 0% { transform: scale(1); opacity: 1; } 70% { transform: scale(2.7); opacity: 0; } 100% { transform: scale(2.7); opacity: 0; } }
 .qstats { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0 0 0 auto; }
 .qstats div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .qstats dt { font-family: var(--font-display); font-weight: 600; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
@@ -251,7 +256,7 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
 .ladder { display: flex; flex-direction: column; font-size: 12px; }
 .ladder .row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto; gap: 9px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line-soft); }
 .ladder .row:first-child { border-top: 0; }
-.ladder .row .t { color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ladder .row .t { color: var(--sub); line-height: 1.3; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 .ladder .row .p { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .ladder .row .d { font-family: var(--font-mono); font-size: 11px; color: var(--muted); text-align: right; white-space: nowrap; min-width: 98px; }
 .ladder .row .k { width: 8px; height: 8px; border-radius: 2px; }
@@ -555,6 +560,8 @@ body.full.idle .handle { display: inline-flex; }
 
   /* ================= helpers ================= */
   var $ = function (id) { return document.getElementById(id); };
+  // write text only when it changed: quotes arrive several times a second and most fields stay the same
+  function put(id, s) { var el = $(id); if (el.textContent !== s) el.textContent = s; return el; }
   var cssv = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
   var C = {}, MONO = '"JetBrains Mono", ui-monospace, Menlo, monospace', DISPLAY = '"Barlow Condensed", "Arial Narrow", sans-serif';
   ['bg', 'frame', 'chart', 'raise', 'gold-deep', 'panel', 'panel-2', 'line', 'grid', 'fg', 'sub', 'muted', 'gold', 'gold-soft', 'up', 'down', 'warn', 'info', 'violet', 'ema20', 'ema50', 'ema200', 'vwap']
@@ -567,7 +574,14 @@ body.full.idle .handle { display: inline-flex; }
   }
   function store(k, v) { try { localStorage.setItem('aurum.' + k, JSON.stringify(v)); } catch (e) {} }
   function load(k, d) { try { var v = localStorage.getItem('aurum.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
-  function fmt(p, d) { if (p == null || !isFinite(p)) return '—'; return p.toLocaleString('en-US', { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); }
+  // one number formatter per decimal count: toLocaleString builds a new one on every call, and prices are
+  // formatted several hundred times a second while the market moves
+  var NF = {};
+  function fmt(p, d) {
+    if (p == null || !isFinite(p)) return '—';
+    d = d == null ? 2 : d;
+    return (NF[d] || (NF[d] = new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }))).format(p);
+  }
   function usd(v) {
     if (v == null || !isFinite(v)) return '—';
     var a = Math.abs(v);
@@ -1404,7 +1418,11 @@ body.full.idle .handle { display: inline-flex; }
       ctx.font = font || ('600 9.5px ' + MONO);
       var w = ctx.measureText(text).width, h = 11;
       var x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x, y0 = base === 'bottom' ? y - h : base === 'top' ? y : y - h / 2;
-      if (x0 + w < 0 || x0 > W || !free(x0 - 2, y0 - 1, w + 4, h + 2)) return false;
+      // a mark off the visible chart gets no label; one at the edge keeps its label whole, slid inside
+      // (never cut to "EEP" or "oCH" by the pane's border)
+      if (x < 0 || x > W || w + 4 > W) return false;
+      x0 = clamp(x0, 2, W - w - 2);
+      if (!free(x0 - 2, y0 - 1, w + 4, h + 2)) return false;
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
       ctx.lineWidth = 3; ctx.strokeStyle = rgba(C.chart, 0.9); ctx.strokeText(text, x0, y0);
       ctx.fillStyle = color; ctx.fillText(text, x0, y0);
@@ -1433,7 +1451,7 @@ body.full.idle .handle { display: inline-flex; }
       var live = A.forming && as.to >= B.length - 1;
       [['Asia H ' + (live ? '(forming)' : ad), as.hi], ['Asia L ' + (live ? '(forming)' : ad), as.lo]].forEach(function (d) {
         var y = hline(d[1], as.from, rgba(C.violet, 0.55), [5, 4]);
-        if (y != null) right.push({ y: y, pr: 1, text: d[0] + ' ' + fmt(d[1]), color: C.violet });
+        if (y != null) right.push({ y: y, pr: 1, text: d[0] + ' ' + fmt(d[1]), short: d[0].slice(0, 6) + ' ' + fmt(d[1]), color: C.violet });
       });
     }
     if (S.on.piv && A.piv) {
@@ -1455,10 +1473,11 @@ body.full.idle .handle { display: inline-flex; }
     if (S.on.sr) A.sr.forEach(function (z) {
       var y = Y(z.mid); if (y == null) return;
       var col = z.kind === 'R' ? C.down : z.kind === 'S' ? C.up : C.gold;
-      right.push({ y: y, pr: 0, text: zoneName(z) + ' ' + fmt(z.mid) + (z.hits > 1 ? ' ×' + z.hits : ''), color: col });
+      var hits = z.hits > 1 ? ' ×' + z.hits : '', sn = z.kind === 'SR' ? 'Zone' : (z.flip ? 'Flip ' : '') + z.kind;
+      right.push({ y: y, pr: 0, text: zoneName(z) + ' ' + fmt(z.mid) + hits, short: sn + ' ' + fmt(z.mid) + hits, color: col });
     });
     if (S.on.conf) A.conf.forEach(function (o) {
-      var y = Y(o.mid); if (y != null) right.push({ y: y, pr: 0, text: 'Confluence ' + o.tfs.join('+') + ' ' + fmt(o.mid), color: C.gold });
+      var y = Y(o.mid); if (y != null) right.push({ y: y, pr: 0, text: 'Confluence ' + o.tfs.join('+') + ' ' + fmt(o.mid), short: 'Conf ' + o.tfs.join('+') + ' ' + fmt(o.mid), color: C.gold });
     });
     if (S.on.eq) A.eq.forEach(function (e) {
       var y = Y(e.p), x0 = X(e.from); if (y == null || x0 == null) return;
@@ -1468,7 +1487,8 @@ body.full.idle .handle { display: inline-flex; }
     });
 
     // ---- right-hand column: most important first, nudged at most one row, dropped if no room ----
-    if (W < 520) right = right.filter(function (l) { return l.pr <= 1; });
+    // a narrow chart (phones) keeps only the key levels, in short form, so the labels leave the candles visible
+    if (W < 520) right = right.filter(function (l) { return l.pr <= 1; }).map(function (l) { if (l.short) l.text = l.short; return l; });
     right.sort(function (a, b) { return a.pr - b.pr || a.y - b.y; });
     var placed = [], xR = W - (profW ? Math.min(profW, 56) : 0) - 4;
     ctx.font = '600 10px ' + MONO;
@@ -1684,8 +1704,8 @@ body.full.idle .handle { display: inline-flex; }
       A.liq.below.forEach(function (x) { add(x.p, 'Hyp. long-liq level', C.down); });
     }
     A.eq.forEach(function (e) { add(e.p, e.t === 'H' ? 'Equal highs' : 'Equal lows', C['gold-soft']); });
-    if (A.pools.above[0]) add(A.pools.above[0].p, 'Untaken high (potential liquidity)', C['gold-soft']);
-    if (A.pools.below[0]) add(A.pools.below[0].p, 'Untaken low (potential liquidity)', C['gold-soft']);
+    if (A.pools.above[0]) add(A.pools.above[0].p, 'Untaken high (liquidity)', C['gold-soft']);
+    if (A.pools.below[0]) add(A.pools.below[0].p, 'Untaken low (liquidity)', C['gold-soft']);
     A.ob.forEach(function (o) { add((o.top + o.bot) / 2, o.dir === 1 ? 'Bull order block' : 'Bear order block', o.dir === 1 ? C.up : C.down); });
     A.fvg.forEach(function (g) { add((g.top + g.bot) / 2, 'Fair value gap', g.dir === 1 ? C.info : C.violet); });
     if (A.sess && A.sess.last) {
@@ -1695,6 +1715,15 @@ body.full.idle .handle { display: inline-flex; }
     S.levels.forEach(function (q) { add(q, 'My level', C['gold-soft']); });
     var step = p > 1000 ? 50 : 10, r0 = Math.floor(p / step) * step;
     add(r0 + step, 'Round number', C.muted); add(r0, 'Round number', C.muted);
+    // one row per price: a single swing low can be a support zone, the untaken low and the Asia low at once;
+    // listed together it takes one row (in the order added, strongest first) instead of three
+    var one = [];
+    lv.forEach(function (x) {
+      var m = one.find(function (y) { return Math.abs(y.p - x.p) < 0.01; });
+      if (!m) one.push({ p: x.p, name: x.name, color: x.color });
+      else if ((' · ' + m.name + ' · ').indexOf(' · ' + x.name + ' · ') < 0) m.name += ' · ' + x.name;
+    });
+    lv = one;
     var above = lv.filter(function (x) { return x.p > p; }).sort(function (a, b) { return a.p - b.p; }).slice(0, 7).reverse();
     var below = lv.filter(function (x) { return x.p < p; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 7);
     function row(x) {
@@ -1749,24 +1778,25 @@ body.full.idle .handle { display: inline-flex; }
   }
   function drawHeader() {
     var B = S.bars[S.tf], t = S.tick, last = t ? t.mid : B && B.length ? B[B.length - 1].c : null;
-    var pe = $('price'), prev = parseFloat(pe.dataset.v || 'NaN');
+    var pe = $('price'), prev = drawHeader.v;
     if (last != null && isFinite(last)) {
-      pe.textContent = fmt(last);
-      if (isFinite(prev) && last !== prev) {
+      put('price', fmt(last));
+      if (prev != null && last !== prev) {
         pe.classList.toggle('tick-up', last > prev); pe.classList.toggle('tick-down', last < prev);
         clearTimeout(drawHeader.ft); drawHeader.ft = setTimeout(function () { pe.classList.remove('tick-up', 'tick-down'); }, 700);
       }
-      pe.dataset.v = String(last);
-      document.title = (S.flash ? '🔔 ' + S.flash + ' · ' : '') + fmt(last) + ' · Aurum XAU Live';
+      drawHeader.v = last;
+      var title = (S.flash ? '🔔 ' + S.flash + ' · ' : '') + fmt(last) + ' · Aurum XAU Live';
+      if (document.title !== title) document.title = title;
     }
     if (!t) return;
     var closed = S.market === 'closed';
-    $('chg').textContent = closed || !isFinite(t.pct) ? '' : (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '% today';
-    $('chg').className = 'chg num ' + (t.pct >= 0 ? 'pos' : 'neg');
-    $('bid').textContent = fmt(t.bid); $('ask').textContent = fmt(t.ask); $('spr').textContent = fmt(t.spread);
-    $('dh').textContent = fmt(t.high); $('dl').textContent = fmt(t.low);
-    var rng = t.high - t.low;
-    $('rmark').style.left = (rng > 0 && isFinite(rng) ? clamp((t.mid - t.low) / rng * 100, 0, 100) : 50) + '%';
+    var ce = put('chg', closed || !isFinite(t.pct) ? '' : (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '% today'), cc = 'chg num ' + (t.pct >= 0 ? 'pos' : 'neg');
+    if (ce.className !== cc) ce.className = cc;
+    put('bid', fmt(t.bid)); put('ask', fmt(t.ask)); put('spr', fmt(t.spread));
+    put('dh', fmt(t.high)); put('dl', fmt(t.low));
+    var rng = t.high - t.low, rm = $('rmark'), left = (rng > 0 && isFinite(rng) ? clamp((t.mid - t.low) / rng * 100, 0, 100) : 50).toFixed(1) + '%';
+    if (rm.style.left !== left) rm.style.left = left;
   }
 
   /* ================= alerts ================= */
@@ -1863,20 +1893,20 @@ body.full.idle .handle { display: inline-flex; }
   // is never trusted to decide freshness
   function mono() { return window.performance && performance.now ? performance.now() : Date.now(); }
   function ago(ms) { var a = Math.max(0, Math.round(ms / 1000)); return a < 60 ? a + 's ago' : a < 3600 ? Math.round(a / 60) + 'm ago' : Math.round(a / 3600) + 'h ago'; }
-  function setStatus(s, text) { var el = $('status'); el.dataset.s = s; $('statusText').textContent = text; }
+  function setStatus(s, text) { var el = $('status'); if (el.dataset.s !== s) el.dataset.s = s; put('statusText', text); }
   function liveNow() { return S.lastAdv > 0 && S.lastAdv > S.hubOpenAt && S.hubUp; }
   function tickStatus() {
-    if (S.src === 'snapshot') { setStatus('snapshot', 'Snapshot'); $('age').textContent = dayTime(S.snapAt); return; }
-    if (S.src === 'cache') { setStatus('offline', 'Offline · saved candles'); $('age').textContent = 'saved ' + dayTime(S.cacheAt); return; }
+    if (S.src === 'snapshot') { setStatus('snapshot', 'Snapshot'); put('age', dayTime(S.snapAt)); return; }
+    if (S.src === 'cache') { setStatus('offline', 'Offline · saved candles'); put('age', 'saved ' + dayTime(S.cacheAt)); return; }
     if (!S.src) return;
-    if (navigator.onLine === false) { setStatus('offline', 'Offline'); $('age').textContent = S.tick ? 'last quote ' + dayTime(S.tick.ts) : ''; return; }
+    if (navigator.onLine === false) { setStatus('offline', 'Offline'); put('age', S.tick ? 'last quote ' + dayTime(S.tick.ts) : ''); return; }
     var wait = Math.ceil((net.coolUntil - Date.now()) / 1000);
     var stale = (S.stale[S.tf] ? ' · history refresh failed' : '') + (wait > 0 ? ' · biquote asked us to wait, retry in ' + wait + 's' : ''), recv = S.tick ? 'quote ' + ago(mono() - S.tick.recv) : '';
-    if (S.market === 'closed') { setStatus('closed', 'Market closed'); $('age').textContent = (S.tick ? 'last ' + dayTime(S.tick.ts) : '') + stale; return; }
-    if (!S.hubUp) { if (S.hubEver) setStatus('offline', 'Reconnecting'); else setStatus('connecting', 'Connecting'); $('age').textContent = recv + stale; return; }
-    if (!liveNow()) { setStatus('delayed', 'Waiting for ticks'); $('age').textContent = recv + stale; return; }
+    if (S.market === 'closed') { setStatus('closed', 'Market closed'); put('age', (S.tick ? 'last ' + dayTime(S.tick.ts) : '') + stale); return; }
+    if (!S.hubUp) { if (S.hubEver) setStatus('offline', 'Reconnecting'); else setStatus('connecting', 'Connecting'); put('age', recv + stale); return; }
+    if (!liveNow()) { setStatus('delayed', 'Waiting for ticks'); put('age', recv + stale); return; }
     var age = mono() - S.lastAdv;
-    $('age').textContent = ago(age) + stale;
+    put('age', ago(age) + stale);
     if (age < 30000) setStatus('live', 'Live'); else setStatus('delayed', 'Delayed');
   }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }

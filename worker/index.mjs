@@ -3,7 +3,8 @@
 //   scheduled (every 15 min): fetch each timeframe from biquote, write only the new candles into D1, and
 //                             once a day trim each timeframe to its KEEP rows
 //   GET /api/history?tf=15m&limit=1200  -> stored candles in biquote's shape, newest first
-//   GET /api/history/status            -> first and last stored candle per timeframe
+//   GET /api/history/status            -> per timeframe: first and last stored candle, rows stored, and how
+//                                         many are still marked open (one while the market trades, else 0)
 // D1 free tier: about 20 rows written per run and a few thousand read per page visit, well inside limits.
 import { SYMBOL, TFS, KEEP, parseRows, rowsToWrite, toBiquote, readQuery } from './history.mjs';
 
@@ -51,8 +52,9 @@ async function history(url, env, ctx) {
   if (url.pathname === '/api/history/status') {
     const out = {};
     for (const tf of TFS) {
-      const r = await env.DB.prepare('SELECT MIN(t) AS first, MAX(t) AS last FROM bars WHERE tf = ?1').bind(tf).first();
-      out[tf] = r && r.last != null ? { first: new Date(r.first * 1000).toISOString(), last: new Date(r.last * 1000).toISOString() } : null;
+      const r = await env.DB.prepare('SELECT MIN(t) AS first, MAX(t) AS last, COUNT(*) AS rows, SUM(open) AS open FROM bars WHERE tf = ?1').bind(tf).first();
+      out[tf] = r && r.last != null ? { first: new Date(r.first * 1000).toISOString(), last: new Date(r.last * 1000).toISOString(),
+        rows: r.rows, open: r.open || 0 } : null;
     }
     return json(out, 200, 30);
   }

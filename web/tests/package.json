@@ -1,7 +1,7 @@
 {
   "name": "aurum-xau-live-tests",
   "private": true,
-  "description": "Checks for web/xau-live.html: indicators vs a reference library, marking audit, market-time and analysis rules, stream/history/UI regressions, script integrity, screenshots, alerts, confluence, offline and keyboard features, and the Cloudflare history Worker (npm run worker-dev runs it under wrangler dev).",
+  "description": "Checks for web/xau-live.html: indicators vs a reference library, marking audit, market-time and analysis rules, stream/history/UI regressions, script integrity, screenshots, alerts, confluence, offline and keyboard features, rendering cost and label placement, and the Cloudflare history Worker (npm run worker-dev runs it under wrangler dev).",
   "scripts": {
     "indicators": "node audit/indicators.js",
     "audit": "node audit/marks.js",
@@ -11,11 +11,12 @@
     "ui": "node browser/ui.js",
     "sri": "node browser/sri.js",
     "screens": "node browser/screens.js",
-    "test": "npm run indicators && npm run audit && npm run unit && npm run worker && npm run analysis && npm run stream && npm run ui && npm run features && npm run sri && npm run site",
+    "test": "npm run indicators && npm run audit && npm run unit && npm run worker && npm run analysis && npm run stream && npm run ui && npm run features && npm run render && npm run sri && npm run site",
     "features": "node browser/features.js",
     "site": "node browser/site.js",
     "worker": "node worker.test.js",
-    "worker-dev": "node worker.dev.js"
+    "worker-dev": "node worker.dev.js",
+    "render": "node browser/render.js"
   },
   "dependencies": {
     "lightweight-charts": "5.0.9",

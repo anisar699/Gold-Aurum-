@@ -1,0 +1,133 @@
+// The setup analyzer in the page (spec acceptance 9 and 10): position boxes and liquidity bands drawn at the right
+// prices, labels that never overlap, finished setups faded, a tap on a box opening its details, the panel views,
+// "Copy levels", and alerts that fire once and never again after a reload. Screenshots go to tests/out.
+const fs = require('node:fs'), path = require('node:path');
+const { chromium } = require('playwright');
+const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
+const snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8')), lwPath = env.lw();
+const KEYS = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1D' };
+const frame = m => JSON.stringify(m) + '\x1e';
+const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 0.07, timestamp: new Date(ms).toISOString() });
+
+(async () => {
+  fs.mkdirSync(env.out, { recursive: true });
+  const app = await serve('S,SA,saAlerts,saFind,setLayers,overlay,candle,chart,selectTab,renderSetups');
+  const browser = await chromium.launch();
+  const errors = [];
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, timezoneId: 'UTC' });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url.replace(/\/$/, '') });
+  await ctx.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {   // first visit only: the reload below keeps what the page stored
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('aurum.tf', '"15m"'); localStorage.setItem('aurum.tab', '"setups"'); localStorage.setItem('aurum.saMode', '"intraday"');
+      localStorage.setItem('aurum.layers', JSON.stringify({ seth: true }));
+    }
+    window.__fills = []; window.__texts = [];
+    const P = CanvasRenderingContext2D.prototype, fr = P.fillRect, ft = P.fillText;
+    P.fillRect = function (x, y, w, h) { const m = this.getTransform(); window.__fills.push({ s: String(this.fillStyle), x: x * m.a + m.e, y: y * m.d + m.f, w: w * m.a, h: h * m.d }); return fr.apply(this, arguments); };
+    P.fillText = function (t, x, y) { const m = this.getTransform(), w = this.measureText(t).width; if (this.textBaseline === 'top' && this.textAlign === 'left') window.__texts.push({ t: String(t), x0: x * m.a + m.e, y0: y * m.d + m.f, w: w * m.a, h: 11 * m.d }); return ft.apply(this, arguments); };
+  });
+  const sockets = [];
+  async function open() {
+    const p = await ctx.newPage();
+    p.on('pageerror', e => errors.push(e.message));
+    await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+    await p.route(/biquote\.io\/api\//, r => {
+      const k = KEYS[new URL(r.request().url()).searchParams.get('interval')];
+      return r.fulfill({ json: k ? { bars: snapshot.candles[k] } : snapshot.quote, headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    await p.routeWebSocket(/biquote\.io/, ws => {
+      sockets.push(ws);
+      ws.onMessage(payload => {
+        const m = JSON.parse(String(payload).slice(0, -1));
+        if (m.protocol) ws.send(frame({}));
+        if (m.target === 'Subscribe') ws.send(frame({ type: 1, target: 'ReceiveTick', arguments: [{ symbol: 'XAUUSD', ...snapshot.quote }] }));
+      });
+    });
+    await p.goto(app.url);
+    await p.waitForFunction(() => window.review && review.S.A && review.S.hubUp && review.SA.out.intraday && review.SA.out.intraday.setups.length > 0, null, { timeout: 30000 });
+    return p;
+  }
+  const send = (target, arg) => sockets[sockets.length - 1].send(frame({ type: 1, target, arguments: [arg] }));
+
+  const p = await open();
+  // ---- chart: boxes and bands at the right prices, labels apart, finished setups faded ----
+  await p.evaluate(() => { const s = review.SA.out.intraday.setups.at(-1); review.chart.timeScale().setVisibleLogicalRange({ from: review.S.bars['15m'].length - 160, to: review.S.bars['15m'].length + 8 }); window.__fills = []; window.__texts = []; review.overlay.refresh(); });
+  await p.waitForTimeout(400);
+  const geo = await p.evaluate(() => {
+    const Y = v => review.candle.priceToCoordinate(v), out = review.SA.out.intraday;
+    const shown = review.SA.hits.map(h => out.setups.find(s => s.id === h.id)).filter(Boolean);
+    const box = shown.map(s => {
+      const red = window.__fills.find(f => /^rgba\(239, ?83, ?80, ?/.test(f.s) && Math.abs(f.y - Math.min(Y(s.entry), Y(s.sl))) < 1.01 && Math.abs(f.h - Math.abs(Y(s.sl) - Y(s.entry))) < 1.01);
+      const green = window.__fills.find(f => /^rgba\(38, ?166, ?154, ?/.test(f.s) && Math.abs(f.y - Math.min(Y(s.entry), Y(s.tps[0]))) < 1.01 && Math.abs(f.h - Math.abs(Y(s.tps[0]) - Y(s.entry))) < 1.01);
+      return { id: s.id, done: s.done, red: red && red.s, green: green && green.s };
+    });
+    const pools = out.pools.filter(q => q.state === 'ACTIVE').slice(0, 30);
+    const bands = window.__fills.filter(f => /^rgba\(255, ?138, ?101, ?0\.(09|1|2)/.test(f.s));
+    const bandsOk = bands.length > 0 && bands.every(f => pools.some(q => Math.abs(f.y - Math.min(Y(q.hi), Y(q.lo))) < 1.01));
+    const words = window.__texts.filter(t => /^(Entry|SL|TP[123]) [\d,]+\.\d\d|^(LONG|SHORT) · /.test(t.t));
+    // one entry per label (the chart may paint twice)
+    const seen = new Set(), T = window.__texts.filter(t => { const k = t.t + '|' + t.x0.toFixed(1) + '|' + t.y0.toFixed(1); if (seen.has(k)) return false; seen.add(k); return true; });
+    const overlap = [];
+    T.forEach((a, i) => T.forEach((b, j) => { if (j > i && a.x0 < b.x0 + b.w && a.x0 + a.w > b.x0 && a.y0 < b.y0 + b.h && a.y0 + a.h > b.y0) overlap.push([a.t, b.t]); }));
+    return { box, bandsOk, bands: bands.length, words: words.map(w => w.t), overlap };
+  });
+  ok('every drawn setup has its red box from entry to SL and green box from entry to TP1', geo.box.length >= 2 && geo.box.every(b => b.red && b.green), geo.box);
+  ok('finished setups are faded (box opacity × 0.4)', geo.box.filter(b => b.done).length > 0 && geo.box.filter(b => b.done).every(b => +b.red.match(/([\d.]+)\)$/)[1] < 0.08), geo.box.map(b => b.done + ' ' + b.red));
+  ok('liquidity bands sit on their pools\' price bands', geo.bandsOk, geo.bands);
+  ok('setup labels are drawn (direction, entry, SL, targets) and no two chart labels overlap', geo.words.some(w => /^Entry /.test(w)) && geo.words.some(w => /^(LONG|SHORT) · /.test(w)) && geo.overlap.length === 0, { words: geo.words.slice(0, 8), overlap: geo.overlap.slice(0, 3) });
+  await p.screenshot({ path: path.join(env.out, 'setups-chart.png') });
+
+  // ---- a tap on a box opens that setup ----
+  const hit = await p.evaluate(() => { const h = review.SA.hits.at(-1), r = document.getElementById('chart').getBoundingClientRect(); review.selectTab('overview'); return { id: h.id, x: r.left + (h.x0 + h.x1) / 2, y: r.top + h.y0 + 6 }; });
+  await p.mouse.click(hit.x, hit.y);
+  await p.waitForTimeout(400);
+  const opened = await p.evaluate(id => ({ sel: review.SA.sel, tab: review.S.tab, card: !!document.querySelector('#saBody [data-id="' + id + '"]') }), hit.id);
+  ok('tapping a position box opens its details in the Setups tab', opened.sel === hit.id && opened.tab === 'setups' && opened.card, opened);
+  await p.screenshot({ path: path.join(env.out, 'setups-details.png') });
+
+  // ---- panel: views, copy levels, disclaimer ----
+  await p.click('#saViews [data-v="liq"]');
+  const liq = await p.evaluate(() => ({ h: [...document.querySelectorAll('#saBody h3')].map(e => e.textContent), rows: document.querySelectorAll('#saBody .sa-row').length }));
+  ok('the Liquidity view lists BSL above and SSL below with rows', liq.h.length === 2 && /BSL/.test(liq.h[0]) && /SSL/.test(liq.h[1]) && liq.rows > 2, liq);
+  await p.click('#saBody .sa-row');
+  ok('tapping a pool marks it on the chart', await p.evaluate(() => review.SA.hl != null && document.querySelector('#saBody .sa-row.hl') != null));
+  await p.click('#saViews [data-v="hist"]');
+  const hist = await p.evaluate(() => [...document.querySelectorAll('#saBody .sa-row')].map(e => e.textContent));
+  ok('History lists setups with outcome and R, and rejected candidates with the reason', hist.some(t => /(TP\d ✓|SL ✗|Timeout|Breakeven|Expired)/.test(t)) && hist.some(t => /Rejected.*(Grade|Low R:R|SL too)/.test(t)), hist.slice(0, 4));
+  await p.click('#saViews [data-v="stats"]');
+  ok('Stats says "Insufficient sample" below 30 trades', /Insufficient sample/.test(await p.textContent('#saBody')));
+  await p.click('#saViews [data-v="hist"]');
+  await p.click('#saBody .sa-row:not(.off)');
+  await p.click('#saBody .sa-card [data-act="copy"]');
+  const clip = await p.evaluate(() => navigator.clipboard.readText());
+  ok('Copy levels puts the order on the clipboard', /^XAUUSD (BUY|SELL)( LIMIT)? @ \d+\.\d\d SL \d+\.\d\d TP1 \d+\.\d\d TP2 \d+\.\d\d TP3 \d+\.\d\d$/.test(clip), clip);
+  ok('the disclaimer is on the panel', /not financial advice and not a guarantee/.test(await p.textContent('#saDisc')));
+
+  // ---- alerts: once, and never again after a reload ----
+  for (let k = 0; k < 3; k++) { send('ReceiveTick', tick(3650 + k * 0.2, Date.now() + k)); await p.waitForTimeout(80); }
+  await p.waitForFunction(() => document.getElementById('status').dataset.s === 'live');
+  const FAKE = "({ setups: [{ id: 'iAL-test', mode: 'intraday', type: 'A', d: 1, tf: '15m', grade: 'B', entry: 2000, sl: 1995, tps: [2006, 2012, 2018], rr: [1.2, 2.4, 3.6], limit: false, ev: [{ k: 'CREATED', t: T, p: 2000 }] }] })";
+  const first = await p.evaluate(F => {
+    const now = Date.now() / 1000, make = T => eval(F); review.SA.boot = now - 60; review.SA.wm.intraday = now - 60; review.SA.set.alerts.intraday = true;
+    const n0 = document.querySelectorAll('#alLog div').length;
+    review.saAlerts('intraday', make(now - 5)); const n1 = document.querySelectorAll('#alLog div').length;
+    review.saAlerts('intraday', make(now - 5)); const n2 = document.querySelectorAll('#alLog div').length;
+    return { n0, n1, n2, text: document.getElementById('alLog').textContent, wm: JSON.parse(localStorage.getItem('aurum.saWm')).intraday };
+  }, FAKE);
+  ok('a new setup alerts once with its levels', first.n1 === first.n0 + 1 && first.n2 === first.n1 && /15m LONG · Sweep Reversal \(B\).*Entry 2,000\.00 · SL 1,995\.00 · TP1 2,006\.00 \(1\.2R\)/.test(first.text), first);
+  await p.close();
+  const q = await open();
+  for (let k = 0; k < 3; k++) { send('ReceiveTick', tick(3650 + k * 0.2, Date.now() + k)); await q.waitForTimeout(80); }
+  await q.waitForFunction(() => document.getElementById('status').dataset.s === 'live');
+  const again = await q.evaluate(([F, T]) => {
+    review.SA.set.alerts.intraday = true;
+    review.saAlerts('intraday', eval(F));
+    return { log: document.querySelectorAll('#alLog div').length, journal: Object.keys(JSON.parse(localStorage.getItem('aurum.saJournal') || '{}').intraday || {}).length };
+  }, [FAKE, first.wm]);
+  ok('after a reload the same setup does not alert again', again.log === 0, again);
+  await q.close();
+  await browser.close(); app.close();
+  done(errors);
+})().catch(e => { console.error(e); process.exitCode = 1; });

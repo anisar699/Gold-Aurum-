@@ -12,9 +12,11 @@ module.exports = function (file) {
     'bollinger', 'vwapKey', 'vwap', 'supertrend', 'stoch', 'adx', 'williams', 'cci', 'swings', 'structure', 'srZones', 'zoneName',
     'contiguous', 'orderBlocks', 'fvgs', 'equalLevels', 'fib', 'volProfile', 'liqModel', 'sweeps', 'pools', 'zoneFmt', 'zoneMin',
     'sessions', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory',
-    'overlapZones', 'levelHits', 'retryDelay'];
-  const consts = ['LEVS', 'MMR'].map(n => src.match(new RegExp('var ' + n + ' = [^;]+;'))[0]).join('');
+    'overlapZones', 'levelHits', 'retryDelay', 'saMode', 'saDefaults', 'saStr', 'saStrong', 'saPoolName', 'saSess', 'saSessName', 'saZonesAt',
+    'saSize', 'saTrack', 'saGrade', 'saStats', 'saRun'];
+  const constNames = ['LEVS', 'MMR', 'SA_TYPES', 'SA_TAGS'];
+  const consts = constNames.map(n => src.match(new RegExp('var ' + n + ' = [^;]+;'))[0]).join('');
   const code = consts + 'var MAXBARS = 1200, FMT_LON, FMT_NY, zoneCache = {}, zoneCount = 0;' + names.map(grab).join('\n') +
-    "FMT_LON = zoneFmt('Europe/London'); FMT_NY = zoneFmt('America/New_York'); return {" + names.join(',') + '};';
+    "FMT_LON = zoneFmt('Europe/London'); FMT_NY = zoneFmt('America/New_York'); return {" + names.concat(constNames).join(',') + '};';
   return new Function(code)();
 };

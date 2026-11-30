@@ -1,0 +1,125 @@
+# Setup Analyzer (live chart)
+
+The live chart (`web/xau-live.html`, deployed at the Cloudflare site) has a **Setups** tab and two chart layers that
+show rule-based XAU/USD trade setups built around liquidity, in two modes, Scalp and Intraday. It follows the
+feature spec "Setup Analyzer (Scalp & Intraday)". That spec was written for the Android app; this document says how
+each part maps to the web chart and where the web version differs.
+
+> Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check
+> the Stats view before trusting any setup type. Prices are biquote MID; your broker's prices and spread can differ.
+
+## What you see
+
+- **Chart layers** (Liquidity and Structure menus): *Liquidity map (BSL / SSL)* (on), *Setups* (on), *Setup history*
+  (off). Pools are bands from the candle that formed them to the right edge: buy-side liquidity in coral, sell-side in
+  teal, swept or taken ones dashed grey with a tick. Setups are drawn like a TradingView long/short position: a red
+  box from entry to SL, a green box from entry to TP1, lighter lines at TP2 and TP3, a gold entry line, arrows on the
+  sweep or break candle and on the signal candle. Finished setups are faded and carry their outcome (`TP2 ✓ +1.6R`,
+  `SL ✗ −1.0R`, `Expired`). On another timeframe only the lines are drawn. At most 2 active and 5 finished setups.
+  Tapping a box opens the setup in the Setups tab.
+- **Setups tab**: Scalp | Intraday toggle; a status line that says what the analyzer is waiting for or exactly why it
+  cannot publish (market closed, quote stale, device clock off, candles not current with the provider cooldown,
+  waiting for the first live quote); four views:
+  - **Active**: one card per setup: direction, type, grade, status, timeframe, Entry/SL/TP1–3 with R, lot size with $
+    risk and $ at each target, the checklist with ✓/✗, time since the signal and the expiry or maximum-hold countdown,
+    "touching TP1 (unconfirmed)" from live quotes, and Show on chart / Copy levels / Dismiss.
+  - **Liquidity**: BSL above and SSL below with type, price, distance in $ and ATR, strength and state; tap a row to
+    mark the pool on the chart.
+  - **History**: the last 50 setups with outcome and R, plus rejected candidates with the reason ("Low R:R", "Grade
+    C", "SL too wide"…). Tapping one opens its card on top.
+  - **Stats**: by setup type × mode × session: N, % reaching TP1, average R (expectancy), profit factor, longest
+    losing run; "Insufficient sample" below 30 trades.
+- **Risk, size and rules** (under the views): balance, risk %, contract size, lot step, minimum lot, broker offset,
+  assumed spread, maximum spread, grade to publish, entry style, partial-close split, breakeven after TP1, setup types,
+  alerts per mode, round-number liquidity.
+
+## Modes
+
+| | Scalp | Intraday |
+|---|---|---|
+| Execution timeframe (signals, entries, SL) | 5m | 15m |
+| Liquidity from | 5m + 15m swings, Asia H/L, London and NY opening ranges, PDH/PDL | 15m + 1H swings, PDH/PDL, PWH/PWL, Asia H/L |
+| Bias timeframe (checklist) | 1H | 4H |
+| Zones (setup C, checklist) | 1H and 4H | 1H and 4H |
+| Pending-entry expiry | 3 candles | 4 candles |
+| Maximum hold, then TIMEOUT | 12 candles (1 h) | 24 candles (6 h) |
+| Minimum R:R to TP1 after spread | 1.2 | 1.5 |
+
+The selected mode is computed every time a new execution candle closes; a mode with alerts switched on is computed in
+the background too.
+
+## Rules (as built)
+
+All rules use closed candles of the execution timeframe; a setup is decided on the close of its signal candle from
+candles up to that close only. Rules are written for longs; shorts are the mirror.
+
+- **Common values**: `ATR` = ATR 14 of the execution timeframe, `buf = max(0.10, 0.05 × ATR, 2 × spread)`,
+  `tol = max(0.15, 0.10 × ATR)`.
+- **Pools**: fractal swings (wing 2 on the execution timeframe, 2 on 15m, 3 on 1H) confirmed only after the wing
+  candles closed; equal highs/lows = two or more swings within `tol` with no close beyond in between (touch count);
+  session pools PDH/PDL, PWH/PWL, Asia H/L (00:00–06:00 UTC), London and NY opening ranges (the first hour of each
+  session, 08:00–09:00 local, daylight saving from the zone database); optional $10 round numbers. Band = cluster ±
+  `tol/2`. Strength: equal highs/lows ×3 > previous day/week > Asia/opening range > one swing. States: ACTIVE, SWEPT
+  (traded through by `buf`, closed back), TAKEN (two closes beyond). Swept and taken pools stay visible until the
+  trading day ends; pools older than 2000 execution candles are retired.
+- **A · Sweep Reversal**: a candle runs an active SSL pool by `buf`, closes back above it, the previous close was
+  above; within 3 candles a close above the sweep candle's high or above the last lower-high swing confirms. Entry:
+  market at the confirmation close (ask), or a limit at 50% of the sweep candle. SL: sweep low − `buf`.
+- **B · Break & Retest**: a close above an untouched BSL pool band (or a 1H/4H resistance zone) + `buf`, with a body ≥
+  0.8 × ATR or two closes; within 6 candles a candle trades back to the level (`low ≤ top + buf/2`) and closes above
+  it, without a close below the band − `buf`. Entry at the retest close (or a limit at the level). SL: min(retest low,
+  band bottom) − `buf`.
+- **C · HTF Zone Reclaim**: the previous candle closed inside a 1H/4H support zone (as it stood when that 1H/4H candle
+  closed, from its last 300 candles); this candle closes above the zone top + `buf` with a bullish body. Entry at the
+  close. SL: zone bottom − `buf`.
+- **D · FVG Retrace** (experimental, off by default): the candle after an A confirmation or a B break leaves a
+  3-candle fair value gap; a limit at the gap's middle, SL beyond the sweep low or the level.
+- **Targets**: TP1 = the nearest opposing pool or intact internal swing paying at least 1R; TP2 = the next pool; TP3 =
+  the next pool from a higher timeframe or a session level. Anything missing is an R multiple (labelled "R-target").
+- **Filters**: R:R to TP1 after spread ≥ the mode's minimum; SL distance between 0.3 and 2.0 × ATR; on the newest
+  candle, the live spread ≤ max($0.40, 25% of the SL distance); one active setup per direction per mode (an opposite
+  one is tagged "Conflict"); 3 candles' rest in a direction after a stop; grade at least the publish grade (B).
+- **Grade** (a checklist, not a probability): bias aligned 20 · strong pool 15 · displacement on the signal candle
+  (body ≥ 1 × ATR) 15 · R:R to TP1 ≥ 2 15 · London or New York session 10 · entry/SL area on a 1H/4H zone 10 · spread
+  ≤ 20% of the SL distance 10 · volatility normal (ATR / its 100-candle mean in 0.75–1.5) 5. A ≥ 75, B 60–74, C < 60.
+- **Lifecycle**: PENDING → ACTIVE → TP1 → TP2 → TP3, or SL, BE, TIMEOUT, EXPIRED, INVALIDATED, on closed candles. Mid
+  candles plus the spread recorded with the setup: a long fills when the ask reaches entry and exits on the bid
+  (SL: bid ≤ SL, TP: bid ≥ TP); shorts the mirror. A candle reaching both the stop and a target counts as the stop and
+  is flagged "ambiguous". After TP1 the stop moves to entry (setting). R accounting uses the partial-close split
+  50/30/20. A pending limit whose candle opens beyond the stop is INVALIDATED.
+- **Position size**: `lots = floor(balance × risk% / (|entry − SL| × contract) / lotStep) × lotStep`; below the
+  minimum lot the card says "SL too wide for this risk". The broker offset only changes displayed and copied levels.
+
+## How the Android spec maps to the web chart
+
+| Spec (Android) | Web chart |
+|---|---|
+| `LiquidityMap`, `SetupDetector`, `SetupTracker`, `SetupStats`, `PositionSize` | Pure functions in the page: `saRun` (pools, detection, filters, grade), `saTrack`, `saStats`, `saSize`. The tests and the replay runner load the same code. |
+| `SetupJournal` (SQLite / AtomicFile) | Browser storage (`aurum.saJournal`): a setup published while the page is live keeps its entry, SL and targets forever; events are only added; a candidate rejected live (spread, blocked feed) stays rejected. Newest 300 per mode. |
+| Detection on `MonitorRuntime`'s thread, `MarketRepository.demand` | The page already loads every timeframe (biquote windows plus the Cloudflare history store); the analyzer reruns only when a closed candle changes (about 10 ms for 720 candles). No extra provider requests. |
+| "Setup alerts" notification channel, background monitoring | The page's alerts: toast, sound and a browser notification while the tab is hidden ("Notify in background"). The page has to be open. A persisted watermark plus the page's start time mean a reload never replays old setups as new alerts. |
+| Scalp View card, first-run dialog | One page: the Setups tab, with a first-run notice in the tab and the disclaimer under it. |
+| `ScalpSetup` (HTF zone + 5m reclaim) | Setup C on the page's own 1H/4H zones. |
+| Spread "recorded at signal time" | Setups record the **assumed spread** setting (default $0.25) so a replay of the same candles always gives the same levels; the live spread is checked against the limit when the newest candle is decided, and that decision is frozen in the journal. |
+| Version bump to 3.3.0 | The web chart has no version number; the change is in this repository's history. |
+
+## Validation status
+
+The spec allows a setup type to be on by default only after a holdout test (2024–2026) shows positive expectancy
+after spread with N ≥ 200. That needs the 2020–2026 5m archive, which is not in this repository, so **no type has
+been validated yet**. Types A, B and C are on (spec section 14 defaults) but every card says **Unvalidated**, and the
+panel says so; D is off and marked Experimental. Run the replay on the archive (see `docs/VERIFICATION.md`) before
+trusting any type, and switch off any type that fails.
+
+## Tests
+
+`cd web/tests && npm test` runs, among the rest:
+- `setups.test.js` — the spec's acceptance tests 1–8, 11, 12: no repaint (every prefix equals the full run), no
+  look-ahead, long sweep and short mirror fixtures with exact entry/SL/TP1–3, break & retest fixture and its negative,
+  lifecycle (breakeven, timeout, expiry, invalidation, same-candle SL+TP = SL ambiguous), bid/ask fills and exits,
+  each filter with its reason, position size and the minimum-lot warning, frozen journal levels, < 20 ms on 720
+  candles, "Insufficient sample" below 30.
+- `browser/setups.js` — acceptance 9 and 10: boxes and bands at the right prices, no overlapping labels, finished
+  setups faded, a tap on a box opens its details, the panel views, Copy levels, one alert per event and none again
+  after a reload (screenshots in `web/tests/out`).
+- `npm run replay` — the validation report (`docs/VERIFICATION.md`).

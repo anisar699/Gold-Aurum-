@@ -4,30 +4,49 @@
 // the development period and the holdout period, under a $0.20 and a $0.30 spread.
 //
 //   node replay/setups.js                                   the live Cloudflare candle store (/api/history)
-//   node replay/setups.js --csv XAUUSD_M5.csv [--tz-offset 2] [--split 2024-01-01] [--out report.md]
+//   node replay/setups.js --csv XAUUSD_M5.csv [--tz-offset 2 | --tz-name Europe/Athens] [--split 2024-01-01] [--out report.md]
 //
 // The CSV holds 5-minute XAUUSD candles: time,open,high,low,close[,volume], where time is ISO, unix seconds, or
-// MetaTrader's "2020.01.02<sep>01:05" (date and time in two columns also works). --tz-offset is the archive's
-// UTC offset in hours (MetaTrader servers are often UTC+2/+3); 15m, 1H, 4H and 1D candles are built from it.
+// MetaTrader's "2020.01.02<sep>01:05" (date and time in two columns also works). Naive times are read in the
+// archive's zone: --tz-offset hours (fixed) or --tz-name (IANA, follows daylight saving; MetaTrader servers are
+// often UTC+2/+3 that way); times with Z or an offset, and unix seconds, are kept. 15m, 1H, 4H and 1D are built from it.
 // A setup type may be switched on by default only when its holdout expectancy after spread is above zero with
 // N >= 200 (spec 13.3); this script prints that verdict.
 const fs = require('node:fs'), path = require('node:path');
 const L = require('../audit/load.js')(path.resolve(__dirname, '../../xau-live.html'));
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-const split = Date.parse(arg('--split', '2024-01-01') + 'T00:00:00Z') / 1000, tz = +arg('--tz-offset', 0) * 3600;
+const split = Date.parse(arg('--split', '2024-01-01') + 'T00:00:00Z') / 1000, tz = +arg('--tz-offset', 0) * 3600, tzName = arg('--tz-name');
 
-function parseCsv(file) {
+// naive local times (MetaTrader exports, ISO without a zone) are the archive's local time: --tz-offset hours east
+// of UTC, or --tz-name, an IANA zone whose offset follows daylight saving (e.g. Europe/Athens for many MT5
+// servers). Times with Z or an explicit offset, and unix seconds, are instants already and are left alone.
+function zoneOffset(zone, ms) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms;
+}
+function localToUtc(ms, zone, fixed) {
+  if (!zone) return ms - fixed * 1000;
+  let utc = ms - zoneOffset(zone, ms);
+  utc = ms - zoneOffset(zone, utc);   // second pass settles the hour around a daylight-saving change
+  return utc;
+}
+function parseCsv(file, tzFixed, zone) {
   const rows = [];
   for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const f = line.trim().split(/[,;\t]/).map(x => x.trim().replace(/^"|"$/g, ''));
     if (f.length < 5) continue;
     let t, k = 1;
-    if (/^\d{4}[.\-/]\d\d[.\-/]\d\d$/.test(f[0]) && /^\d\d:\d\d(:\d\d)?$/.test(f[1])) { t = Date.parse(f[0].replace(/[./]/g, '-') + 'T' + f[1] + 'Z') / 1000; k = 2; }
+    if (/^\d{4}[.\-/]\d\d[.\-/]\d\d$/.test(f[0]) && /^\d\d:\d\d(:\d\d)?$/.test(f[1])) { t = localToUtc(Date.parse(f[0].replace(/[./]/g, '-') + 'T' + f[1] + 'Z'), zone, tzFixed) / 1000; k = 2; }
     else if (/^\d{9,10}$/.test(f[0])) t = +f[0];
-    else t = Date.parse(f[0].replace(/^(\d{4})\.(\d\d)\.(\d\d)/, '$1-$2-$3').replace(' ', 'T').replace(/(T\d\d:\d\d(:\d\d)?)$/, '$1Z')) / 1000;
+    else {
+      const iso = f[0].replace(/^(\d{4})\.(\d\d)\.(\d\d)/, '$1-$2-$3').replace(' ', 'T');
+      if (/(Z|[+-]\d\d:?\d\d)$/.test(iso)) t = Date.parse(iso) / 1000;
+      else t = localToUtc(Date.parse(iso + 'Z'), zone, tzFixed) / 1000;
+    }
     const o = +f[k], h = +f[k + 1], l = +f[k + 2], c = +f[k + 3], v = +f[k + 4] || 0;
     if (!isFinite(t) || !(o > 0 && h >= Math.max(o, c, l) && l > 0 && l <= Math.min(o, c, h))) continue;
-    rows.push({ t: t - tz, o, h, l, c, v, open: false });
+    rows.push({ t, o, h, l, c, v, open: false });
   }
   rows.sort((a, b) => a.t - b.t);
   return rows.filter((r, i) => !i || r.t !== rows[i - 1].t);
@@ -92,8 +111,10 @@ function report(series, label) {
   let series, label;
   const csv = arg('--csv');
   if (csv) {
-    const m5 = parseCsv(csv);
+    const m5 = parseCsv(csv, tz, tzName);
     if (m5.length < 1000) throw new Error('too few 5m candles in ' + csv + ' (' + m5.length + ')');
+    // check the parsed range before trusting any holdout figure (a wrong zone shifts sessions and days)
+    console.error('parsed ' + m5.length + ' 5m candles, ' + new Date(m5[0].t * 1000).toISOString() + ' → ' + new Date(m5[m5.length - 1].t * 1000).toISOString() + ' UTC (' + (tzName ? 'zone ' + tzName : 'offset ' + tz / 3600 + ' h') + ' for naive times)');
     series = { '5m': m5, '15m': agg(m5, 900), '1H': agg(m5, 3600), '4H': agg(m5, 14400), '1D': daily(m5) };
     label = 'Archive ' + path.basename(csv) + ' (split ' + new Date(split * 1000).toISOString().slice(0, 10) + ')';
   } else {

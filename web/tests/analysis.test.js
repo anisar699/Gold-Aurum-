@@ -64,4 +64,13 @@ const inc = [bar(200, 1, 2, 0.5, 9), Object.assign(bar(300, 1, 2, 0.5, 9.1)), Ob
 const m = L.mergeHistory(cur, inc, 4000);
 ok('merge keeps older bars, takes the provider window, keeps a fresher live close',
   m.map(b => b.t).join() === '100,200,300,400' && m[1].c === 9 && m[3].c === 2.5 && m[3].h === 3, m.map(b => [b.t, b.c, b.h]));
+// audit finding 6: a stored prefix fills gaps only; it never overwrites or removes candles already received
+const held = [bar(3000, 201, 204, 200, 202), bar(3300, 202, 208, 201, 207), bar(3600, 207, 210, 206, 209)];
+const provider = [bar(3600, 207, 210, 206, 209), bar(3900, 209, 211, 207, 210)];
+const stored = [bar(2700, 200, 202, 199, 201), bar(3000, 201, 203, 200, 201)];   // an older close at 3000, no 3300
+const pm = L.mergeHistory(held, provider, 0, stored);
+ok('stored history fills only missing older candles; held provider candles keep their values',
+  pm.map(b => b.t).join() === '2700,3000,3300,3600,3900' && pm[1].c === 202 && pm[1].h === 204 && pm[2].c === 207, pm.map(b => [b.t, b.c]));
+const late = L.mergeHistory(held, [], 0, stored, [3600, 3600]);
+ok('stored history arriving after biquote is merged the same way (gaps before the window only)', late.map(b => b.t).join() === '2700,3000,3300,3600' && late[1].c === 202, late.map(b => [b.t, b.c]));
 done();

@@ -21,6 +21,8 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
       sessionStorage.setItem('seeded', '1');
       localStorage.setItem('aurum.tf', '"15m"'); localStorage.setItem('aurum.tab', '"setups"'); localStorage.setItem('aurum.saMode', '"intraday"');
       localStorage.setItem('aurum.layers', JSON.stringify({ seth: true }));
+      // types are opt-in (none validated yet): switch on A, B and C as a user would
+      localStorage.setItem('aurum.sa', JSON.stringify({ ver: 2, types: { A: true, B: true, C: true, D: false } }));
     }
     window.__fills = []; window.__texts = [];
     const P = CanvasRenderingContext2D.prototype, fr = P.fillRect, ft = P.fillText;

@@ -201,7 +201,10 @@ a { color: var(--gold-soft); }
   position: absolute; top: 8px; left: 12px; z-index: 3; pointer-events: none; max-width: calc(100% - 110px);
   font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; color: var(--sub);
   text-shadow: 0 0 4px var(--chart), 0 0 8px var(--chart), 0 0 2px var(--chart);
+  /* a translucent backdrop: the values stay readable over candles and lines */
+  background: color-mix(in srgb, var(--chart) 78%, transparent); padding: 2px 8px 3px; margin: -2px 0 0 -8px; border-radius: 6px;
 }
+@supports not (background: color-mix(in srgb, red 50%, transparent)) { .legend { background: rgba(13, 12, 10, 0.78); } }
 .legend b { color: var(--fg); font-weight: 600; font-family: var(--font-display); font-size: 13.5px; letter-spacing: .04em; }
 .legend .k { color: var(--muted); }
 .loading {
@@ -371,7 +374,7 @@ body.full.idle .handle { display: inline-flex; }
 .sa-tag.warn { color: var(--warn); border-color: rgba(255,167,38,.45); }
 .sa-card .via { margin: 5px 0 7px; color: var(--muted); font-size: 11.5px; }
 .sa-lv { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; }
-.sa-lv span:nth-child(3n+1) { color: var(--muted); font-family: var(--font-ui, inherit); }
+.sa-lv span:nth-child(3n+1) { color: var(--muted); font-family: var(--font-body); }
 .sa-lv span:nth-child(3n) { text-align: right; color: var(--sub); }
 .sa-lv .e { color: var(--gold-soft); }
 .sa-lv .sl { color: #ff7d7a; }
@@ -421,6 +424,14 @@ body.full.idle .handle { display: inline-flex; }
 details.sa-more summary { cursor: pointer; color: var(--sub); font-size: 12px; }
 details.sa-more summary:hover { color: var(--fg); }
 
+/* ---------- narrower screens: the drawing tools and Full view show their icons (names stay for screen
+   readers and tooltips) so the tool bar keeps to one row down to 1280 px ---------- */
+@media (max-width: 1400px) {
+  #draw .bt, #fullLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #draw button { padding: 4px 8px; }
+  #draw button svg { margin-right: 0; width: 12px; height: 12px; }
+  #full { padding: 5px 8px; gap: 0; }
+}
 /* ---------- smaller screens: the frame flows, panel stacks under the chart ---------- */
 @media (max-width: 1080px) {
   html, body { height: auto; }
@@ -442,7 +453,10 @@ details.sa-more summary:hover { color: var(--fg); }
   .legend { font-size: 10.5px; }
   .legend .ind { display: none; }
   .tools { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+  .tools { column-gap: 6px; }
   .tools .sep { display: none; }
+  #presets button { padding: 4px 6px; font-size: 11.5px; }
+  #draw button { padding: 4px 6px; }
   #menus { flex: 1 1 100%; flex-wrap: wrap; }
   #tfs { width: 100%; justify-content: space-between; }
   #tfs button { flex: 1; min-width: 0; }
@@ -489,9 +503,9 @@ details.sa-more summary:hover { color: var(--fg); }
     <div class="seg" id="presets" role="group" aria-label="Layer presets"></div>
     <span class="sep"></span>
     <div class="seg" id="draw" role="group" aria-label="Drawing tools">
-      <button type="button" id="tLevel" aria-pressed="false" title="Horizontal level (H)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 6h10M3 3.5h0M9 8.5h0"/></svg>Level</button>
-      <button type="button" id="tMeasure" aria-pressed="false" title="Measure (M, or hold Shift and drag)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M2 6v4h4M10 6V2H6"/></svg>Measure</button>
-      <button type="button" id="tClear" title="Remove your levels and measurement"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 3.5h7M4.5 3.5V2h3v1.5M3.5 3.5l.5 7h4l.5-7"/></svg>Clear</button>
+      <button type="button" id="tLevel" aria-pressed="false" title="Horizontal level (H)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 6h10M3 3.5h0M9 8.5h0"/></svg><span class="bt">Level</span></button>
+      <button type="button" id="tMeasure" aria-pressed="false" title="Measure (M, or hold Shift and drag)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M2 6v4h4M10 6V2H6"/></svg><span class="bt">Measure</span></button>
+      <button type="button" id="tClear" title="Remove your levels and measurement"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 3.5h7M4.5 3.5V2h3v1.5M3.5 3.5l.5 7h4l.5-7"/></svg><span class="bt">Clear</span></button>
     </div>
     <button class="ghost push" id="full" type="button" aria-pressed="false" title="Full view (F)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4.5 1H1v3.5M7.5 1H11v3.5M11 7.5V11H7.5M1 7.5V11h3.5"/></svg><span id="fullLabel">Full view</span></button>
     <button class="ghost icon" id="fit" type="button" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg><span class="sr">Reset view</span></button>
@@ -610,7 +624,7 @@ details.sa-more summary:hover { color: var(--fg); }
                 </fieldset>
               </form>
             </details>
-            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are biquote MID; your broker's prices and spread can differ. No setup type has passed the holdout validation yet, so every setup is marked “Unvalidated”.</p>
+            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are biquote MID; your broker's prices and spread can differ. No setup type has passed the holdout validation yet, so every type is off until you turn it on, and every setup is marked “Unvalidated”.</p>
           </section>
         </div>
       </div>
@@ -704,6 +718,11 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   function store(k, v) { try { localStorage.setItem('aurum.' + k, JSON.stringify(v)); } catch (e) {} }
   function load(k, d) { try { var v = localStorage.getItem('aurum.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  // a stored value that must be a plain object (anything else, null included, gives the default)
+  function loadObj(k) { var v = load(k, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  function own2(o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
+  // a value made safe inside a CSS attribute selector
+  function cssq(v) { v = String(v); return window.CSS && CSS.escape ? CSS.escape(v) : v.replace(/["\\\]]/g, '\\$&'); }
   // one number formatter per decimal count: toLocaleString builds a new one on every call, and prices are
   // formatted several hundred times a second while the market moves
   var NF = {};
@@ -791,18 +810,18 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   /* ================= state ================= */
   var S = {
-    tf: TF[load('tf', '15m')] ? load('tf', '15m') : '15m',
+    tf: own2(TF, load('tf', '15m')) ? load('tf', '15m') : '15m',
     on: {}, src: null, bars: {}, tick: null, market: null, hubUp: false, hubEver: false, hubOpenAt: 0, seedPending: false,
     lastAdv: 0, gen: {}, rev: {}, stale: {}, tab: 'overview', histAt: {},
     snapAt: null, A: null, dirty: true, needFull: true, tool: null, measure: null, levels: []
   };
-  var saved = load('layers', {});
-  LAYERS.forEach(function (l) { S.on[l.id] = saved[l.id] == null ? l.on : !!saved[l.id]; });
+  var saved = loadObj('layers');
+  LAYERS.forEach(function (l) { S.on[l.id] = typeof saved[l.id] === 'boolean' ? saved[l.id] : l.on; });
   var TZS = ['local', 'UTC', 'Asia/Karachi', 'Europe/London', 'America/New_York'];
   makeFormats(TZS.indexOf(load('tz', 'local')) >= 0 ? load('tz', 'local') : 'local');
   // armed alerts survive a reload; anything malformed in storage is dropped
   var AL = (function () {
-    var d = load('alerts', {}) || {};
+    var d = loadObj('alerts');
     var lv = Array.isArray(d.levels) ? d.levels.filter(function (x) { return x && typeof x.p === 'number' && isFinite(x.p) && (x.dir === 1 || x.dir === -1); }) : [];
     return { levels: lv.slice(0, 24).map(function (x) { return { p: x.p, dir: x.dir, name: String(x.name || 'Level').slice(0, 60) }; }),
       bos: d.bos === true, sweep: d.sweep === true, sound: d.sound !== false, notify: d.notify === true };
@@ -1226,9 +1245,10 @@ details.sa-more summary:hover { color: var(--fg); }
           pend: 3, hold: 12, minRR: 1.2, pd: true, pw: false, asia: true, or: true };
   }
   function saDefaults() {
-    return { types: { A: true, B: true, C: true, D: false }, minGrade: 'B', entry: 'market', be: true, split: [50, 30, 20],
+    // no setup type has passed the holdout test (docs/VERIFICATION.md), so every type is opt-in until one does
+    return { ver: 2, types: { A: false, B: false, C: false, D: false }, minGrade: 'B', entry: 'market', be: true, split: [50, 30, 20],
       maxSpread: 0.40, spread: 0.25, risk: 0.5, balance: 1000, contract: 100, lotStep: 0.01, minLot: 0.01, offset: 0, round: false,
-      alerts: { scalp: true, intraday: false } };
+      alerts: { scalp: false, intraday: false } };
   }
   var SA_TYPES = { A: 'Sweep Reversal', B: 'Break & Retest', C: 'HTF Zone Reclaim', D: 'FVG Retrace' };
   // session pools and their weight: equal highs/lows x3 > previous day/week > Asia and opening ranges > one swing
@@ -1253,18 +1273,22 @@ details.sa-more summary:hover { color: var(--fg); }
     var um = Math.floor(t / 60) % 1440, wd = new Date(t * 1000).getUTCDay();
     var lm = FMT_LON ? zoneMin(FMT_LON, 'L', t) : -1, nm = FMT_NY ? zoneMin(FMT_NY, 'N', t) : -1;
     return { asia: um < 360 && wd >= 1 && wd <= 5, lor: lm >= 480 && lm < 540, nor: nm >= 480 && nm < 540,
-      lon: lm >= 480 && lm < 1020, ny: nm >= 480 && nm < 1020 };
+      lon: lm >= 480 && lm < 1020 && wd >= 1 && wd <= 5, ny: nm >= 480 && nm < 1020 && wd >= 1 && wd <= 5 };
   }
   function saSessName(t) { var s = saSess(t); return s.lon && s.ny ? 'London/NY' : s.ny ? 'New York' : s.lon ? 'London' : s.asia ? 'Asia' : 'Off-hours'; }
   // S/R zones of a timeframe as they stood when its candle j closed, from its last 300 candles (cached: closed
   // candles do not change; the fixed window keeps long replays linear)
-  function saZonesAt(Z, j, cache) {
+  function saZonesAt(Z, j, cache, key) {
     if (j < 40) return [];
-    var key = Z[j].t + ':' + Z[j].c;
+    key = key || Z[j].t + ':' + Z[j].c;
     if (cache && cache[key]) return cache[key];
     var Bz = Z.slice(Math.max(0, j - 299), j + 1), at = wilder(trueRange(Bz), 14), a = at[at.length - 1] || (Z[j].h - Z[j].l) || 1;
     var z = srZones(Bz, swings(Bz, 4), a, Z[j].c).map(function (q) { return { top: q.top, bot: q.bot, kind: q.kind, hits: q.hits }; });
-    if (cache) cache[key] = z;
+    if (cache) {
+      // bounded: the count is kept on the cache itself and checked only when an entry is added
+      if ((cache.$n = (cache.$n || 0) + 1) > 4000) { Object.keys(cache).forEach(function (q) { delete cache[q]; }); cache.$n = 1; }
+      cache[key] = z;
+    }
     return z;
   }
   // lot size from the account risk; lots round down to the lot step
@@ -1276,49 +1300,76 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   // the life of a published setup on closed execution candles. Prices are mid candles plus the spread recorded
   // with the setup: a long fills when the ask reaches entry and exits on the bid (stop: bid <= SL, target: bid >=
-  // TP); a short is the mirror. A candle that reaches both the stop and a target counts as the stop (ambiguous).
-  function saTrack(st, B, sec, cfg) {
-    var d = st.d, sp = st.sp, entry = st.entry, R0 = (entry - st.sl) * d, i0 = st.i, n = B.length;
-    var ev = [{ k: 'CREATED', t: st.t, p: entry }], out = { status: 'PENDING', ev: ev, R: 0, open: 0, fillI: null, exitI: null, amb: false };
-    var split = cfg.split.map(function (x) { return x / 100; }), rem = 1, real = 0, next = 0, stop = st.sl, k, fill = null;
+  // TP); a short is the mirror. Rules inside a candle, whose order of prices OHLC cannot tell:
+  //  - a candle that opens beyond the stop exits at that open (the first price there was), marked as an estimate;
+  //  - a candle that reaches both the stop and a target counts as the stop (ambiguous);
+  //  - in the candle where TP1 moves the stop to entry, a close beyond entry is a breakeven exit (the close came
+  //    after TP1); a wick beyond entry with a close back inside is counted as breakeven too, marked ambiguous;
+  //  - targets with no share of the position are passed silently; the trade ends when nothing is left.
+  // cfg (pending candles, maximum hold, breakeven after TP1, partial split) belongs to the setup: st.cfg when it
+  // has one, so a published setup keeps the rules it was published with.
+  function saTrack(st, B, sec, cfg0) {
+    var cfg = st.cfg || cfg0, d = st.d, sp = st.sp, entry = st.entry, R0 = (entry - st.sl) * d, i0 = st.i, n = B.length;
+    var ev = [{ k: 'CREATED', t: st.t, p: entry }], out = { status: 'PENDING', ev: ev, R: 0, open: 0, fillI: null, exitI: null, amb: false, gap: false };
+    var tot = cfg.split.reduce(function (s, x) { return s + x; }, 0) || 100, split = cfg.split.map(function (x) { return x / tot; });
+    var tgt = [0, 1, 2].filter(function (q) { return split[q] > 1e-9; });   // targets that close part of the position
+    var rem = 1, real = 0, next = 0, stop = st.sl, k, fill = null, EPS = 1e-9;
     if (!st.limit) { fill = i0; ev.push({ k: 'FILLED', t: st.t, p: entry }); out.status = 'ACTIVE'; }
+    function exitAt(px, kind, tc, extra) {
+      real += rem * (px - entry) * d / R0; rem = 0;
+      var e = { k: kind, t: tc, p: px }; if (extra) Object.keys(extra).forEach(function (q) { if (extra[q]) e[q] = extra[q]; });
+      ev.push(e);
+    }
     for (k = i0 + 1; k < n; k++) {
       var b = B[k], tc = b.t + sec;
       if (fill == null) {
         // a candle that opens beyond the stop (a gap) ends the idea before any entry: the order is cancelled
-        if ((b.o - st.sl) * d <= 0) { ev.push({ k: 'INVALIDATED', t: tc, p: b.o }); out.status = 'INVALIDATED'; out.exitI = k; break; }
+        // the stop side is priced like a stop (long: bid = mid − half spread; short: ask)
+        var xo = b.o - d * sp / 2, xc = b.c - d * sp / 2;
+        if ((xo - st.sl) * d <= 0) { ev.push({ k: 'INVALIDATED', t: tc, p: xo }); out.status = 'INVALIDATED'; out.exitI = k; break; }
         if ((d > 0 ? b.l + sp / 2 <= entry : b.h - sp / 2 >= entry)) { fill = k; ev.push({ k: 'FILLED', t: tc, p: entry }); out.status = 'ACTIVE'; }
-        else if ((b.c - st.sl) * d <= 0) { ev.push({ k: 'INVALIDATED', t: tc, p: b.c }); out.status = 'INVALIDATED'; out.exitI = k; break; }
+        else if ((xc - st.sl) * d <= 0) { ev.push({ k: 'INVALIDATED', t: tc, p: xc }); out.status = 'INVALIDATED'; out.exitI = k; break; }
         else if (k - i0 >= cfg.pend) { ev.push({ k: 'EXPIRED', t: tc, p: b.c }); out.status = 'EXPIRED'; out.exitI = k; break; }
         if (fill == null) continue;
       }
-      var worst = d > 0 ? b.l - sp / 2 : b.h + sp / 2, best = d > 0 ? b.h - sp / 2 : b.l + sp / 2, hits = 0;
+      var open = d > 0 ? b.o - sp / 2 : b.o + sp / 2, worst = d > 0 ? b.l - sp / 2 : b.h + sp / 2, best = d > 0 ? b.h - sp / 2 : b.l + sp / 2;
+      var close = d > 0 ? b.c - sp / 2 : b.c + sp / 2, be0 = stop === entry && next > 0;
+      // a gap through the stop: out at the first executable price, worse than the stop
+      if (k > fill && (open - stop) * d <= 0) {
+        exitAt(open, be0 ? 'BE' : 'SL_HIT', tc, { gap: true }); out.gap = true;
+        out.status = be0 ? 'BE' : 'SL'; out.exitI = k; break;
+      }
+      var hits = 0;
       // targets count only after the candle that filled the order (its order inside the candle is unknown)
-      if (k > fill) while (next + hits < 3 && (best - st.tps[next + hits]) * d >= 0) hits++;
+      if (k > fill) while (next + hits < tgt.length && (best - st.tps[tgt[next + hits]]) * d >= 0) hits++;
       if ((worst - stop) * d <= 0) {
         out.amb = hits > 0;
-        real += rem * (stop - entry) * d / R0; rem = 0;
-        var be = stop === entry;
-        ev.push({ k: be ? 'BE' : 'SL_HIT', t: tc, p: stop, amb: out.amb });
-        out.status = be ? 'BE' : 'SL'; out.exitI = k; break;
+        exitAt(stop, be0 ? 'BE' : 'SL_HIT', tc, { amb: out.amb });
+        out.status = be0 ? 'BE' : 'SL'; out.exitI = k; break;
       }
+      var moved = false;
       for (var h = 0; h < hits; h++) {
-        real += split[next] * (st.tps[next] - entry) * d / R0; rem -= split[next];
-        ev.push({ k: 'TP_HIT', n: next + 1, t: tc, p: st.tps[next] });
-        out.status = 'TP' + (next + 1);
-        if (next === 0 && cfg.be) stop = entry;
+        var q = tgt[next];
+        real += split[q] * (st.tps[q] - entry) * d / R0; rem -= split[q];
+        ev.push({ k: 'TP_HIT', n: q + 1, t: tc, p: st.tps[q] });
+        out.status = 'TP' + (q + 1);
+        if (q === 0 && cfg.be && stop !== entry) { stop = entry; moved = true; }
         next++;
       }
-      if (next === 3) { rem = 0; out.exitI = k; break; }
+      if (rem <= EPS) { rem = 0; out.exitI = k; break; }
+      // the candle that moved the stop to entry: did price come back to entry after TP1?
+      if (moved && (worst - stop) * d <= 0) {
+        var after = (close - stop) * d <= 0;
+        exitAt(stop, 'BE', tc, { amb: !after }); if (!after) out.amb = true;
+        out.status = 'BE'; out.exitI = k; break;
+      }
       if (k - fill >= cfg.hold) {
-        var px = b.c - d * sp / 2;
-        real += rem * (px - entry) * d / R0; rem = 0;
-        ev.push({ k: 'TIMEOUT', t: tc, p: px }); out.status = 'TIMEOUT'; out.exitI = k; break;
+        exitAt(close, 'TIMEOUT', tc); out.status = 'TIMEOUT'; out.exitI = k; break;
       }
     }
     out.fillI = fill;
     out.R = real;
-    if (rem > 0 && fill != null && out.exitI == null) out.open = rem * ((B[n - 1].c - d * sp / 2) - entry) * d / R0;
+    if (rem > 0 && fill != null && out.exitI == null) out.open = rem * ((d > 0 ? B[n - 1].c - sp / 2 : B[n - 1].c + sp / 2) - entry) * d / R0;
     out.done = out.exitI != null;
     return out;
   }
@@ -1379,12 +1430,17 @@ details.sa-more summary:hover { color: var(--fg); }
       pools.push(p);
       return p;
     }
-    // a session range counts only when the window's first candle is in the data (no partial ranges)
-    function sessionRun(key, on, first, b, i, tol, kindNames, end) {
+    // a session range starts at the window's opening candle (ws = the window's start); one or two missing
+    // opening candles still give the range, but a run never starts later than that (no partial ranges). The
+    // candle before the first one walked (B[0]) is folded in when it belongs to the same window.
+    function sessionRun(key, on, ws, b, i, tol, kindNames, end) {
       var r = runs[key];
       if (on) {
-        if (!r) { if (first) runs[key] = { hi: b.h, lo: b.l, t: b.t }; }
-        else { r.hi = Math.max(r.hi, b.h); r.lo = Math.min(r.lo, b.l); }
+        if (!r) {
+          var q = B[i - 1], s0 = q && q.t >= ws ? q : b;   // B[0] is never walked: it can open the run
+          if (s0.t - ws >= 2 * sec) return;
+          r = runs[key] = { hi: Math.max(b.h, s0.h), lo: Math.min(b.l, s0.l), t: s0.t };
+        } else { r.hi = Math.max(r.hi, b.h); r.lo = Math.min(r.lo, b.l); }
         return;
       }
       if (!r) return;
@@ -1393,7 +1449,16 @@ details.sa-more summary:hover { color: var(--fg); }
       addPool('L', r.lo, r.t, m.ex, sec, tol, false, { n: kindNames[1], end: end }, i);
     }
     // context as it stood when execution candle i closed -----------------------------------------------------
-    function zonesNow(k) { var z = Z[k][1], j = zj[k]; return j >= 0 ? saZonesAt(z, j, zc[Z[k][0]] || (zc[Z[k][0]] = {})) : []; }
+    // zone cache keys carry a fingerprint of every candle up to j, so a corrected 1H/4H candle is never served stale
+    var zph = Z.map(function (x) {
+      var ph = [], h = 0;
+      x[1].forEach(function (b, k) { h = (Math.imul(h, 31) + (b.t | 0) + Math.round(b.h * 100) * 3 + Math.round(b.l * 100) * 5 + Math.round(b.c * 100) * 7 + Math.round(b.o * 100) * 11) | 0; ph[k] = h >>> 0; });
+      return ph;
+    });
+    function zonesNow(k) {
+      var z = Z[k][1], j = zj[k], c = zc[Z[k][0]] || (zc[Z[k][0]] = {});
+      return j >= 0 ? saZonesAt(z, j, c, z[j].t + ':' + zph[k][j]) : [];
+    }
     function biasNow(d) {
       if (xj < 3 || !xH || !xL || xe[xj] == null || xe[xj - 3] == null) return false;
       var slope = xe[xj] - xe[xj - 3];
@@ -1454,7 +1519,7 @@ details.sa-more summary:hover { color: var(--fg); }
         sp: sp, from: ref.S, fromT: ref.S != null ? B[ref.S].t : null, via: ref.via, sess: saSessName(b.t), conflict: busy[-d] >= i, rr: [], exp: k === 'D' };
       if (fr) {
         if (fr.rej) { out.rejected.push(Object.assign({}, st, { why: fr.rej, frozen: true })); return null; }
-        ['entry', 'sl', 'tps', 'tpn', 'limit', 'sp', 'score', 'grade', 'checks'].forEach(function (f) { if (fr[f] != null) st[f] = fr[f]; });
+        ['entry', 'sl', 'tps', 'tpn', 'limit', 'sp', 'score', 'grade', 'checks', 'cfg'].forEach(function (f) { if (fr[f] != null) st[f] = fr[f]; });
         R = (st.entry - st.sl) * d;
       }
       if (!fr && live.i === i && live.defer) return null;   // the newest candle waits for the first live quote
@@ -1471,7 +1536,7 @@ details.sa-more summary:hover { color: var(--fg); }
           ['R:R to TP1 ≥ 2', 15, st.rr[0] >= 2],
           ['London or New York session', 10, ses.lon || ses.ny],
           ['Entry/SL area on a 1H/4H zone', 10, zone],
-          ['Spread ≤ 20% of SL distance', 10, st.sp <= 0.2 * R],
+          ['Spread ≤ 20% of SL distance', 10, (live.i === i && live.spread != null ? live.spread : st.sp) <= 0.2 * R],
           ['Volatility normal', 5, reg >= 0.75 && reg <= 1.5]
         ];
         st.score = st.checks.reduce(function (s, c) { return s + (c[2] ? c[1] : 0); }, 0);
@@ -1484,13 +1549,21 @@ details.sa-more summary:hover { color: var(--fg); }
         : live.i === i && live.spread > Math.max(set.maxSpread, 0.25 * R) ? 'Spread $' + live.spread.toFixed(2) + ' above limit'
         : 'ABC'.indexOf(st.grade) > 'ABC'.indexOf(set.minGrade) ? 'Grade ' + st.grade + ' (below ' + set.minGrade + ')' : null;
       if (why) { st.why = why; st.liveRej = live.i === i && (why === live.gate || /^Spread/.test(why)); out.rejected.push(st); return null; }
-      var tr = saTrack(st, B, sec, tpCfg);
-      st.status = tr.status; st.ev = tr.ev; st.R = tr.R; st.openR = tr.open; st.fill = tr.fillI; st.exitI = tr.exitI; st.amb = tr.amb; st.done = tr.done;
+      // the rules a setup is published with stay with it (a later settings change does not re-run its trade)
+      if (!st.cfg) st.cfg = { pend: tpCfg.pend, hold: tpCfg.hold, be: tpCfg.be, split: tpCfg.split.slice() };
+      var tr = fr && fr.done && Array.isArray(fr.ev) ? saFinal(fr) : saTrack(st, B, sec, tpCfg);
+      st.status = tr.status; st.ev = tr.ev; st.R = tr.R; st.openR = tr.open; st.fill = tr.fillI; st.exitI = tr.exitI; st.amb = tr.amb; st.gap = tr.gap; st.done = tr.done;
       st.tp1 = tr.ev.some(function (e) { return e.k === 'TP_HIT'; });
       busy[d] = tr.exitI == null ? Infinity : tr.exitI;
       if (tr.status === 'SL') cool[d] = tr.exitI + 3;
       out.setups.push(st);
       return st;
+    }
+    // a trade the journal already closed is final: its outcome is kept, only its exit candle is found again
+    function saFinal(fr) {
+      var ex = null; fr.ev.forEach(function (e) { if (/SL_HIT|BE|TP_HIT|TIMEOUT|EXPIRED|INVALIDATED/.test(e.k)) ex = e.t; });
+      var k = ex == null ? n - 1 : bsearch(B, ex - sec);
+      return { status: fr.status, ev: fr.ev.slice(), R: fr.R || 0, open: 0, fillI: fr.fill ? 0 : null, exitI: k, amb: !!fr.amb, gap: !!fr.gap, done: true };
     }
     // walk the closed execution candles -------------------------------------------------------------------------
     for (var i = 1; i < n; i++) {
@@ -1532,8 +1605,8 @@ details.sa-more summary:hover { color: var(--fg); }
       // session ranges that finished at this candle's open
       var ss = saSess(T0), dayEnd = (td + 1) * 86400;
       var um = Math.floor(T0 / 60) % 1440, lm = FMT_LON ? zoneMin(FMT_LON, 'L', T0) : -1, nm = FMT_NY ? zoneMin(FMT_NY, 'N', T0) : -1;
-      if (m.asia) sessionRun('asia', ss.asia, um === 0, b, i, tol, ['Asia H', 'Asia L'], dayEnd);
-      if (m.or) { sessionRun('lor', ss.lor, lm === 480, b, i, tol, ['London OR H', 'London OR L'], dayEnd); sessionRun('nor', ss.nor, nm === 480, b, i, tol, ['NY OR H', 'NY OR L'], dayEnd); }
+      if (m.asia) sessionRun('asia', ss.asia, T0 - um * 60, b, i, tol, ['Asia H', 'Asia L'], dayEnd);
+      if (m.or) { sessionRun('lor', ss.lor, T0 - (lm - 480) * 60, b, i, tol, ['London OR H', 'London OR L'], dayEnd); sessionRun('nor', ss.nor, T0 - (nm - 480) * 60, b, i, tol, ['NY OR H', 'NY OR L'], dayEnd); }
       if (a == null || i < 20) { addConfirmed(i, tol); stepPools(b, buf, T1); continue; }
       // 1) candidates waiting for a confirmation or a retest
       var retests = [];
@@ -2039,10 +2112,14 @@ details.sa-more summary:hover { color: var(--fg); }
     // ---- right-hand column: most important first, nudged at most one row, dropped if no room ----
     // a narrow chart (phones) keeps only the key levels, in short form, so the labels leave the candles visible
     if (W < 520) right = right.filter(function (l) { return l.pr <= 1; }).map(function (l) { if (l.short) l.text = l.short; return l; });
-    right.sort(function (a, b) { return a.pr - b.pr || a.y - b.y; });
+    // a capped column (10 labels, 6 on a narrow chart): the most important first, then the nearest to price
+    var py = Y(A.price), cap = W < 760 ? 6 : 10;
+    if (py == null) py = H / 2;
+    right.sort(function (a, b) { return a.pr - b.pr || Math.abs(a.y - py) - Math.abs(b.y - py); });
     var placed = [], xR = W - (profW ? Math.min(profW, 56) : 0) - 4;
     ctx.font = '600 10px ' + MONO;
     right.forEach(function (l) {
+      if (placed.length >= cap) return;
       var w = ctx.measureText(l.text).width + 8, tries = [l.y, l.y - 15, l.y + 15];
       for (var q = 0; q < tries.length; q++) {
         var y = tries[q];
@@ -2478,7 +2555,7 @@ details.sa-more summary:hover { color: var(--fg); }
   /* ================= setup analyzer: on the page ================= */
   // settings, the journal of decisions made while the page was live, alert watermarks and what is on screen
   function saLoadSet() {
-    var d = saDefaults(), v = load('sa', {}) || {}, o = {};
+    var d = saDefaults(), v = loadObj('sa'), o = {};
     Object.keys(d).forEach(function (k) {
       var x = v[k];
       if (k === 'types' || k === 'alerts') { o[k] = {}; Object.keys(d[k]).forEach(function (t) { o[k][t] = x && typeof x[t] === 'boolean' ? x[t] : d[k][t]; }); }
@@ -2491,13 +2568,16 @@ details.sa-more summary:hover { color: var(--fg); }
     if (o.entry !== 'market' && o.entry !== 'limit') o.entry = d.entry;
     if (!(o.lotStep > 0)) o.lotStep = d.lotStep;
     if (!(o.contract > 0)) o.contract = d.contract;
+    // settings saved before types became opt-in (no version) do not carry a choice of types: use the defaults
+    if (v.ver !== 2) { o.types = {}; o.alerts = {}; Object.keys(d.types).forEach(function (t) { o.types[t] = d.types[t]; }); Object.keys(d.alerts).forEach(function (t) { o.alerts[t] = d.alerts[t]; }); }
+    o.ver = 2;
     return o;
   }
   // the journal: setups published while live keep their entry, stop and targets forever; events are only added
   // every field read back from storage is checked (types, known names, finite numbers); a record that does not fit
   // is dropped, so damaged or edited storage can neither break the panel nor put markup into it
   function saLoadJournal() {
-    var v = load('saJournal', {}) || {}, J = { scalp: {}, intraday: {} };
+    var v = loadObj('saJournal'), J = { scalp: {}, intraday: {} };
     var ST = ['PENDING', 'ACTIVE', 'TP1', 'TP2', 'TP3', 'SL', 'BE', 'TIMEOUT', 'EXPIRED', 'INVALIDATED'];
     var EV = ['CREATED', 'FILLED', 'TP_HIT', 'SL_HIT', 'BE', 'EXPIRED', 'INVALIDATED', 'TIMEOUT'];
     var num = function (x) { return typeof x === 'number' && isFinite(x); }, str = function (x) { return typeof x === 'string' && x.length <= 240; };
@@ -2505,6 +2585,7 @@ details.sa-more summary:hover { color: var(--fg); }
       var src = v[id] && typeof v[id] === 'object' ? v[id] : {};
       Object.keys(src).forEach(function (k) {
         var r = src[k];
+        if (!/^[si][ABCD][LS]\d{9,11}$/.test(k) || k[0] !== id[0]) return;   // ids are mode, type, side and candle time
         if (!r || typeof r !== 'object' || !num(r.t) || (r.d !== 1 && r.d !== -1) || !SA_TYPES[r.type] || !TF[r.tf] || !num(r.entry) || !num(r.sl)) return;
         var o = { id: k, mode: id, type: r.type, d: r.d, tf: r.tf, t: r.t, sig: num(r.sig) ? r.sig : r.t, entry: r.entry, sl: r.sl };
         if (r.rej != null) { if (str(r.rej)) { o.rej = r.rej; J[id][k] = o; } return; }
@@ -2514,8 +2595,11 @@ details.sa-more summary:hover { color: var(--fg); }
         o.via = str(r.via) ? r.via : ''; o.sess = str(r.sess) ? r.sess : ''; o.conflict = r.conflict === true; o.fromT = num(r.fromT) ? r.fromT : null;
         o.checks = Array.isArray(r.checks) ? r.checks.filter(function (c) { return Array.isArray(c) && str(c[0]) && num(c[1]); }).map(function (c) { return [c[0], c[1], c[2] === true]; }) : null;
         o.ev = r.ev.filter(function (e) { return e && EV.indexOf(e.k) >= 0 && num(e.t) && num(e.p) && (e.n == null || e.n === 1 || e.n === 2 || e.n === 3); })
-          .map(function (e) { var x = { k: e.k, t: e.t, p: e.p }; if (e.n != null) x.n = e.n; if (e.amb === true) x.amb = true; return x; });
-        o.status = ST.indexOf(r.status) >= 0 ? r.status : 'ACTIVE'; o.R = num(r.R) ? r.R : 0; o.done = r.done === true; o.tp1 = r.tp1 === true; o.amb = r.amb === true;
+          .map(function (e) { var x = { k: e.k, t: e.t, p: e.p }; if (e.n != null) x.n = e.n; if (e.amb === true) x.amb = true; if (e.gap === true) x.gap = true; return x; });
+        o.status = ST.indexOf(r.status) >= 0 ? r.status : 'ACTIVE'; o.R = num(r.R) ? r.R : 0; o.done = r.done === true; o.tp1 = r.tp1 === true; o.amb = r.amb === true; o.gap = r.gap === true;
+        var c = r.cfg;
+        o.cfg = c && num(c.pend) && num(c.hold) && typeof c.be === 'boolean' && Array.isArray(c.split) && c.split.length === 3 && c.split.every(function (x) { return num(x) && x >= 0; }) && c.split[0] + c.split[1] + c.split[2] > 0
+          ? { pend: c.pend, hold: c.hold, be: c.be, split: c.split.slice() } : null;
         o.fill = r.fill === true ? true : null;
         o.rr = o.tps.map(function (x) { return (x - o.entry) * o.d / Math.abs(o.entry - o.sl || 1); });
         J[id][k] = o;
@@ -2524,11 +2608,11 @@ details.sa-more summary:hover { color: var(--fg); }
     return J;
   }
   var SA = { set: saLoadSet(), mode: load('saMode', 'scalp') === 'intraday' ? 'intraday' : 'scalp', out: {}, key: {}, zc: {}, J: saLoadJournal(),
-    wm: load('saWm', {}) || {}, boot: Date.now() / 1000, hide: [], sel: null, hl: null, hits: [], rev: 0, html: '', jTimer: null };
+    wm: loadObj('saWm'), boot: Date.now() / 1000, hide: [], sel: null, hl: null, hits: [], rev: 0, html: '', jTimer: null };
   SA.view = ['active', 'liq', 'hist', 'stats'].indexOf(load('saView', 'active')) >= 0 ? load('saView', 'active') : 'active';
   SA.allCand = false;
   SA.hide = (function () { var v = load('saHide', []); return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }).slice(-100) : []; })();
-  function saSave() { store('sa', SA.set); SA.rev++; }
+  function saSave() { store('sa', SA.set); SA.rev++; subCandles(); }
   function saSaveJournal() {
     clearTimeout(SA.jTimer);
     SA.jTimer = setTimeout(function () {
@@ -2539,39 +2623,71 @@ details.sa-more summary:hover { color: var(--fg); }
       store('saJournal', SA.J);
     }, 1500);
   }
-  // the closed candles of a timeframe: no forming candle, and none built from live quotes that biquote has not
-  // yet confirmed (unless two newer candles followed it)
+  // the confirmed closed candles of a timeframe. A candle the provider still marks open, or one built from live
+  // quotes that biquote has not confirmed yet, ends the series there: decisions wait for the provider's own
+  // candle, and an overdue one is fetched again. Only while the market is closed is the provider's last open
+  // candle final (biquote keeps Friday's last candle open all weekend).
   function saBars(tf) {
     var B = S.bars[tf]; if (!B || !B.length) return [];
-    var end = B.length, now = Date.now() / 1000, sec = TF[tf].sec;
-    for (var k = Math.max(0, B.length - 3); k < B.length; k++) if (B[k].est && k >= B.length - 2) { end = k; break; }
-    var last = B[end - 1];
-    if (last && last.open && S.market !== 'closed' && now < last.t + sec) end--;
+    var now = Date.now() / 1000, sec = TF[tf].sec, end = B.length;
+    for (var k = Math.max(0, B.length - 8); k < B.length; k++) {
+      var b = B[k], final = S.market === 'closed' && k === B.length - 1 && now >= b.t + sec;
+      if (b.est || (b.open && !final)) { end = k; break; }
+    }
+    if (end < B.length && end < B.length - 1 && now > B[end].t + sec + 20) saOverdue(tf);
     return end === B.length ? B : B.slice(0, end);
   }
-  // why the newest closed candle cannot produce a live setup (null: it can); "defer" waits for the first quote
+  // a candle past its close that the provider has not confirmed: ask biquote for the timeframe again (once a minute)
+  function saOverdue(tf) {
+    var t = Date.now(); SA.reload = SA.reload || {};
+    if (S.src !== 'biquote' || (SA.reload[tf] && t - SA.reload[tf] < 60000)) return;
+    SA.reload[tf] = t; reloadTf(tf);
+  }
+  // a cheap fingerprint of a candle series: any accepted correction (a high, a low, an inserted candle) changes it
+  function saHash(B) {
+    var h = B.length | 0;
+    for (var k = 0; k < B.length; k++) {
+      var b = B[k];
+      h = (Math.imul(h, 31) + (b.t | 0)) | 0; h = (Math.imul(h, 31) + Math.round(b.o * 100)) | 0; h = (Math.imul(h, 31) + Math.round(b.h * 100)) | 0;
+      h = (Math.imul(h, 31) + Math.round(b.l * 100)) | 0; h = (Math.imul(h, 31) + Math.round(b.c * 100)) | 0;
+    }
+    return B.length + ':' + (h >>> 0);
+  }
+  // why the newest closed candle cannot produce a live setup (null: it can); "defer" waits for the first quote.
+  // A live decision needs: the market open, the hub connected with quotes advancing on this connection, the
+  // device clock in step, and every input timeframe current (no candle missing that should have closed).
   function saGate(m) {
     if (S.src !== 'biquote') return { gate: null, defer: false, note: S.src === 'snapshot' ? 'Snapshot: setups from the saved candles, no live tracking' : 'Offline: setups from saved candles' };
     if (S.market === 'closed') return { gate: 'Market closed', defer: false };
+    if (!S.hubUp) return { gate: 'Live feed disconnected (reconnecting)', defer: false };
     if (!S.lastAdv) return { gate: null, defer: true, note: 'Waiting for the first live quote' };
-    if (!S.tick || mono() - S.tick.recv > 60000) return { gate: 'Quote stale (no quote for over a minute)', defer: false };
-    var skew = Math.abs(Date.now() - S.tick.ts);
+    if (!liveNow()) return { gate: 'Waiting for live quotes on the new connection', defer: false };
+    if (mono() - S.lastAdv > 60000) return { gate: 'Quote stale (no new quote for over a minute)', defer: false };
+    var skew = S.tick ? Math.abs(Date.now() - S.tick.ts) : 0;
     if (skew > 120000) return { gate: 'Device clock is ' + Math.round(skew / 60000) + ' min away from the feed', defer: false };
-    var need = [m.ex, m.liq, m.bias];
-    for (var k = 0; k < need.length; k++) {
-      var tf = need[k], B = S.bars[tf];
-      if (!B || B.length < 60 || S.stale[tf]) {
-        var cool = net.coolUntil > Date.now() ? ' (provider cooldown until ' + new Date(net.coolUntil).toISOString().slice(11, 16) + ' UTC)' : '';
-        return { gate: tf + ' candles not current' + cool, defer: false };
-      }
+    var now = Date.now() / 1000, cool = net.coolUntil > Date.now() ? ' (provider cooldown until ' + new Date(net.coolUntil).toISOString().slice(11, 16) + ' UTC)' : '';
+    var hm = function (t) { return new Date(t * 1000).toISOString().slice(11, 16) + ' UTC'; };
+    var E = saBars(m.ex), last = E[E.length - 1];
+    if (!last || E.length < 60 || S.stale[m.ex]) return { gate: m.ex + ' candles not current' + cool, defer: false };
+    var lastClose = last.t + m.sec;
+    // quotes are advancing, so every finished execution bucket should have its candle (one of slack for delivery)
+    if (Math.floor(now / m.sec) * m.sec - lastClose > m.sec) return { gate: m.ex + ' candles not current (last closed ' + hm(lastClose) + ')' + cool, defer: false };
+    var need = [m.liq, m.bias];
+    for (var q = 0; q < need.length; q++) {
+      var tf = need[q], C = saBars(tf), sec = TF[tf].sec, c = C[C.length - 1];
+      if (!c || C.length < 60 || S.stale[tf]) return { gate: tf + ' candles not current' + cool, defer: false };
+      var cEnd = c.t + sec, due = Math.floor(lastClose / sec) * sec, traded = false;
+      // a context bucket that ended, in which the market traded (execution candles exist), 90 s after it ended
+      for (var k = E.length - 1; k >= 0 && E[k].t >= cEnd; k--) if (E[k].t + m.sec <= due) { traded = true; break; }
+      if (due > cEnd && traded && now - due > 90) return { gate: tf + ' candles not current (last closed ' + hm(cEnd) + ')' + cool, defer: false };
     }
     return { gate: null, defer: false };
   }
   function saCompute(id) {
     var m = saMode(id), B = saBars(m.ex), Lb = saBars(m.liq), Xb = saBars(m.bias), H1 = saBars('1H'), H4 = saBars('4H'), D = S.bars['1D'] || [];
     var g = saGate(m), li = B.length - 1, fresh = li >= 0 && Date.now() / 1000 - (B[li].t + m.sec) < 2 * m.sec;
-    var tail = function (x) { var b = x[x.length - 1]; return x.length + ':' + (b ? b.t + ':' + b.c : ''); };
-    var key = [tail(B), tail(Lb), tail(Xb), tail(H1), tail(H4), tail(D), SA.rev, fresh, g.gate, g.defer, S.src].join('|');
+    // the key changes with any correction to any input candle, not only with a new last candle
+    var key = [saHash(B), saHash(Lb), saHash(Xb), saHash(H1), saHash(H4), saHash(D), SA.rev, fresh, g.gate, g.defer, S.src].join('|');
     if (SA.key[id] === key) return SA.out[id];
     var live = fresh && S.src === 'biquote' ? { i: li, gate: g.gate, defer: g.defer, spread: S.tick ? S.tick.spread : SA.set.spread } : {};
     var out = saRun({ m: m, B: B, L: Lb, X: Xb, H1: H1, H4: H4, D: D, set: SA.set, frozen: SA.J[id], live: live, zc: SA.zc });
@@ -2583,7 +2699,7 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   function saFreeze(s) {
     var r = {};
-    ['id', 'mode', 'type', 'd', 'tf', 't', 'sig', 'entry', 'sl', 'tps', 'tpn', 'rr', 'limit', 'sp', 'score', 'grade', 'checks', 'via', 'sess', 'conflict', 'fromT'].forEach(function (k) { if (s[k] !== undefined) r[k] = s[k]; });
+    ['id', 'mode', 'type', 'd', 'tf', 't', 'sig', 'entry', 'sl', 'tps', 'tpn', 'rr', 'limit', 'sp', 'score', 'grade', 'checks', 'via', 'sess', 'conflict', 'fromT', 'cfg'].forEach(function (k) { if (s[k] !== undefined) r[k] = s[k]; });
     r.ev = []; return r;
   }
   function saJournal(id, out) {
@@ -2591,8 +2707,11 @@ details.sa-more summary:hover { color: var(--fg); }
     out.setups.forEach(function (s) {
       var r = J[s.id];
       if (!r) { r = J[s.id] = saFreeze(s); changed = true; }
-      s.ev.forEach(function (e) { if (!r.ev.some(function (x) { return x.k === e.k && x.n === e.n && x.t === e.t; })) { r.ev.push(e); changed = true; } });
-      if (r.status !== s.status || r.R !== s.R || r.done !== s.done) { r.status = s.status; r.R = s.R; r.done = s.done; r.tp1 = s.tp1; r.amb = s.amb; r.fill = s.fill != null ? true : null; changed = true; }
+      if (r.done) return;   // a finished trade is final: nothing is added or changed afterwards
+      // events are only appended, and only ones after the last recorded event (never an earlier, different path)
+      var last = r.ev.reduce(function (m, x) { return Math.max(m, x.t); }, -Infinity);
+      s.ev.forEach(function (e) { if ((e.t > last || e.t === last) && !r.ev.some(function (x) { return x.k === e.k && x.n === e.n && x.t === e.t; })) { r.ev.push(e); changed = true; } });
+      if (r.status !== s.status || r.R !== s.R || r.done !== s.done) { r.status = s.status; r.R = s.R; r.done = s.done; r.tp1 = s.tp1; r.amb = s.amb; r.gap = s.gap; r.fill = s.fill != null ? true : null; changed = true; }
     });
     // every decision on the live candle is final, rejections too (later replays with a different window keep it)
     out.rejected.forEach(function (s) { if ((s.liveRej || (out.fresh && s.i === out.liveI)) && !J[s.id]) { J[s.id] = { id: s.id, mode: s.mode, type: s.type, d: s.d, tf: s.tf, t: s.t, sig: s.sig, entry: s.entry, sl: s.sl, rej: s.why }; changed = true; } });
@@ -2743,6 +2862,18 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   function saFind(id) { var hit = null; ['scalp', 'intraday'].forEach(function (m) { if (!hit) hit = saAll(m).find(function (s) { return s.id === id; }) || null; }); return hit; }
   function saMMSS(s) { s = Math.max(0, Math.round(s)); var h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60); return (h ? h + ':' + pad2(mm) : mm) + ':' + pad2(s % 60); }
+  // lots shown to the lot step's precision (0.005 stays 0.005), so the size, its risk and the order agree
+  function saLots(x) { var st = SA.set.lotStep, dec = Math.min(6, Math.max(0, Math.ceil(-Math.log10(st) - 1e-9))); return x.toFixed(dec); }
+  // what each target pays: only the share of the position closed there (the setup's own split), then the total
+  function saTranches(s, lots) {
+    var sp = (s.cfg || SA.set).split, tot = sp[0] + sp[1] + sp[2] || 100, sum = 0, parts = [];
+    s.tps.forEach(function (p, k) {
+      if (!(sp[k] > 0)) return;
+      var usd = lots * (sp[k] / tot) * SA.set.contract * Math.abs(p - s.entry); sum += usd;
+      parts.push('TP' + (k + 1) + ' (' + Math.round(sp[k] / tot * 100) + '%) +$' + fmt(usd));
+    });
+    return parts.join(' · ') + ' · all targets +$' + fmt(sum);
+  }
   function saCard(s) {
     var m = saMode(s.mode), R = Math.abs(s.entry - s.sl), z = saSize(s.entry, s.sl, SA.set), hit = {}, now = Date.now() / 1000;
     s.ev.forEach(function (e) { if (e.k === 'TP_HIT') hit[e.n] = 1; });
@@ -2756,7 +2887,7 @@ details.sa-more summary:hover { color: var(--fg); }
     s.tps.forEach(function (p, k) { h += '<span>TP' + (k + 1) + '</span><span class="tp' + (hit[k + 1] ? ' hit' : '') + '" title="' + esc(s.tpn[k] || '') + '">' + saPx(p) + '</span><span>+' + s.rr[k].toFixed(2) + 'R</span>'; });
     h += '</div>';
     h += z.below ? '<div class="sa-size warn">SL too wide for this risk: the minimum lot (' + SA.set.minLot + ') exceeds your $' + fmt(z.riskUsd) + ' risk.</div>'
-      : '<div class="sa-size">' + z.lots.toFixed(2) + ' lot · risk $' + fmt(z.atRisk) + ' · ' + s.tps.map(function (p, k) { return 'TP' + (k + 1) + ' +$' + fmt(z.lots * SA.set.contract * Math.abs(p - s.entry)); }).join(' · ') + '</div>';
+      : '<div class="sa-size">' + saLots(z.lots) + ' lot · risk $' + fmt(z.atRisk) + ' · ' + saTranches(s, z.lots) + '</div>';
     if (s.checks) h += '<ul class="sa-chk">' + s.checks.map(function (c) { return '<li class="' + (c[2] ? 'ok' : '') + '"><i>' + (c[2] ? '✓' : '✗') + '</i><span>' + esc(c[0]) + '</span><span>' + (c[2] ? c[1] : 0) + '/' + c[1] + '</span></li>'; }).join('') + '</ul>';
     var tm = 'Signal ' + dayTime(s.t * 1000) + ' (<span data-ago="' + s.t + '"></span>)';
     if (!s.done && s.status === 'PENDING') tm += ' · expires in <span data-until="' + (s.t + m.pend * m.sec) + '"></span>';
@@ -2785,7 +2916,9 @@ details.sa-more summary:hover { color: var(--fg); }
       var act = out.setups.filter(function (s) { return !s.done && SA.hide.indexOf(s.id) < 0; }).reverse();
       if (SA.sel) { var sel = saFind(SA.sel); if (sel && act.indexOf(sel) < 0 && sel.mode === SA.mode && !sel.rej) act.unshift(sel); }
       h = act.map(saCard).join('');
-      if (!act.length) {
+      var anyType = ['A', 'B', 'C', 'D'].some(function (t) { return SA.set.types[t]; });
+      if (!anyType) h = '<div class="sa-first"><b>Setup types are off.</b> No type has passed the holdout validation yet (see the Stats view and docs/VERIFICATION.md), so each one is opt-in. The liquidity map works without them.<br><button type="button" class="ghost" data-act="types-on">Turn on A, B and C (unvalidated)</button></div>' + h;
+      else if (!act.length) {
         var lr = out.rejected[out.rejected.length - 1], ls = out.setups[out.setups.length - 1];
         h = '<div class="empty">No active ' + m.name.toLowerCase() + ' setup.' + (ls ? ' Last setup ' + dayTime(ls.t * 1000) + ': ' + SA_TYPES[ls.type] + ', ' + esc(saBadge(ls)) + '.' : '') +
           (lr ? ' Last candidate ' + dayTime(lr.t * 1000) + ': ' + SA_TYPES[lr.type] + ' rejected · ' + esc(lr.why) + '.' : '') + '</div>';
@@ -2832,9 +2965,11 @@ details.sa-more summary:hover { color: var(--fg); }
         : '<div class="empty">No finished setups yet. Stats appear once setups have run to an outcome (Insufficient sample until 30).</div>';
     }
     if (h !== SA.html) {
-      var fe = document.activeElement, keep = fe && $('saBody').contains(fe) ? (fe.dataset.act ? fe.closest('[data-id]').dataset.id + '|' + fe.dataset.act : fe.dataset.id || fe.dataset.pool) : null;
+      // keep keyboard focus on the same control after the rebuild (a card's action button, a row, or nothing)
+      var fe = document.activeElement, host = fe && $('saBody').contains(fe) ? fe : null, fc = host && host.closest('[data-id]');
+      var keep = host ? (host.dataset.act ? (fc ? fc.dataset.id + '|' + host.dataset.act : null) : host.dataset.id || host.dataset.pool || null) : null;
       SA.html = h; $('saBody').innerHTML = h;
-      if (keep) { var p = keep.split('|'), el = p[1] ? $('saBody').querySelector('[data-id="' + p[0] + '"] [data-act="' + p[1] + '"]') : $('saBody').querySelector('[data-id="' + p[0] + '"],[data-pool="' + p[0] + '"]'); if (el) el.focus({ preventScroll: true }); }
+      if (keep) { var p = keep.split('|'), q0 = cssq(p[0]), el = p[1] ? $('saBody').querySelector('[data-id="' + q0 + '"] [data-act="' + cssq(p[1]) + '"]') : $('saBody').querySelector('[data-id="' + q0 + '"],[data-pool="' + q0 + '"]'); if (el) el.focus({ preventScroll: true }); }
     }
     saClock();
   }
@@ -2862,10 +2997,10 @@ details.sa-more summary:hover { color: var(--fg); }
   function saSelect(id) {
     var s = saFind(id); if (!s) return;
     SA.sel = id;
-    if (s.mode !== SA.mode) { SA.mode = s.mode; store('saMode', SA.mode); }
+    if (s.mode !== SA.mode) { SA.mode = s.mode; store('saMode', SA.mode); subCandles(); }
     SA.view = !s.done && !s.rej ? 'active' : 'hist'; store('saView', SA.view);
     selectTab('setups'); SA.html = ''; renderSetups(); overlay.refresh();
-    var el = $('saBody').querySelector('[data-id="' + id + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    var el = $('saBody').querySelector('[data-id="' + cssq(id) + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
   }
   // show a setup on its own timeframe, scrolled so its signal candle is in view
   function saShow(id) {
@@ -2873,10 +3008,16 @@ details.sa-more summary:hover { color: var(--fg); }
     SA.sel = id;
     if (!S.on.setups) setLayers(function (on) { on.setups = true; });
     if (s.done && !S.on.seth) setLayers(function (on) { on.seth = true; });
-    if (S.tf !== s.tf) selectTf(s.tf);
-    var B = S.bars[S.tf];
-    if (B && B.length) { var i = tToI(s.sig), r = ts.getVisibleLogicalRange(), span = r ? r.to - r.from : 120; ts.setVisibleLogicalRange({ from: i - span * 0.6, to: i + span * 0.4 }); }
+    // on another timeframe the scroll waits until its candles are on the chart (selectTf applies it)
+    if (S.tf !== s.tf) selectTf(s.tf, s.sig); else { SA.pendingShow = s.sig; saApplyShow(); }
     overlay.refresh(); renderSetups();
+  }
+  function saApplyShow() {
+    var t = SA.pendingShow, B = S.bars[S.tf]; if (t == null || !B || !B.length) return;
+    SA.pendingShow = null;
+    if (t < B[0].t) toast('This setup is older than the ' + esc(S.tf) + ' candles loaded on the chart; showing the oldest ones.', 5000);
+    var i = t < B[0].t ? 0 : tToI(t), r = ts.getVisibleLogicalRange(), span = r ? r.to - r.from : 120;
+    ts.setVisibleLogicalRange({ from: i - span * 0.6, to: i + span * 0.4 });
   }
   function saCopy(id) {
     var s = saFind(id); if (!s) return;
@@ -2910,7 +3051,7 @@ details.sa-more summary:hover { color: var(--fg); }
   });
   $('saMode').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-m]'); if (!b || b.dataset.m === SA.mode) return;
-    SA.mode = b.dataset.m; store('saMode', SA.mode); SA.sel = null; SA.hl = null;
+    SA.mode = b.dataset.m; store('saMode', SA.mode); SA.sel = null; SA.hl = null; subCandles();
     saTick(); SA.html = ''; renderSetups(); overlay.refresh();
   });
   $('saViews').addEventListener('click', function (e) {
@@ -2922,7 +3063,7 @@ details.sa-more summary:hover { color: var(--fg); }
   $('saBody').addEventListener('click', function (e) {
     if (e.target.closest('.sa-allc')) return;
     var a = e.target.closest('[data-act]'), card = e.target.closest('[data-id]'), pool = e.target.closest('[data-pool]');
-    if (a && card) {
+    if (a && card && a.dataset.act !== 'types-on') {
       var id = card.dataset.id;
       if (a.dataset.act === 'show') saShow(id);
       else if (a.dataset.act === 'copy') saCopy(id);
@@ -2930,6 +3071,7 @@ details.sa-more summary:hover { color: var(--fg); }
       return;
     }
     if (pool) { SA.hl = SA.hl === pool.dataset.pool ? null : pool.dataset.pool; SA.html = ''; renderSetups(); overlay.refresh(); return; }
+    if (a && a.dataset.act === 'types-on') { SA.set.types.A = SA.set.types.B = SA.set.types.C = true; saSave(); saFillForm(); saTick(); SA.html = ''; renderSetups(); return; }
     if (card && SA.view === 'hist') saSelect(card.dataset.id);
   });
   saFillForm();
@@ -3012,8 +3154,10 @@ details.sa-more summary:hover { color: var(--fg); }
     if (B[i].t !== bar.t) { B.splice(i + 1, 0, bar); bumped(tf, true); return; }
     var cur = B[i];
     if (!closed && i === B.length - 1 && cur.open) {
+      // a bar built from the first quote seen mid-bucket takes the provider's real open
+      if (cur.partial) { cur.o = bar.o; cur.partial = false; }
       cur.h = Math.max(cur.h, bar.h); cur.l = Math.min(cur.l, bar.l); cur.v = Math.max(cur.v, bar.v);
-    } else { bar.open = false; B[i] = bar; }
+    } else { bar.open = !closed && i === B.length - 1; B[i] = bar; }   // only the newest bucket can still be open
     bumped(tf, i !== B.length - 1);
   }
   // a live quote updates the forming bar; a new bucket opens at the first quote seen in it, never at the
@@ -3031,7 +3175,7 @@ details.sa-more summary:hover { color: var(--fg); }
   }
 
   /* ================= biquote stream: SignalR JSON protocol over a plain WebSocket ================= */
-  var RS = '\u001e', hub = null, candleSub = null, hubOpens = 0;
+  var RS = '\u001e', hub = null, candleSubs = {}, hubOpens = 0;
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function Hub(url) {
     var self = this; this.tries = 0;
@@ -3102,16 +3246,25 @@ details.sa-more summary:hover { color: var(--fg); }
   // history before trusting the stream again
   function onHubOpen() {
     hubOpens++; S.hubOpenAt = mono(); S.seedPending = true;
-    hub.call('Subscribe', [[SYMBOL]]); candleSub = null; subCandles();
+    hub.call('Subscribe', [[SYMBOL]]); candleSubs = {}; subCandles();
     if (hubOpens > 1) repair();
     tickStatus();
   }
   function repair() { reloadTf(S.tf); loadQuote().catch(function () {}); loadOthers(); }
+  // closed candles are streamed for the chart's timeframe and for the setup analyzer's execution timeframe
+  // (the selected mode, and any mode with alerts on), so a setup is decided when its candle closes rather than
+  // at the next one-minute history poll; one connection carries several intervals
+  function wantCandles() {
+    var w = {}; w[S.tf] = true;
+    w[saMode(SA.mode).ex] = true;
+    ['scalp', 'intraday'].forEach(function (id) { if (SA.set.alerts[id]) w[saMode(id).ex] = true; });
+    return w;
+  }
   function subCandles() {
     if (!hub || !S.hubUp) return;
-    if (candleSub && candleSub !== S.tf) hub.call('UnsubscribeCandles', [[SYMBOL], TF[candleSub].bq]);
-    hub.call('SubscribeCandles', [[SYMBOL], TF[S.tf].bq]);
-    candleSub = S.tf;
+    var w = wantCandles();
+    Object.keys(candleSubs).forEach(function (k) { if (!w[k]) { hub.call('UnsubscribeCandles', [[SYMBOL], TF[k].bq]); delete candleSubs[k]; } });
+    Object.keys(w).forEach(function (k) { if (TF[k] && !candleSubs[k]) { hub.call('SubscribeCandles', [[SYMBOL], TF[k].bq]); candleSubs[k] = true; } });
   }
   function liveRecently() { return S.lastAdv > 0 && mono() - S.lastAdv < 60000; }
   // a quote needs a real provider time and a positive price; without them it is ignored
@@ -3165,18 +3318,15 @@ details.sa-more summary:hover { color: var(--fg); }
 
   /* ================= data loading ================= */
   function prepBars(tf, rows) { var B = norm((Array.isArray(rows) ? rows : []).map(bqRow)); return tf === '1D' ? mergeSundays(B) : B; }
-  // each timeframe's requests carry a generation; a response that a newer request has overtaken is dropped
+  // each timeframe's requests carry a generation; a response that a newer request has overtaken is dropped.
+  // The chart waits only for biquote: the stored history (optional) is asked for alongside and merged when it
+  // arrives, so a slow or failing history store never holds the chart up.
   function fetchBars(tf) {
     var g = S.gen[tf] = (S.gen[tf] || 0) + 1, started = Date.now();
-    return Promise.all([getJSON(BQ + '/' + SYMBOL + '/ohlc?interval=' + TF[tf].bq + '&limit=1000'), storedHistory(tf)]).then(function (res) {
+    storedHistory(tf).then(function (rows) { if (rows && rows.length) mergeStored(tf, rows); });
+    return getJSON(BQ + '/' + SYMBOL + '/ohlc?interval=' + TF[tf].bq + '&limit=1000').then(function (j) {
       if (S.gen[tf] !== g) { var e = new Error('superseded'); e.superseded = true; throw e; }
-      var rows = res[0] && Array.isArray(res[0].bars) ? res[0].bars : [], older = [];
-      // stored candles only fill in before biquote's window; inside it biquote stays authoritative
-      if (res[1].length && rows.length) {
-        var first = Math.min.apply(null, rows.map(function (r) { return Date.parse(r && r.openTime); }).filter(isFinite));
-        older = res[1].filter(function (r) { return r && Date.parse(r.openTime) < first; }).map(function (r) { return Object.assign({}, r, { isOpen: false }); });
-      }
-      return { B: prepBars(tf, older.concat(rows)), started: started, stored: older.length };
+      return { B: prepBars(tf, j && Array.isArray(j.bars) ? j.bars : []), started: started };
     });
   }
   // the stored history is fetched once per timeframe and again after three hours (ten minutes after a
@@ -3185,33 +3335,50 @@ details.sa-more summary:hover { color: var(--fg); }
     var now = Date.now(), at = S.histAt[tf];
     if (!HIST || (at && now - at.t < (at.ok ? 3 * 3600000 : 600000))) return Promise.resolve([]);
     S.histAt[tf] = { t: now, ok: false };
-    return getJSON(HIST + '?tf=' + TF[tf].bq + '&limit=1200', 4000).then(function (j) {
+    return getJSON(HIST + '?tf=' + TF[tf].bq + '&limit=1200', 8000).then(function (j) {
       var bars = j && Array.isArray(j.bars) ? j.bars : [];
       S.histAt[tf] = { t: Date.now(), ok: true };
       return bars;
     }, function () { return []; });
   }
-  // merge by time: the provider window is authoritative inside its range, older bars we already hold are
-  // kept, newer live-built bars survive, and a forming bar keeps a close that is fresher than the request
-  function mergeHistory(cur, inc, started) {
-    if (!cur || !cur.length) return inc.slice(-MAXBARS);
-    var first = inc[0].t, lastT = inc[inc.length - 1].t, out = [], i;
-    for (i = 0; i < cur.length && cur[i].t < first; i++) out.push(cur[i]);
+  // the stored candles of a timeframe, kept as the lowest-priority source (they fill gaps, never overwrite)
+  S.low = {}; S.pw = {};
+  function mergeStored(tf, rows) {
+    S.low[tf] = prepBars(tf, rows.map(function (r) { return Object.assign({}, r, { isOpen: false }); })).filter(function (b) { b.open = false; return true; });
+    var cur = S.bars[tf]; if (!cur || !cur.length || S.src === 'snapshot') return;   // used when biquote's window arrives
+    var keep = tf === S.tf ? ts.getVisibleLogicalRange() : null, fromT = keep ? iToT(keep.from) : null;
+    var merged = mergeHistory(cur, [], 0, S.low[tf], S.pw[tf]);
+    if (merged.length === cur.length) return;
+    S.bars[tf] = merged; bumped(tf, true); saveBars();
+    if (tf === '1D') S.dirty = true;
+    // the chart stays on the candles the viewer was looking at, whatever was added before them
+    if (keep) { recompute(true); var sh = tToI(fromT) - keep.from; ts.setVisibleLogicalRange({ from: keep.from + sh, to: keep.to + sh }); }
+  }
+  // merge by time with a priority per row: biquote's current window is authoritative inside its range; outside
+  // it, candles we already hold (from biquote earlier, or built live) win over stored ones; stored candles only
+  // fill timestamps no one else has, before biquote's window. A forming bar keeps a close fresher than the request.
+  // win: the provider window [first, last] (inc), or the last one seen (pw) when only stored rows are merged.
+  function mergeHistory(cur, inc, started, low, pw) {
+    cur = cur || []; inc = inc || [];
+    var first = inc.length ? inc[0].t : pw ? pw[0] : Infinity, lastT = inc.length ? inc[inc.length - 1].t : pw ? pw[1] : -Infinity, map = new Map(), i;
+    (low || []).forEach(function (b) { if (b.t < first) map.set(b.t, b); });
+    cur.forEach(function (b) { if (!inc.length || b.t < first || b.t > lastT) map.set(b.t, b); });
+    inc.forEach(function (b) { map.set(b.t, b); });
+    var out = Array.from(map.values()).sort(function (a, b) { return a.t - b.t; });
     var tail = null;
-    inc.forEach(function (b) { out.push(b); });
-    cur.forEach(function (b) { if (b.t === lastT) tail = b; });
-    var nb = out[out.length - 1];
-    if (tail && tail.qts && tail.qts > started && nb.open) {
+    if (inc.length) cur.forEach(function (b) { if (b.t === lastT) tail = b; });
+    var nb = inc.length ? inc[inc.length - 1] : null;
+    if (tail && nb && tail.qts && tail.qts > started && nb.open) {
       nb.c = tail.c; nb.h = Math.max(nb.h, tail.h); nb.l = Math.min(nb.l, tail.l); nb.qts = tail.qts;
     }
-    cur.forEach(function (b) { if (b.t > lastT) out.push(b); });
     return out.slice(-MAXBARS);
   }
   // commit a history response: too short or empty never replaces a usable series (it is marked stale)
   function commitBars(tf, r) {
     var cur = S.bars[tf];
     if (r.B.length < 30) { if (cur && cur.length >= 30) { S.stale[tf] = true; return true; } return false; }
-    S.bars[tf] = mergeHistory(cur, r.B, r.started); S.stale[tf] = false;
+    S.pw[tf] = [r.B[0].t, r.B[r.B.length - 1].t];
+    S.bars[tf] = mergeHistory(cur, r.B, r.started, S.low[tf]); S.stale[tf] = false;
     quoteIntoBars();
     bumped(tf, true);
     if (tf === '1D') S.dirty = true;
@@ -3265,15 +3432,16 @@ details.sa-more summary:hover { color: var(--fg); }
     // an explicit "Try again" is the viewer's call: it goes out even during a back-off
     var r = $('retryTf'); if (r) r.addEventListener('click', function () { net.coolUntil = 0; selectTf(S.tf); });
   }
-  function selectTf(tf) {
+  function selectTf(tf, show) {
     S.tf = tf; store('tf', tf);
+    SA.pendingShow = show != null ? show : null;   // a "Show on chart" scroll target, applied once the candles are in
     S.measure = null;   // a measurement belongs to the bars it was drawn on
     delete alCursor[tf];   // events already on this timeframe's chart are not news
     kbCursor = null;
     Array.prototype.forEach.call($('tfs').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.tf === tf)); });
     // fit the view once per switch; a later refresh of the same data must not undo the viewer's zoom
     var fitted = false;
-    var go = function () { S.needFull = true; recompute(true); if (!fitted) { fitRecent(); fitted = true; } showChart(); };
+    var go = function () { S.needFull = true; recompute(true); if (!fitted) { fitRecent(); fitted = true; } if (S.tf === tf) saApplyShow(); showChart(); };
     var have = S.bars[tf] && S.bars[tf].length >= 30;
     if (have) go();
     else chartMessage(S.src === 'snapshot' ? 'This snapshot has no ' + tf + ' candles.' : 'Loading ' + tf + ' candles…');

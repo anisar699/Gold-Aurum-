@@ -32,7 +32,7 @@ each part maps to the web chart and where the web version differs.
     losing run; "Insufficient sample" below 30 trades.
 - **Risk, size and rules** (under the views): balance, risk %, contract size, lot step, minimum lot, broker offset,
   assumed spread, maximum spread, grade to publish, entry style, partial-close split, breakeven after TP1, setup types,
-  alerts per mode, round-number liquidity.
+  alerts per mode (off by default, like the types), round-number liquidity.
 
 ## Modes
 
@@ -47,7 +47,9 @@ each part maps to the web chart and where the web version differs.
 | Minimum R:R to TP1 after spread | 1.2 | 1.5 |
 
 The selected mode is computed every time a new execution candle closes; a mode with alerts switched on is computed in
-the background too.
+the background too. Closed candles of those execution timeframes are streamed from biquote's hub along with the
+chart's own timeframe (one connection carries several intervals), so a decision does not wait for the one-minute
+history poll.
 
 ## Rules (as built)
 
@@ -59,7 +61,9 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
 - **Pools**: fractal swings (wing 2 on the execution timeframe, 2 on 15m, 3 on 1H) confirmed only after the wing
   candles closed; equal highs/lows = two or more swings within `tol` with no close beyond in between (touch count);
   session pools PDH/PDL, PWH/PWL, Asia H/L (00:00–06:00 UTC), London and NY opening ranges (the first hour of each
-  session, 08:00–09:00 local, daylight saving from the zone database); optional $10 round numbers. Band = cluster ±
+  session, 08:00–09:00 local, daylight saving from the zone database; a range starts at the window's first candle,
+  or at the first one present when one or two opening candles are missing, never later, so there are no partial ranges;
+  London and New York count on weekdays only); optional $10 round numbers. Band = cluster ±
   `tol/2`. Strength: equal highs/lows ×3 > previous day/week > Asia/opening range > one swing. States: ACTIVE, SWEPT
   (traded through by `buf`, closed back), TAKEN (two closes beyond). Swept and taken pools stay visible until the
   trading day ends; pools older than 2000 execution candles are retired.
@@ -83,23 +87,39 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
   one is tagged "Conflict"); 3 candles' rest in a direction after a stop; grade at least the publish grade (B).
 - **Grade** (a checklist, not a probability): bias aligned 20 · strong pool 15 · displacement on the signal candle
   (body ≥ 1 × ATR) 15 · R:R to TP1 ≥ 2 15 · London or New York session 10 · entry/SL area on a 1H/4H zone 10 · spread
-  ≤ 20% of the SL distance 10 · volatility normal (ATR / its 100-candle mean in 0.75–1.5) 5. A ≥ 75, B 60–74, C < 60.
+  ≤ 20% of the SL distance 10 (the live spread on the newest candle, the recorded one in replays) · volatility normal
+  (ATR / its 100-candle mean in 0.75–1.5) 5. A ≥ 75, B 60–74, C < 60.
 - **Lifecycle**: PENDING → ACTIVE → TP1 → TP2 → TP3, or SL, BE, TIMEOUT, EXPIRED, INVALIDATED, on closed candles. Mid
   candles plus the spread recorded with the setup: a long fills when the ask reaches entry and exits on the bid
-  (SL: bid ≤ SL, TP: bid ≥ TP); shorts the mirror. A candle reaching both the stop and a target counts as the stop and
-  is flagged "ambiguous". After TP1 the stop moves to entry (setting). R accounting uses the partial-close split
-  50/30/20. A pending limit whose candle opens beyond the stop is INVALIDATED.
-- **Position size**: `lots = floor(balance × risk% / (|entry − SL| × contract) / lotStep) × lotStep`; below the
-  minimum lot the card says "SL too wide for this risk". The broker offset only changes displayed and copied levels.
+  (SL: bid ≤ SL, TP: bid ≥ TP); shorts the mirror. Inside one candle, whose order OHLC cannot show:
+  - a candle that opens beyond the stop exits at that open (the first executable price), marked "gap" (an estimate);
+  - a candle reaching both the stop and a target counts as the stop, flagged "ambiguous";
+  - in the candle where TP1 moves the stop to entry (setting), a close beyond entry is a breakeven exit there; a wick
+    beyond entry with a close back inside is counted as breakeven too, flagged "ambiguous" (conservative);
+  - a target with no share of the position is passed without an event; the trade ends when nothing is left (a
+    100/0/0 split ends at TP1).
+  R accounting uses the partial-close split (50/30/20 by default). A pending limit whose candle opens (or, unfilled,
+  closes) with the exit-side price beyond the stop (long: the bid, short: the ask) is INVALIDATED. Each setup keeps the rules it was published with (`cfg`: pending candles, maximum hold, breakeven,
+  split); a later settings change applies to new setups only.
+- **Position size**: `lots = floor(balance × risk% / (|entry − SL| × contract) / lotStep) × lotStep`, shown to the lot
+  step's precision (0.005 stays 0.005) with the risk of exactly that size; each target shows what its share of the
+  position pays (TP1 50% … and the total if all are reached). Below the minimum lot the card says "SL too wide for
+  this risk". The broker offset only changes displayed and copied levels.
+- **Readiness**: the analyzer uses confirmed closed candles only: a candle biquote still marks open, or one built
+  from live quotes that biquote has not confirmed, ends the series (and an overdue one is fetched again); after the
+  market closes, the provider's last candle is final. A live decision also needs the hub connected with quotes
+  advancing on this connection, the device clock within 2 minutes of the feed, the execution candles current and no
+  context candle missing that should have closed; otherwise the panel shows the reason. Any accepted correction to
+  any input candle (a fingerprint of every candle, not only the last one) recomputes the analysis.
 
 ## How the Android spec maps to the web chart
 
 | Spec (Android) | Web chart |
 |---|---|
 | `LiquidityMap`, `SetupDetector`, `SetupTracker`, `SetupStats`, `PositionSize` | Pure functions in the page: `saRun` (pools, detection, filters, grade), `saTrack`, `saStats`, `saSize`. The tests and the replay runner load the same code. |
-| `SetupJournal` (SQLite / AtomicFile) | Browser storage (`aurum.saJournal`): a setup published while the page is live keeps its entry, SL and targets forever (and is replayed even if a later window would block its direction); events are only added; every candidate decided on the live candle keeps its decision, rejections included, so a later replay over a shifted window cannot change it. Each candle gets one decision per type and direction (the newest sweep, the strongest retested level). Newest 300 per mode. |
-| Detection on `MonitorRuntime`'s thread, `MarketRepository.demand` | The page already loads every timeframe (biquote windows plus the Cloudflare history store); the analyzer reruns only when a closed candle changes (about 10 ms for 720 candles). No extra provider requests. |
-| "Setup alerts" notification channel, background monitoring | The page's alerts: toast, sound and a browser notification while the tab is hidden ("Notify in background"). The page has to be open. A persisted watermark plus the page's start time mean a reload never replays old setups as new alerts. |
+| `SetupJournal` (SQLite / AtomicFile) | Browser storage (`aurum.saJournal`; entries whose key is not one the analyzer makes are dropped on load): a setup published while the page is live keeps its entry, SL, targets and rules (`cfg`) forever (and is replayed even if a later window would block its direction); a finished trade is final; events are only appended after the last recorded one; every candidate decided on the live candle keeps its decision, rejections included, so a later replay over a shifted window cannot change it. Each candle gets one decision per type and direction (the newest sweep, the strongest retested level). Newest 300 per mode. |
+| Detection on `MonitorRuntime`'s thread, `MarketRepository.demand` | The page already loads every timeframe (biquote windows plus the Cloudflare history store) and streams the execution timeframe's closed candles on the existing hub connection; the analyzer reruns only when a closed candle changes (about 10 ms for 720 candles). No extra REST requests. |
+| "Setup alerts" notification channel, background monitoring | The page's alerts (off by default, switched on per mode): toast, sound and a browser notification while the tab is hidden ("Notify in background"). The page has to be open. A persisted watermark plus the page's start time mean a reload never replays old setups as new alerts. |
 | Scalp View card, first-run dialog | One page: the Setups tab, with a first-run notice in the tab and the disclaimer under it. |
 | `ScalpSetup` (HTF zone + 5m reclaim) | Setup C on the page's own 1H/4H zones. |
 | Spread "recorded at signal time" | Setups record the **assumed spread** setting (default $0.25) so a replay of the same candles always gives the same levels; the live spread is checked against the limit when the newest candle is decided, and that decision is frozen in the journal. |
@@ -109,9 +129,10 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
 
 The spec allows a setup type to be on by default only after a holdout test (2024–2026) shows positive expectancy
 after spread with N ≥ 200. That needs the 2020–2026 5m archive, which is not in this repository, so **no type has
-been validated yet**. Types A, B and C are on (spec section 14 defaults) but every card says **Unvalidated**, and the
-panel says so; D is off and marked Experimental. Run the replay on the archive (see `docs/VERIFICATION.md`) before
-trusting any type, and switch off any type that fails.
+been validated yet**. Following the spec's validation gate (section 13.3) over its preferred defaults (section 14),
+**every type is off by default**: the Setups tab says so and turns A, B and C on with one tap; every card says
+**Unvalidated**; D is marked Experimental. Run the replay on the archive (see `docs/VERIFICATION.md`) before
+trusting any type, and leave off any type that fails.
 
 ## Tests
 

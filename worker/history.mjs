@@ -8,6 +8,21 @@ export const STEP = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, 
 // rows kept per timeframe: 1m about 3.5 trading days, 1H about 7 months, 1D over 5 years
 export const KEEP = { '1m': 5000, '5m': 5000, '15m': 5000, '30m': 5000, '1h': 5000, '4h': 3000, '1d': 2000 };
 
+// SQL for D1 (SQLite), kept here so the Node tests run the same statements against SQLite
+export const SQL = {
+  schema: 'CREATE TABLE IF NOT EXISTS bars (tf TEXT NOT NULL, t INTEGER NOT NULL, o REAL NOT NULL, h REAL NOT NULL, ' +
+    'l REAL NOT NULL, c REAL NOT NULL, v INTEGER NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tf, t)) WITHOUT ROWID',
+  // one statement per timeframe: the new rows travel as a single JSON parameter (D1 allows 100 bound values)
+  upsert: "INSERT INTO bars (tf, t, o, h, l, c, v, open) SELECT ?1, json_extract(value, '$.t'), json_extract(value, '$.o'), " +
+    "json_extract(value, '$.h'), json_extract(value, '$.l'), json_extract(value, '$.c'), json_extract(value, '$.v'), json_extract(value, '$.open') " +
+    'FROM json_each(?2) WHERE true ON CONFLICT (tf, t) DO UPDATE SET o = excluded.o, h = excluded.h, l = excluded.l, c = excluded.c, ' +
+    'v = excluded.v, open = excluded.open',
+  // keep exactly the newest ?2 rows: everything older than the ?2-th newest goes
+  trim: 'DELETE FROM bars WHERE tf = ?1 AND t < (SELECT t FROM bars WHERE tf = ?1 ORDER BY t DESC LIMIT 1 OFFSET ?2 - 1)',
+  // every timeframe's range in one query (the primary key makes it an index walk)
+  status: 'SELECT tf, MIN(t) AS first, MAX(t) AS last, COUNT(*) AS rows, SUM(open) AS open FROM bars GROUP BY tf'
+};
+
 // A biquote OHLC response -> clean rows, oldest first: valid prices, a time on the timeframe's grid, one row
 // per time (a closed candle wins over an open one).
 export function parseRows(payload, tf) {
@@ -27,11 +42,26 @@ export function parseRows(payload, tf) {
   return [...byT.values()].sort((a, b) => a.t - b.t);
 }
 
-// Only what is new since the last stored candle needs writing: that candle itself (it may have been open)
-// and everything after it. With nothing stored yet, the whole window is written once.
-export function rowsToWrite(rows, latestStored) {
-  if (latestStored == null || !Number.isFinite(+latestStored)) return rows;
-  return rows.filter(r => r.t >= +latestStored);
+// What a run writes: every provider row from `from` on that the store lacks or holds differently. A run
+// reconciles the newest candles plus an overlap before the newest stored one (OVERLAP candles), so a late
+// correction or a row published late is picked up; the daily repair run passes from = -Infinity for the whole
+// window. A closed stored row is never reopened by an open provider row (weaker data).
+//   rows: parseRows output; stored: Map t -> stored row ({ o, h, l, c, v, open }) for t >= from
+export const OVERLAP = 96;
+export function overlapFrom(latestStored, step, full) {
+  if (full || latestStored == null || !Number.isFinite(+latestStored)) return -Infinity;
+  return +latestStored - OVERLAP * step;
+}
+export function rowsToWrite(rows, stored, from) {
+  const have = stored instanceof Map ? stored : new Map();
+  const lo = from == null ? -Infinity : from;
+  return rows.filter(r => {
+    if (r.t < lo) return false;
+    const s = have.get(r.t);
+    if (!s) return true;
+    if (r.open && !s.open) return false;
+    return s.o !== r.o || s.h !== r.h || s.l !== r.l || s.c !== r.c || s.v !== r.v || !!s.open !== !!r.open;
+  });
 }
 
 // Stored rows (any order) -> biquote's response shape, newest first, as the page expects.

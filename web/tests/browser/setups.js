@@ -147,8 +147,24 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
     return { n0, n1, n2, text: document.getElementById('alLog').textContent, wm: JSON.parse(localStorage.getItem('aurum.saWm')).intraday };
   }, FAKE);
   ok('a new setup alerts once with its levels', first.n1 === first.n0 + 1 && first.n2 === first.n1 && /15m LONG · Sweep Reversal \(B\).*Entry 2,000\.00 · SL 1,995\.00 · TP1 2,006\.00 \(1\.2R\)/.test(first.text), first);
+  // a journal record from earlier visits that is outside the loaded candles, and one that was tampered with
+  await p.evaluate(() => {
+    const J = JSON.parse(localStorage.getItem('aurum.saJournal') || '{}'); J.intraday = J.intraday || {};
+    J.intraday.iAL1700000000 = { id: 'iAL1700000000', mode: 'intraday', type: 'A', d: 1, tf: '15m', t: 1700000900, sig: 1700000000, entry: 2000, sl: 1995, tps: [2006, 2012, 2018],
+      tpn: ['BSL · PDH', 'BSL · PWH', 'R-target 3R'], limit: false, sp: 0.25, score: 70, grade: 'B', checks: [['HTF bias', 20, true]], via: 'SSL · Asia L 1996.00', ev: [{ k: 'CREATED', t: 1700000900, p: 2000 }, { k: 'FILLED', t: 1700000900, p: 2000 }, { k: 'TP_HIT', n: 1, t: 1700001800, p: 2006 }], status: 'TP1', R: 0.6, done: false, fill: true };
+    J.intraday.iBLbad = { id: 'iBLbad', mode: 'intraday', type: 'B', d: 1, tf: '15m', t: 1700000000, entry: 2000, sl: 1995, tps: [2006, 2012, 2018], grade: '<img src=x onerror="window.__xss=1">', score: 70, ev: [] };
+    localStorage.setItem('aurum.saJournal', JSON.stringify(J));
+  });
   await p.close();
   const q = await open();
+  const old = await q.evaluate(() => {
+    review.selectTab('setups'); review.SA.view = 'hist'; review.SA.html = ''; review.renderSetups();
+    const rows = [...document.querySelectorAll('#saBody .sa-row')].map(e => e.dataset.id);
+    let card = null; try { review.SA.sel = 'iAL1700000000'; review.SA.html = ''; review.renderSetups(); card = document.querySelector('#saBody .sa-card[data-id="iAL1700000000"]'); } catch (e) { card = 'error: ' + e.message; }
+    return { listed: rows.includes('iAL1700000000'), card: card && card.textContent ? card.textContent.slice(0, 400) : String(card), bad: !!review.SA.J.intraday.iBLbad, xss: !!window.__xss || !!document.querySelector('#saBody img') };
+  });
+  ok('a journaled setup outside the loaded candles still opens its card (targets and R from the record)', old.listed && /TP1/.test(old.card) && /\+1\.20R/.test(old.card), old);
+  ok('a tampered journal record is dropped, nothing from it reaches the page', !old.bad && !old.xss, old);
   for (let k = 0; k < 3; k++) { send('ReceiveTick', tick(3650 + k * 0.2, Date.now() + k)); await q.waitForTimeout(80); }
   await q.waitForFunction(() => document.getElementById('status').dataset.s === 'live');
   const again = await q.evaluate(([F, T]) => {

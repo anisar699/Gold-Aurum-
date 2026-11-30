@@ -2494,16 +2494,31 @@ details.sa-more summary:hover { color: var(--fg); }
     return o;
   }
   // the journal: setups published while live keep their entry, stop and targets forever; events are only added
+  // every field read back from storage is checked (types, known names, finite numbers); a record that does not fit
+  // is dropped, so damaged or edited storage can neither break the panel nor put markup into it
   function saLoadJournal() {
     var v = load('saJournal', {}) || {}, J = { scalp: {}, intraday: {} };
+    var ST = ['PENDING', 'ACTIVE', 'TP1', 'TP2', 'TP3', 'SL', 'BE', 'TIMEOUT', 'EXPIRED', 'INVALIDATED'];
+    var EV = ['CREATED', 'FILLED', 'TP_HIT', 'SL_HIT', 'BE', 'EXPIRED', 'INVALIDATED', 'TIMEOUT'];
+    var num = function (x) { return typeof x === 'number' && isFinite(x); }, str = function (x) { return typeof x === 'string' && x.length <= 240; };
     ['scalp', 'intraday'].forEach(function (id) {
       var src = v[id] && typeof v[id] === 'object' ? v[id] : {};
       Object.keys(src).forEach(function (k) {
         var r = src[k];
-        if (!r || typeof r !== 'object' || typeof r.t !== 'number' || (r.d !== 1 && r.d !== -1)) return;
-        if (r.rej) { if (typeof r.rej === 'string') J[id][k] = r; return; }
-        if (typeof r.entry !== 'number' || typeof r.sl !== 'number' || !Array.isArray(r.tps) || r.tps.length !== 3 || !Array.isArray(r.ev)) return;
-        J[id][k] = r;
+        if (!r || typeof r !== 'object' || !num(r.t) || (r.d !== 1 && r.d !== -1) || !SA_TYPES[r.type] || !TF[r.tf] || !num(r.entry) || !num(r.sl)) return;
+        var o = { id: k, mode: id, type: r.type, d: r.d, tf: r.tf, t: r.t, sig: num(r.sig) ? r.sig : r.t, entry: r.entry, sl: r.sl };
+        if (r.rej != null) { if (str(r.rej)) { o.rej = r.rej; J[id][k] = o; } return; }
+        if (!Array.isArray(r.tps) || r.tps.length !== 3 || !r.tps.every(num) || ['A', 'B', 'C'].indexOf(r.grade) < 0 || !num(r.score) || !Array.isArray(r.ev)) return;
+        o.tps = r.tps.slice(); o.grade = r.grade; o.score = r.score; o.limit = r.limit === true; o.sp = num(r.sp) ? r.sp : 0;
+        o.tpn = [0, 1, 2].map(function (q) { return Array.isArray(r.tpn) && str(r.tpn[q]) ? r.tpn[q] : ''; });
+        o.via = str(r.via) ? r.via : ''; o.sess = str(r.sess) ? r.sess : ''; o.conflict = r.conflict === true; o.fromT = num(r.fromT) ? r.fromT : null;
+        o.checks = Array.isArray(r.checks) ? r.checks.filter(function (c) { return Array.isArray(c) && str(c[0]) && num(c[1]); }).map(function (c) { return [c[0], c[1], c[2] === true]; }) : null;
+        o.ev = r.ev.filter(function (e) { return e && EV.indexOf(e.k) >= 0 && num(e.t) && num(e.p) && (e.n == null || e.n === 1 || e.n === 2 || e.n === 3); })
+          .map(function (e) { var x = { k: e.k, t: e.t, p: e.p }; if (e.n != null) x.n = e.n; if (e.amb === true) x.amb = true; return x; });
+        o.status = ST.indexOf(r.status) >= 0 ? r.status : 'ACTIVE'; o.R = num(r.R) ? r.R : 0; o.done = r.done === true; o.tp1 = r.tp1 === true; o.amb = r.amb === true;
+        o.fill = r.fill === true ? true : null;
+        o.rr = o.tps.map(function (x) { return (x - o.entry) * o.d / Math.abs(o.entry - o.sl || 1); });
+        J[id][k] = o;
       });
     });
     return J;
@@ -2568,7 +2583,7 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   function saFreeze(s) {
     var r = {};
-    ['id', 'mode', 'type', 'd', 'tf', 't', 'sig', 'entry', 'sl', 'tps', 'tpn', 'limit', 'sp', 'score', 'grade', 'checks', 'via', 'sess', 'conflict', 'fromT'].forEach(function (k) { if (s[k] !== undefined) r[k] = s[k]; });
+    ['id', 'mode', 'type', 'd', 'tf', 't', 'sig', 'entry', 'sl', 'tps', 'tpn', 'rr', 'limit', 'sp', 'score', 'grade', 'checks', 'via', 'sess', 'conflict', 'fromT'].forEach(function (k) { if (s[k] !== undefined) r[k] = s[k]; });
     r.ev = []; return r;
   }
   function saJournal(id, out) {
@@ -2946,7 +2961,7 @@ details.sa-more summary:hover { color: var(--fg); }
     var h = $('hud');
     if (!document.body.classList.contains('full') || !S.A) { h.hidden = true; return; }
     var R = S.A.rating, cls = /Buy/.test(R.label) ? 'b' : /Sell/.test(R.label) ? 's' : 'n';
-    h.innerHTML = '<span class="st" data-s="' + $('status').dataset.s + '"><i></i>' + $('statusText').textContent + '</span>' +
+    h.innerHTML = '<span class="st" data-s="' + esc($('status').dataset.s) + '"><i></i>' + esc($('statusText').textContent) + '</span>' +
       '<span class="pill ' + cls + '">' + R.label + ' · ' + R.buy + '/' + R.neutral + '/' + R.sell + '</span>' +
       '<span class="k">ATR</span> ' + fmt(S.A.atr) + (S.tick ? ' <span class="k">Spread</span> ' + fmt(S.tick.spread) : '');
     h.hidden = false;

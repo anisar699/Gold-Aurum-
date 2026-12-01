@@ -237,6 +237,15 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       (await post('/api/pay/order/' + po4.json.id + '/txid', { txid: '0x' + 'c3'.repeat(32) })).status === 400);
     const pt4 = await post('/api/pay/order/' + po4.json.id + '/txid', { txid: 'd4'.repeat(32) });
     ok('a transaction ID with no payment to our address is not accepted', pt4.status === 404, pt4.json);
+    // someone pastes another customer's payment (visible on the chain) into their own order: it goes to its owner
+    const po5 = await payOrder({ net: 'trc20', kind: 'new', username: 'grabber', password: 'grabber-password' });
+    const po6 = await payOrder({ net: 'trc20', kind: 'new', username: 'cust5', password: 'cust5-password' });
+    const ps6 = (await get('/api/admin/orders?status=pending', A)).json.orders.find(o => o.username === 'cust5');
+    payTron(tronUnits(ps6.amount), 'a7'.repeat(32));
+    const pt5 = await post('/api/pay/order/' + po5.json.id + '/txid', { txid: 'a7'.repeat(32) });
+    const own6 = (await get('/api/admin/orders?status=paid', A)).json.orders.find(o => o.username === 'cust5'), mine5 = (await get('/api/admin/orders?status=pending', A)).json.orders.find(o => o.username === 'grabber');
+    ok('a transaction bringing exactly another order\'s amount cannot be claimed for a different order: it pays its own order',
+      pt5.status === 409 && /another order/.test(pt5.json.error) && own6 && mine5 && po6.json.ok && (await post('/api/login', { username: 'cust5', password: 'cust5-password' })).status === 200, { pt5: pt5.json, own6, mine5 });
     // nobody watching: the cron run finds the payment
     const ps4 = await payStat(po4.json.id);
     payTron(tronUnits(ps4.amount), 'e5'.repeat(32));
@@ -245,7 +254,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     for (let i = 0; i < 30 && !cronPaid; i++) { await wait(1000); cronPaid = (await get('/api/admin/orders?status=paid', A)).json.orders.some(o => o.username === 'cust3'); }
     ok('the cron run applies a payment while nobody has the order page open', cronPaid);
     const stats = (await get('/api/admin/stats', A)).json.stats;
-    ok('admin stats count the accounts (the three bought with USDT included)', stats.total === 6 && stats.active === 6, stats);
+    ok('admin stats count the accounts (the four bought with USDT included)', stats.total === 7 && stats.active === 7, stats);
     ok('the admin cannot delete, disable or demote their own account', (await get('/api/admin/users/1', A, { method: 'DELETE' })).status === 400 &&
       (await post('/api/admin/users/1', { disabled: true }, A)).status === 400 && (await post('/api/admin/users/1', { role: 'user' }, A)).status === 400);
 

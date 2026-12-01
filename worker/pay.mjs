@@ -90,6 +90,13 @@ export function matchOrders(orders, transfers, used) {
   }
   return out;
 }
+// a payment found by transaction ID that brings exactly another order's unique amount (made after that order) belongs
+// to that order, not to the one it was pasted into: anyone can see transfers to our address on the chain, and must not
+// claim someone else's payment for their own order
+export function exactOwner(orders, p) {
+  return orders.find(o => toUnits(o.amount, NETS[o.net].decimals) === p.units &&
+    (p.ts != null ? p.ts >= o.created - 120 : p.block != null && p.block >= (o.block || 0) - 5)) || null;
+}
 
 const TIMEOUT = 8000;
 async function getJson(url, init) {
@@ -155,7 +162,10 @@ export const SQL = {
   get: 'SELECT * FROM orders WHERE id = ?1',
   // amounts still in use on a network (open orders and the last day's: a late payment must not match a new order)
   amounts: 'SELECT amount FROM orders WHERE net = ?1 AND created > ?2',
-  reserved: "SELECT 1 FROM orders WHERE username = ?1 AND kind = 'new' AND status = 'pending' AND created > ?2 LIMIT 1",
+  // a new account's name is held by its open order, and by one being applied or waiting for the admin's check
+  reserved: "SELECT 1 FROM orders WHERE username = ?1 AND kind = 'new' AND (status IN ('paying', 'review') OR (status = 'pending' AND created > ?2)) LIMIT 1",
+  // the other orders on the same address that a payment could belong to (amounts are unique for 25 hours)
+  others: "SELECT * FROM orders WHERE net = ?1 AND address = ?2 AND id != ?3 AND status IN ('pending', 'expired') AND created > ?4",
   open: "SELECT * FROM orders WHERE status = 'pending' AND net = ?1 AND created > ?2 ORDER BY created",
   usedTx: 'SELECT txid FROM orders WHERE txid IS NOT NULL AND net = ?1 AND created > ?2',
   // the one step that decides an order: only a pending (or expired) order is claimed, so a payment is applied once
@@ -163,6 +173,8 @@ export const SQL = {
   // the password hash is needed until the account exists (an order the admin checks keeps it for the approval)
   done: "UPDATE orders SET status = ?2, user_id = ?3, access_to = ?4, note = ?5, pass = CASE WHEN ?2 = 'paid' THEN NULL ELSE pass END WHERE id = ?1",
   expire: "UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created <= ?1",
+  // an order left half-applied (the database failed in between) goes to the admin's check instead of staying stuck
+  unstick: "UPDATE orders SET status = 'review', note = 'interrupted while applying the payment: check the account before approving' WHERE id = ?1 AND status = 'paying' AND (paid_at IS NULL OR paid_at < ?2)",
   pendingCount: "SELECT COUNT(*) AS n FROM orders WHERE status = 'pending'",
   list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note
     FROM orders WHERE (?1 = 'all' OR status = ?1) ORDER BY created DESC LIMIT ?2 OFFSET ?3`
@@ -184,6 +196,11 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
   const c = await db.prepare(SQL.claim).bind(o.id, tx.txid || null, received, now).run();
   if (!(c.meta && c.meta.changes === 1)) return { status: 'taken' };   // someone else applied it already
   const finish = (status, userId, accessTo, note) => db.prepare(SQL.done).bind(o.id, status, userId, accessTo, note).run().then(() => ({ status, userId, accessTo, note }));
+  // a failure half-way (e.g. the database briefly unreachable) leaves the order to the admin, never stuck as 'paying'
+  try { return await apply(db, A, o, tx, now, opts, n, received, finish); }
+  catch (e) { return finish('review', null, null, 'interrupted: ' + String(e && e.message).slice(0, 80)); }
+}
+async function apply(db, A, o, tx, now, opts, n, received, finish) {
   // enough paid? (the exact amount, or by transaction ID at least the plan's price less a cent)
   if (!opts.approved && tx.units < toUnits((Math.round(o.usd * 100) - 1) / 100 + '', n.decimals) && tx.units !== toUnits(o.amount, n.decimals)) {
     return finish('review', null, null, `received ${received} USDT, expected ${o.amount}`);

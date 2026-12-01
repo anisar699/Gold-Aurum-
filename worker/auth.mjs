@@ -24,6 +24,8 @@ function fromB64url(s) {
   return Uint8Array.from(b, c => c.charCodeAt(0));
 }
 export function randomToken(bytes = 32) { return b64url(crypto.getRandomValues(new Uint8Array(bytes))); }
+// a random whole number 0..n-1 (n up to 2^32)
+export function randomInt(n) { return Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 * n); }
 
 async function derive(password, salt, iterations) {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);

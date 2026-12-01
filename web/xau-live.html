@@ -3897,7 +3897,8 @@ details.sa-more summary:hover { color: var(--fg); }
   function accountStart() {
     if (!ACCOUNT) return;
     $('acct').hidden = false; $('acctName').textContent = ACCOUNT.u;
-    if (ACCOUNT.exp) $('acctExp').textContent = ' · access until ' + new Date(ACCOUNT.exp * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    function showExp() { if (ACCOUNT.exp) $('acctExp').textContent = ' · access until ' + new Date(ACCOUNT.exp * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); }
+    showExp();
     if (ACCOUNT.role === 'admin') { $('acctAdmin').hidden = false; $('acctAdminSep').hidden = false; }
     if (ACCOUNT.exp) $('renewWrap').hidden = false;   // an account with an end date can extend it (USDT checkout)
     var ws = null, tries = 0, pingT = null, waitT = null, laterT = null, ended = false;
@@ -3949,11 +3950,18 @@ details.sa-more summary:hover { color: var(--fg); }
         check().then(function (s) { if (s !== 'ended') later(); });
       };
     }
-    // the access period: at its end the page signs out (the server refuses the session from then on anyway)
+    // the access period: at its end the page signs out (the server refuses the session from then on anyway),
+    // unless the account was renewed meanwhile (e.g. paid in another tab): then the new end date applies
     if (ACCOUNT.exp) (function arm() {
       var ms = ACCOUNT.exp * 1000 - Date.now();
-      if (ms <= 0) { end('expired'); return; }
-      setTimeout(arm, Math.min(ms, 2e9));
+      if (ms > 0) { setTimeout(arm, Math.min(ms, 2e9)); return; }
+      fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+        var a = j && j.ok && j.account;
+        if (a && (a.exp == null || a.exp * 1000 > Date.now())) {
+          ACCOUNT.exp = a.exp; showExp();
+          if (a.exp == null) { $('acctExp').textContent = ''; $('renewWrap').hidden = true; } else arm();
+        } else end((j && j.reason) || 'expired');
+      }, function () { end('expired'); });
     })();
     // back from sleep or a hidden tab: a socket that died meanwhile is noticed at once
     document.addEventListener('visibilitychange', function () { if (!document.hidden && !ended && (!ws || ws.readyState > 1)) { tries = 0; open(); } });

@@ -243,14 +243,15 @@ async function admin(request, env, url, me) {
   }
   if (path === '/api/admin/users' && m === 'POST') {
     const b = await readJson(request);
-    const trial = b.trial === true;
-    // a trial: 24 hours, a user, and a generated name unless one is given
-    const name = A.cleanUsername(trial && !b.username ? 'trial-' + String(Math.floor(1000 + Math.random() * 9000)) : b.username);
+    const trial = b.trial === true, taken = n => env.DB.prepare('SELECT id FROM users WHERE username = ?1').bind(n).first();
+    // a trial: 24 hours, a user, and a generated name unless one is given (another one if the first is taken)
+    let name = A.cleanUsername(b.username);
+    if (trial && !b.username) for (let i = 0; i < 5 && !name; i++) { const n = 'trial-' + (1000 + A.randomInt(9000)); if (!(await taken(n))) name = n; }
     if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore');
     const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
     const ex = trial ? { ok: true, value: t + TRIAL_SECONDS } : A.cleanExpiry(b.expires, t); if (!ex.ok) return fail(400, 'Bad expiry date');
     const role = !trial && ROLES.includes(b.role) ? b.role : 'user', note = String(b.note || (trial ? '1-day trial' : '')).slice(0, 200);
-    if (await env.DB.prepare('SELECT id FROM users WHERE username = ?1').bind(name).first()) return fail(409, 'That username is taken');
+    if (await taken(name)) return fail(409, 'That username is taken');
     const r = await env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), role, ex.value, note, t, trial ? 1 : 0).run();
     return json({ ok: true, id: r.meta && r.meta.last_row_id, username: name, expires: ex.value, trial });
   }
@@ -381,12 +382,11 @@ const lastScan = new Map();   // net -> when this isolate last asked the chain
 const SCAN_MS = 15000;
 async function payCreate(request, env, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
-  const b = await readJson(request, 2048), { ip, ua } = client(request), t = now();
-  const f = payIp.get(ip) || { n: 0, until: Date.now() + 3600000 };
-  if (f.until < Date.now()) { f.n = 0; f.until = Date.now() + 3600000; }
-  if (++f.n > 10) return fail(429, 'Too many orders from this network. Try again in an hour.');
-  if (payIp.size > 5000) payIp.clear();
-  payIp.set(ip, f);
+  const b = await readJson(request, 2048), { ip } = client(request), t = now();
+  // up to 10 orders per address and hour (only orders made count: a typo or a taken name does not use one up)
+  let f = payIp.get(ip);
+  if (!f || f.until < Date.now()) f = { n: 0, until: Date.now() + 3600000 };
+  if (f.n >= 10) return fail(429, 'Too many orders from this network. Try again in an hour.');
   const site = await siteSettings(env, true), pub = publicSite(site);
   if (!pub.pay.enabled) return fail(404, 'Payments are not available right now');
   const plan = site.plans[Number.isInteger(b.plan) ? b.plan : -1];
@@ -418,6 +418,8 @@ async function payCreate(request, env, url) {
   const id = A.randomToken(16);
   await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, plan.usd, plan.days, net,
     site.pay[net], amount, block, t, ip).run();
+  if (payIp.size > 5000) payIp.clear();
+  f.n++; payIp.set(ip, f);
   return json({ ok: true, id });
 }
 async function scanNet(env, net) {
@@ -457,6 +459,16 @@ async function payTxid(request, env, url, id) {
   if (p.failed) return fail(400, 'That transaction failed on the network');
   if (!p.final) return json({ ok: false, wait: true, error: 'Found it: waiting for confirmations. Check again in a minute.' }, 202);
   if (o.net === 'bep20' && p.block < (o.block || 0) - 5) return fail(400, 'That payment was made before this order. Contact us with the transaction ID.');
+  // exactly another order's unique amount: that order's payment (seen on the chain by anyone), applied there
+  if (p.units !== Pay.toUnits(o.amount, Pay.NETS[o.net].decimals)) {
+    const owner = Pay.exactOwner((await env.DB.prepare(Pay.SQL.others).bind(o.net, o.address, o.id, t - 25 * 3600).all()).results, p);
+    if (owner) {
+      const r = await Pay.fulfil(env.DB, A, owner, { txid: norm, units: p.units }, t);
+      const mine = owner.username.toLowerCase() === o.username.toLowerCase() && r.status === 'paid';
+      return fail(409, mine ? 'That payment matches your earlier order for ' + owner.username + ' exactly, so it was applied there: that order is now paid.'
+        : 'That payment matches another order\'s amount exactly, so it belongs to that order. Check the transaction ID.');
+    }
+  }
   await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t);
   return json({ ok: true, order: Pay.publicOrder(await env.DB.prepare(Pay.SQL.get).bind(id).first(), t) });
 }
@@ -469,9 +481,14 @@ async function adminOrders(request, env, url) {
   }
   const mo = /^\/api\/admin\/orders\/([A-Za-z0-9_-]{22})$/.exec(path);
   if (!mo || m !== 'POST') return fail(404, 'Not found');
-  const o = await env.DB.prepare(Pay.SQL.get).bind(mo[1]).first();
+  let o = await env.DB.prepare(Pay.SQL.get).bind(mo[1]).first();
   if (!o) return fail(404, 'No such order');
   const b = await readJson(request, 512);
+  if (o.status === 'paying') {
+    const u = await env.DB.prepare(Pay.SQL.unstick).bind(o.id, t - 600).run();
+    if (!(u.meta && u.meta.changes === 1)) return fail(409, 'This order is being applied right now. Reload in a minute.');
+    o = await env.DB.prepare(Pay.SQL.get).bind(o.id).first();
+  }
   if (b.action === 'cancel') {
     if (!['pending', 'expired', 'review'].includes(o.status)) return fail(409, 'Only an open, expired or review order can be cancelled');
     await env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?1").bind(o.id).run();

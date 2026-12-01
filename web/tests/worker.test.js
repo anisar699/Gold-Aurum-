@@ -281,6 +281,30 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       db.prepare("UPDATE users SET disabled = 1 WHERE username = 'buyer3'").run();
       ok('a disabled or no-expiry account is not renewed automatically', (await Pay.fulfil(D1, Au2, order('r3', 'renew', 'buyer3', '10.0801'), { txid: 't7', units: units('10.0801') }, now)).status === 'review' &&
         (await Pay.fulfil(D1, Au2, order('r4', 'renew', 'taken1', '10.0802'), { txid: 't8', units: units('10.0802') }, now)).status === 'review');
+      // a pasted transaction ID that brings exactly another order's amount belongs to that order
+      const ow = order('ow1', 'new', 'owner1', '10.0123'), others = db.prepare(Pay.SQL.others).all('trc20', TRON, 'zz', now - 86400);
+      ok('a transfer of exactly another open order\'s amount (made after it) belongs to that order; other amounts and earlier transfers belong to none',
+        Pay.exactOwner(others, { units: units('10.0123'), ts: now }) && Pay.exactOwner(others, { units: units('10.0123'), ts: now }).id === 'ow1' &&
+        !Pay.exactOwner(others, { units: units('10.0124'), ts: now }) && !Pay.exactOwner(others, { units: units('10.0123'), ts: ow.created - 600 }) &&
+        !Pay.exactOwner(db.prepare(Pay.SQL.others).all('trc20', TRON, 'ow1', now - 86400), { units: units('10.0123'), ts: now }));
+      // a new account's name stays reserved while its order is open, being applied or waiting for the admin
+      ok('a name is reserved by an open order, and by one in review; not by a paid or cancelled one',
+        !!db.prepare(Pay.SQL.reserved).get('owner1', now - 4500) && !db.prepare(Pay.SQL.reserved).get('nobody', 0) &&
+        (order('rv1', 'new', 'reviewed1', '10.0222', { status: 'review' }), !!db.prepare(Pay.SQL.reserved).get('reviewed1', now)) &&
+        (order('cx1', 'new', 'cancel1', '10.0223', { status: 'cancelled' }), !db.prepare(Pay.SQL.reserved).get('cancel1', 0)));
+      // the database fails half-way: the order goes to the admin's check, never stays stuck as 'paying'
+      const flaky = { prepare: sql => /INSERT INTO users/.test(sql) || /UPDATE users SET expires/.test(sql) ? { bind: () => ({ run: async () => { throw new Error('D1 unavailable'); } }) } : D1.prepare(sql) };
+      db.prepare("UPDATE users SET expires = ?2, disabled = 0 WHERE username = 'buyer1'").run('buyer1', now + 86400);
+      const fl = await Pay.fulfil(flaky, Au2, order('fl1', 'renew', 'buyer1', '10.0333'), { txid: 'tfl', units: units('10.0333') }, now);
+      ok('a failure while applying a payment leaves the order to the admin (review, with the reason), not stuck', fl.status === 'review' &&
+        db.prepare(Pay.SQL.get).get('fl1').status === 'review' && /interrupted: D1 unavailable/.test(db.prepare(Pay.SQL.get).get('fl1').note), fl);
+      order('st1', 'new', 'stuck1', '10.0444', { status: 'paying' });
+      db.prepare('UPDATE orders SET paid_at = ?2 WHERE id = ?1').run('st1', now - 60);
+      const fresh = db.prepare(Pay.SQL.unstick).run('st1', now - 600).changes;
+      db.prepare('UPDATE orders SET paid_at = ?2 WHERE id = ?1').run('st1', now - 3600);
+      const stale = db.prepare(Pay.SQL.unstick).run('st1', now - 600).changes;
+      ok('an order left "paying" for over 10 minutes can be taken over by the admin (it goes to review); a fresh one cannot',
+        Number(fresh) === 0 && Number(stale) === 1 && db.prepare(Pay.SQL.get).get('st1').status === 'review');
       // a scan against a stand-in TronGrid
       order('n5', 'new', 'buyer5', '10.0901');
       const realFetch = globalThis.fetch, seen = [];

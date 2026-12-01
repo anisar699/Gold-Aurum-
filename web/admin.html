@@ -108,7 +108,7 @@ td .note, td .sub { color: var(--muted); font-size: 12px; margin-top: 2px; overf
 .st.pending { color: var(--gold-soft); border-color: var(--gold-deep); background: rgba(212,175,55,.08); }
 .st.paid { color: #9be0d8; border-color: rgba(38,166,154,.45); background: rgba(38,166,154,.08); }
 .st.review { color: #ffd59a; border-color: rgba(255,167,38,.45); background: rgba(255,167,38,.08); }
-.st.cancelled { color: var(--muted); border-color: var(--line); background: var(--panel); }
+.st.cancelled, .st.paying { color: var(--muted); border-color: var(--line); background: var(--panel); }
 td .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 #siteCard { margin-top: 18px; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--up); margin-right: 6px; vertical-align: 1px; }
@@ -593,9 +593,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
       if (!j || !j.ok) { $('oRows').replaceChildren(h('tr', null, [h('td', { colspan: '6', cls: 'empty', text: (j && j.error) || 'Could not load orders.' })])); return; }
       ST.now = j.now;
       var rows = j.orders.map(function (o) {
-        var acts = [];
-        if (['pending', 'expired', 'review'].indexOf(o.status) >= 0) acts.push(h('button', { cls: 'btn sm', type: 'button', 'data-act': 'approve', 'data-id': o.id, text: 'Approve' }));
-        if (['pending', 'expired', 'review'].indexOf(o.status) >= 0) acts.push(h('button', { cls: 'btn sm danger', type: 'button', 'data-act': 'cancel', 'data-id': o.id, text: 'Cancel' }));
+        // open orders can be approved or cancelled, and so can one left "Processing" for over 10 minutes (interrupted)
+        var acts = [], open = ['pending', 'expired', 'review'].indexOf(o.status) >= 0 || (o.status === 'paying' && j.now - (o.paid_at || 0) > 600);
+        if (open) acts.push(h('button', { cls: 'btn sm', type: 'button', 'data-act': 'approve', 'data-id': o.id, text: 'Approve' }));
+        if (open) acts.push(h('button', { cls: 'btn sm danger', type: 'button', 'data-act': 'cancel', 'data-id': o.id, text: 'Cancel' }));
         if (o.explorer) { var a = h('a', { cls: 'btn sm', href: o.explorer, target: '_blank', rel: 'noopener', text: 'Transaction' }); acts.push(a); }
         return h('tr', null, [
           h('td', { 'data-k': 'Time' }, [h('div', { text: fmtTime(o.created) }), h('div', { cls: 'sub', text: ago(o.created) })]),

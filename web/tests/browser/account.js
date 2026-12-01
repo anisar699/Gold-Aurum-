@@ -3,7 +3,8 @@
 //  - the status bar shows the account, its access date, and Admin only for admins
 //  - a {type:'logout'} message from the server sends the page to the sign-in page with the reason
 //  - a socket the server refuses: the page asks /api/session why and follows that
-//  - an access date that has passed signs the page out; Sign out calls /api/logout
+//  - an access date that has passed signs the page out, unless the server says the account was renewed meanwhile;
+//    Sign out calls /api/logout
 //  - without the <meta> (the Claude copy, a local file) there is no account bar and no session socket
 const fs = require('node:fs'), http = require('node:http');
 const { chromium } = require('playwright');
@@ -35,7 +36,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.route(/biquote\.io\/api\//, r => { const k = KEYS[new URL(r.request().url()).searchParams.get('interval')]; return r.fulfill({ json: k ? { bars: snapshot.candles[k] } : snapshot.quote, headers: { 'Access-Control-Allow-Origin': '*' } }); });
     await p.routeWebSocket(/biquote\.io/, ws => ws.onMessage(m => { const o = JSON.parse(String(m).slice(0, -1)); if (o.protocol) ws.send(frame({})); }));
     await p.routeWebSocket(/\/api\/session\/ws$/, ws => { sockets.push(ws); if (opts.refuse) ws.close({ code: 1006 }); else ws.onMessage(m => { if (m === 'ping') ws.send('pong'); }); });
-    await p.route('**/api/session', r => { calls.push('session'); return r.fulfill({ status: opts.refuse ? 401 : 200, json: opts.refuse ? { ok: false, reason: opts.refuse } : { ok: true } }); });
+    await p.route('**/api/session', r => { calls.push('session'); return r.fulfill({ status: opts.refuse ? 401 : 200, json: opts.refuse ? { ok: false, reason: opts.refuse } : opts.session || { ok: true } }); });
     await p.route('**/api/logout', r => { calls.push('logout:' + r.request().method()); return r.fulfill({ json: { ok: true } }); });
     await p.goto(base + '/');
     return { p, ctx, sockets, calls };
@@ -90,8 +91,17 @@ const frame = m => JSON.stringify(m) + '\x1e';
   // the access date has passed
   const E = await open({ u: 'sara', role: 'user', exp: Math.floor(Date.now() / 1000) - 60 });
   await E.p.waitForURL(/\/login\?r=expired$/, { timeout: 8000 }).catch(() => {});
-  ok('an access date in the past signs the page out', /\/login\?r=expired$/.test(E.p.url()), E.p.url());
+  ok('an access date in the past signs the page out', /\/login\?r=expired$/.test(E.p.url()) && E.calls.includes('session'), { url: E.p.url(), calls: E.calls });
   await E.ctx.close();
+  // ...unless the account was renewed meanwhile (paid in another tab): the page keeps running with the new date
+  const renewed = Math.floor(Date.now() / 1000) + 30 * 86400;
+  const RN = await open({ u: 'sara', role: 'user', exp: Math.floor(Date.now() / 1000) - 60 }, { session: { ok: true, account: { u: 'sara', role: 'user', exp: renewed } } });
+  await RN.p.waitForFunction(() => /access until/.test(document.getElementById('acct').innerText), null, { timeout: 8000 }).catch(() => {});
+  await RN.p.waitForTimeout(1500);
+  const rn = await RN.p.evaluate(() => ({ url: location.pathname, text: document.getElementById('acct').innerText }));
+  const want = new Date(renewed * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  ok('a renewed account is not signed out at its old end date: the page shows the new date', rn.url === '/' && rn.text.includes('access until ' + want) && RN.calls.includes('session'), { rn, want });
+  await RN.ctx.close();
 
   // no account (the Claude copy, a local file): nothing of the above
   const N = await open(null);

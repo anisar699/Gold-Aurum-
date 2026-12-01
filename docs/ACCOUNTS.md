@@ -37,7 +37,8 @@ filter ho jati hai. Search mein username ya note ka koi hissa likhein.
 sign-in page par chala jata hai, aur wahan likha aata hai ke account doosri jagah khula hai.
 
 **Expiry:** date guzarte hi user ki khuli hui site band ho jati hai aur wo dobara sign in nahi kar sakta. Date
-barhane ke baad user dobara sign in kar leta hai.
+barhane ke baad user dobara sign in kar leta hai. Agar user ne beech mein renew kar liya ho (doosre tab mein USDT se),
+to khuli hui site band nahi hoti, nayi date dikha deti hai.
 
 **Galat password:** 5 dafa ghalat password par account 15 minute ke liye lock ho jata hai. Admin naya password
 laga de to lock foran khul jata hai.
@@ -115,7 +116,8 @@ If the site outgrows the Free plan (well over 1,000 daily users opening the char
   expired, disabled, 30 days), username and password rules, and the account SQL on SQLite (list filters, search,
   stats, unique names, delete). Also the history snapshot merge.
 - `web/tests/browser/account.js`: the chart page's account bar. It checks the logout message, a refused socket, an
-  expiry in the past, Sign out, and no account at all.
+  expiry in the past (and one renewed meanwhile, which keeps the page open with the new date), Sign out, and no
+  account at all.
 - `web/tests/browser/site.js`: the three pages under their own CSP, and the sign-in page's messages and request.
 - `npm run worker-dev`: the real Worker under `wrangler dev` with local D1 and Durable Objects. It covers setup,
   sign-in, lockout, history from the snapshot, the admin API, the one-device rule over the session socket and in a

@@ -213,6 +213,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const pl1 = await post('/api/login', { username: 'cust1', password: 'cust1-password' });
     ok('an exact TRC20 payment is found: the account exists with the chosen password and 30 days of access', pp1.status === 'paid' && Math.abs(pp1.accessTo - now() - 30 * 86400) < 60 &&
       pl1.status === 200 && /tronscan/.test(pp1.explorer), pp1);
+    const cu = (await get('/api/admin/users?q=cust1', A)).json.users[0];
+    ok('the admin\'s account list shows how it was bought and the customer\'s contact', /^paid Monthly · TRC20 10\.0\d{3} USDT · cust1@example\.com$/.test(cu.note), cu.note);
     // renewal by BEP20
     const po2 = await payOrder({ net: 'bep20', kind: 'renew', username: 'cust1' });
     const ps2 = await payStat(po2.json.id);

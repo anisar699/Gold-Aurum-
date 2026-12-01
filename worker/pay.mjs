@@ -193,16 +193,20 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
     if (await db.prepare('SELECT id FROM users WHERE username = ?1').bind(o.username).first()) return finish('review', null, null, 'username taken before the payment arrived');
     if (!o.pass) return finish('review', null, null, 'no password on the order');
     try {
-      const r = await db.prepare(A.SQL.create).bind(o.username, o.pass, 'user', now + span, `paid ${o.plan} · ${n.short} ${received} USDT`, now, 0).run();
+      // the account's note says how it was bought and how to reach the customer (shown in the admin's account list)
+      const note = (`paid ${o.plan} · ${n.short} ${received} USDT` + (o.contact ? ' · ' + o.contact : '')).slice(0, 200);
+      const r = await db.prepare(A.SQL.create).bind(o.username, o.pass, 'user', now + span, note, now, 0).run();
       return finish('paid', r.meta && r.meta.last_row_id, now + span, '');
     } catch (e) { return finish('review', null, null, 'could not create the account: ' + String(e && e.message).slice(0, 80)); }
   }
-  const u = await db.prepare('SELECT id, expires, disabled, role FROM users WHERE username = ?1').bind(o.username).first();
+  const u = await db.prepare('SELECT id, expires, disabled, role, note FROM users WHERE username = ?1').bind(o.username).first();
   if (!u) return finish('review', null, null, 'no such account to renew');
   if (u.disabled) return finish('review', u.id, null, 'the account is disabled');
   if (u.expires == null) return finish('review', u.id, null, 'the account has no expiry');
   const to = Math.max(now, u.expires) + span;
-  await db.prepare('UPDATE users SET expires = ?2, trial = 0 WHERE id = ?1').bind(u.id, to).run();
+  // a contact given with a renewal is added to the account's note, unless it is there already
+  const note = o.contact && !String(u.note || '').includes(o.contact) ? ((u.note ? u.note + ' · ' : '') + o.contact).slice(0, 200) : u.note || '';
+  await db.prepare('UPDATE users SET expires = ?2, trial = 0, note = ?3 WHERE id = ?1').bind(u.id, to, note).run();
   return finish('paid', u.id, to, '');
 }
 

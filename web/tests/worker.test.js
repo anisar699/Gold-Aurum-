@@ -245,22 +245,26 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       const D1 = { prepare: sql => st(sql), batch: async list => Promise.all(list.map(x => x.run())) };
       Au2.SQL.schema.forEach(q => db.exec(q)); Pay.SQL.schema.forEach(q => db.exec(q));
       const now = 1800000000, hash = await Au2.hashPassword('customer-pass-1');
-      const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1');
+      const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, extra.contact || '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1');
         if (extra.status) db.prepare('UPDATE orders SET status = ?2 WHERE id = ?1').run(id, extra.status); return db.prepare(Pay.SQL.get).get(id); };
       const units = a => Pay.toUnits(a, 6);
       // a new account
-      const r1 = await Pay.fulfil(D1, Au2, order('n1', 'new', 'buyer1', '10.0347'), { txid: 't1', units: units('10.0347') }, now);
+      const r1 = await Pay.fulfil(D1, Au2, order('n1', 'new', 'buyer1', '10.0347', { contact: 'tg @buyer1' }), { txid: 't1', units: units('10.0347') }, now);
       const u1 = db.prepare('SELECT * FROM users WHERE username = ?1').get('buyer1');
       ok('an exact payment creates the account with the password the customer chose and 30 days of access; the order keeps no password',
         r1.status === 'paid' && u1 && u1.expires === now + 30 * 86400 && await Au2.verifyPassword('customer-pass-1', u1.pass) && db.prepare(Pay.SQL.get).get('n1').pass === null &&
         db.prepare(Pay.SQL.get).get('n1').status === 'paid', r1);
+      ok('the new account\'s note says how it was bought and the customer\'s contact', u1.note === 'paid Pro · TRC20 10.0347 USDT · tg @buyer1', u1.note);
       const again = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('n1'), { txid: 't1b', units: units('10.0347') }, now);
       ok('a paid order is applied once (a second payment does not touch it)', again.status === 'taken' && db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 1);
       // renewals
       db.prepare("UPDATE users SET trial = 1, expires = ?2 WHERE username = ?1").run('buyer1', now + 5 * 86400);
-      await Pay.fulfil(D1, Au2, order('r1', 'renew', 'buyer1', '10.0411'), { txid: 't2', units: units('10.0411') }, now);
+      await Pay.fulfil(D1, Au2, order('r1', 'renew', 'buyer1', '10.0411', { contact: 'tg @buyer1' }), { txid: 't2', units: units('10.0411') }, now);
       const u2 = db.prepare('SELECT * FROM users WHERE username = ?1').get('buyer1');
       ok('a renewal adds the days to the current end date and ends a trial', u2.expires === now + 35 * 86400 && u2.trial === 0, u2);
+      await Pay.fulfil(D1, Au2, order('r1b', 'renew', 'buyer1', '10.0413', { contact: 'buyer1@mail.com' }), { txid: 't2b', units: units('10.0413') }, now);
+      const nb = db.prepare('SELECT note FROM users WHERE username = ?1').get('buyer1').note;
+      ok('a renewal adds a new contact to the note once (a contact already there is not repeated)', nb === 'paid Pro · TRC20 10.0347 USDT · tg @buyer1 · buyer1@mail.com', nb);
       db.prepare("UPDATE users SET expires = ?2 WHERE username = ?1").run('buyer1', now - 10 * 86400);
       await Pay.fulfil(D1, Au2, order('r2', 'renew', 'buyer1', '10.0412'), { txid: 't3', units: units('10.0412') }, now);
       ok('an expired account renews from today', db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === now + 30 * 86400);

@@ -24,6 +24,10 @@ API keys.
 4. Site address aur QR code bhi dikhati hai, aur 60 minute ka timer chalta hai.
 5. Payment aate hi (TRC20 ~1 minute, BEP20 ~15 second) page khud "Your account is ready" dikha deta hai. Customer
    apne chune hue password se sign in karta hai.
+   - Admin page ki Accounts list mein ye account baqi accounts ki tarah hi aata hai. Us ke note mein kharidari aur
+     customer ka contact hota hai (jaise `paid Pro Plan · TRC20 10.0347 USDT · tg @john`).
+   - Manage se aap expiry, password, disable aur delete sab kar sakte hain. Customer ka chuna hua password aap dekh
+     nahi sakte (sirf hash hai), lekin naya laga sakte hain.
 6. Renewal mein access purani end date ke upar barh jata hai; agar access khatam ho chuka tha to aaj se.
 
 **Agar amount kam pahuncha** (exchange ne fee kaat li ho): customer apni transaction ID paste karta hai.
@@ -76,8 +80,9 @@ mein payment pakki nazar aa rahi ho.
 - **Applying a payment.**
   - One conditional update claims the order (`pending`/`expired`/`review` → `paying`), so it is applied once even if
     the page and the cron run find it together.
-  - A new account gets the chosen password, role user and `days` of access. A renewal adds `days` to
-    max(now, current end) and ends a trial.
+  - A new account gets the chosen password, role user and `days` of access. Its note records the purchase and the
+    customer's contact (e.g. `paid Pro Plan · TRC20 10.0347 USDT · tg @john`), shown in the admin's account list.
+  - A renewal adds `days` to max(now, current end), ends a trial, and adds a new contact to the note once.
   - A taken username, a disabled account or one with no expiry go to review instead.
 
 ## Tests

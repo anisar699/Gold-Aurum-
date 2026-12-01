@@ -6,6 +6,8 @@
 export const LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js';
 // the checkout's QR code (loaded with its integrity hash)
 export const QRLIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+// Cloudflare Web Analytics, which Cloudflare adds to the pages on the site's own domain (visitor counts, no cookies)
+export const INSIGHTS = 'https://static.cloudflareinsights.com';
 
 // the contents of every inline <script> (one without a src attribute)
 export function inlineScripts(html) {
@@ -23,10 +25,10 @@ export async function sha256(text, encoding = 'base64') {
 export function csp(hashes, ws) {
   return [
     "default-src 'self'",
-    `script-src ${hashes.map(h => `'sha256-${h}'`).join(' ')} ${LIB} ${QRLIB}`,
+    `script-src ${hashes.map(h => `'sha256-${h}'`).join(' ')} ${LIB} ${QRLIB} ${INSIGHTS}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     'font-src https://fonts.gstatic.com',
-    `connect-src 'self'${ws ? ' ' + ws : ''} https://biquote.io wss://biquote.io`,
+    `connect-src 'self'${ws ? ' ' + ws : ''} https://biquote.io wss://biquote.io https://cloudflareinsights.com`,
     "img-src 'self' data: blob:",
     "worker-src 'self'",
     "manifest-src 'self'",

@@ -13,7 +13,9 @@ export function cleanSite(b) {
   const clean = [];
   for (const p of plans) {
     if (!p || typeof p !== 'object') return { error: 'Bad plan' };
-    const name = String(p.name || '').trim().slice(0, 40), price = String(p.price || '').trim().slice(0, 30), period = String(p.period || '').trim().slice(0, 30);
+    const name = String(p.name || '').trim().slice(0, 40), period = String(p.period || '').trim().slice(0, 30);
+    // "10$" or "10 USD" is written the international way, "$10"
+    const price = String(p.price || '').trim().slice(0, 30).replace(/^(\d[\d.,]*)\s*(?:\$|usd)$/i, '$$$1');
     const features = (Array.isArray(p.features) ? p.features : String(p.features || '').split('\n')).map(f => String(f).trim().slice(0, 90)).filter(Boolean).slice(0, 8);
     if (!name || !price) return { error: 'Each plan needs a name and a price' };
     clean.push({ name, price, period, features, best: p.best === true });

@@ -125,7 +125,8 @@ async function page(env, request, url, file, metas) {
   let html = p.html;
   // data for the page's own use (the signed-in account, the landing page's settings) as meta tags: the inline
   // script and its hash stay unchanged
-  if (metas) html = html.replace('<head>', '<head>' + Object.entries(metas).map(([k, v]) => '\n<meta name="' + k + '" content="' + attr(JSON.stringify(v)) + '">').join(''));
+  // (a function, so "$&" or "$'" in the data, e.g. a price "10$", is inserted literally, not as a replace pattern)
+  if (metas) html = html.replace('<head>', () => '<head>' + Object.entries(metas).map(([k, v]) => '\n<meta name="' + k + '" content="' + attr(JSON.stringify(v)) + '">').join(''));
   return new Response(request.method === 'HEAD' ? null : html,
     { headers: { 'content-type': 'text/html; charset=utf-8', ...NO_STORE, ...p.headers } });
 }

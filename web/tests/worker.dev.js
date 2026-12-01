@@ -151,11 +151,14 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       (await get('/api/admin/users?status=trial', A)).json.total === 0);
     // the landing page's settings
     const bad = await post('/api/admin/settings', { whatsapp: 'abc' }, A);
-    const site = await post('/api/admin/settings', { whatsapp: '+92 300 1234567', trial: true, plans: [{ name: 'Monthly', price: 'Rs 3,000', period: 'per month', features: ['Live chart'] }] }, A);
+    const site = await post('/api/admin/settings', { whatsapp: '+92 300 1234567', trial: true, plans: [{ name: 'Monthly', price: "Rs 3,000 $& $' $1", period: 'per month', features: ['Live chart'] }] }, A);
     ok('the admin sets the WhatsApp number and plans (a bad number is refused); a user cannot', bad.status === 400 && site.json.ok && site.json.site.whatsapp === '923001234567' &&
       (await get('/api/admin/settings', A)).json.site.plans[0].name === 'Monthly' && (await get('/api/admin/settings', T1)).status === 403);
     await wait(61000);   // the landing page's settings are cached for a minute per isolate
-    ok('the landing page carries the settings', /923001234567/.test((await get('/')).text) && /Rs 3,000/.test((await get('/')).text));
+    const land = (await get('/')).text, meta = /<meta name="aurum-site" content="([^"]*)">/.exec(land);
+    const siteMeta = meta && JSON.parse(meta[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
+    ok('the landing page carries the settings intact, "$" in a price included', siteMeta && siteMeta.whatsapp === '923001234567' && siteMeta.plans[0].price === "Rs 3,000 $& $' $1" &&
+      (land.match(/<head>/g) || []).length === 1, siteMeta);
     const stats = (await get('/api/admin/stats', A)).json.stats;
     ok('admin stats count the accounts', stats.total === 3 && stats.active === 3, stats);
     ok('the admin cannot delete, disable or demote their own account', (await get('/api/admin/users/1', A, { method: 'DELETE' })).status === 400 &&

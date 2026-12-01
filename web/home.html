@@ -92,6 +92,7 @@ h2 { font: 700 clamp(30px, 4vw, 44px)/1.08 var(--font-display); letter-spacing: 
 .pos { color: var(--up); } .neg { color: var(--down); }
 .note { color: var(--muted); font-size: 13px; }
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.plans.one { grid-template-columns: minmax(0, 440px); justify-content: center; }
 .plan { display: flex; flex-direction: column; background: var(--frame); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
 .plan.best { border-color: var(--gold-deep); box-shadow: 0 0 0 1px rgba(212,175,55,.25), 0 20px 60px -30px rgba(212,175,55,.4); }
 .plan .tag { align-self: flex-start; font: 600 11px/1 var(--font-body); letter-spacing: .12em; text-transform: uppercase; color: #17130a; background: var(--gold); padding: 5px 8px; border-radius: 5px; margin-bottom: 10px; }
@@ -258,7 +259,7 @@ footer .wrap { display: grid; gap: 10px; }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
   // trial buttons: WhatsApp when a number is set (else they lead to sign-in)
-  var trialLink = wa('Assalam o Alaikum! I would like a 1-day free trial of Aurum XAU Live.');
+  var trialLink = wa('Hello! I would like a 1-day free trial of Aurum XAU Live.');
   Array.prototype.forEach.call(document.querySelectorAll('[data-wa="trial"]'), function (a) {
     if (!site.trial) { a.hidden = true; return; }
     if (trialLink) { a.href = trialLink; a.target = '_blank'; a.rel = 'noopener'; }
@@ -267,6 +268,7 @@ footer .wrap { display: grid; gap: 10px; }
 
   // plans
   var plans = $('plans');
+  if (!site.plans || site.plans.length <= 1) plans.classList.add('one');
   if (site.plans && site.plans.length) {
     site.plans.forEach(function (p) {
       var c = el('div', 'plan' + (p.best ? ' best' : ''));
@@ -275,7 +277,7 @@ footer .wrap { display: grid; gap: 10px; }
       c.appendChild(el('div', 'price', p.price));
       if (p.period) c.appendChild(el('div', 'per', p.period));
       var ul = el('ul'); (p.features || []).forEach(function (f) { ul.appendChild(el('li', null, f)); }); c.appendChild(ul);
-      var link = wa('Assalam o Alaikum! I would like the ' + p.name + ' plan (' + p.price + (p.period ? ' ' + p.period : '') + ') of Aurum XAU Live.');
+      var link = wa('Hello! I would like the ' + p.name + ' plan (' + p.price + (p.period ? ' ' + p.period : '') + ') of Aurum XAU Live.');
       var b = el('a', 'btn ' + (p.best ? 'gold' : ''), link ? 'Get ' + p.name + ' on WhatsApp' : 'Get ' + p.name);
       b.href = link || '/login'; if (link) { b.target = '_blank'; b.rel = 'noopener'; }
       c.appendChild(b); plans.appendChild(c);
@@ -284,7 +286,7 @@ footer .wrap { display: grid; gap: 10px; }
     var c = el('div', 'plan');
     c.appendChild(el('h3', null, 'Monthly and yearly plans'));
     c.appendChild(el('p', 'note', 'Message us for current prices and offers.'));
-    var link = wa('Assalam o Alaikum! What are the plans and prices for Aurum XAU Live?');
+    var link = wa('Hello! What are the plans and prices for Aurum XAU Live?');
     var b = el('a', 'btn gold', link ? 'Ask on WhatsApp' : 'Sign in'); b.href = link || '/login'; b.style.marginTop = '16px';
     if (link) { b.target = '_blank'; b.rel = 'noopener'; }
     c.appendChild(b); plans.appendChild(c);

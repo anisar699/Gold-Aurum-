@@ -197,6 +197,9 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('landing settings: a bad number, a plan without a price, or more than 4 plans are refused', !!Si.cleanSite({ whatsapp: '12ab' }).error &&
       !!Si.cleanSite({ plans: [{ name: 'X' }] }).error && !!Si.cleanSite({ plans: [1, 2, 3, 4, 5].map(n => ({ name: 'P' + n, price: '1' })) }).error);
     ok('landing settings: stored text that is broken falls back to the defaults', Si.parseSite('nope').whatsapp === '' && Si.parseSite(null).plans.length === 0);
+    const px = v => Si.cleanSite({ plans: [{ name: 'Pro', price: v }] }).value.plans[0].price;
+    ok('prices written "10$" or "10 USD" read "$10"; other currencies are kept as written', px('10$') === '$10' && px('12.5 usd') === '$12.5' && px('$10') === '$10' &&
+      px('Rs 3,000') === 'Rs 3,000' && px('10 EUR') === '10 EUR' && Si.parseSite(JSON.stringify({ plans: [{ name: 'Pro', price: '10$' }] })).plans[0].price === '$10');
   }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

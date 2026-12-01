@@ -509,7 +509,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   function planEditor(p) {
     p = p || { name: '', price: '', period: '', features: [], best: false };
     var box = h('div', { cls: 'planed' }, [
-      h('div', { cls: 'row' }, [h('input', { 'data-k': 'name', placeholder: 'Plan name (e.g. Monthly)', maxlength: '40' }), h('input', { 'data-k': 'price', placeholder: 'Price (e.g. Rs 3,000)', maxlength: '30' }),
+      h('div', { cls: 'row' }, [h('input', { 'data-k': 'name', placeholder: 'Plan name (e.g. Monthly)', maxlength: '40' }), h('input', { 'data-k': 'price', placeholder: 'Price (e.g. $10)', maxlength: '30' }),
         h('input', { 'data-k': 'period', placeholder: 'per month', maxlength: '30' })]),
       h('textarea', { 'data-k': 'features', placeholder: 'One feature per line (up to 8)', style: 'margin-top:8px' }),
       h('div', { cls: 'row', style: 'margin-top:8px;justify-content:space-between' }, [h('label', { cls: 'check', style: 'margin:0' }, [h('input', { type: 'checkbox', 'data-k': 'best' }), ' Most popular']),

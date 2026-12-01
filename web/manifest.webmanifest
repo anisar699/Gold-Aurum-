@@ -1,6 +1,6 @@
 {
-  "name": "Aurum XAU Live",
-  "short_name": "Aurum XAU",
+  "name": "XAUUSD Terminal",
+  "short_name": "XAUUSD",
   "description": "Live gold (XAU/USD) chart with technical analysis, key levels and rule-based setups.",
   "id": "/",
   "start_url": "/?source=app",

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Aurum XAU Live · Live gold chart and analysis</title>
+<title>XAUUSD Terminal · Live gold chart and analysis</title>
 <meta name="description" content="Live XAU/USD chart with the analysis done for you: key levels, smart-money structure, liquidity and rule-based trade setups. On your phone or desktop.">
 <meta name="theme-color" content="#100f0c">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
-<meta property="og:title" content="Aurum XAU Live">
+<meta property="og:title" content="XAUUSD Terminal">
 <meta property="og:description" content="Live gold chart with key levels, smart-money structure, liquidity and rule-based setups.">
 <meta property="og:image" content="/img/chart-desktop.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -139,7 +139,7 @@ footer .wrap { display: grid; gap: 10px; }
 <body>
 <nav class="top" aria-label="Main">
   <div class="wrap">
-    <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>AURUM XAU LIVE</span></a>
+    <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>XAUUSD Terminal</span></a>
     <div class="links">
       <a class="opt" href="#features">Features</a>
       <a href="/performance">Performance</a>
@@ -163,7 +163,7 @@ footer .wrap { display: grid; gap: 10px; }
       <li>Live prices, tick by tick</li><li>7 timeframes</li><li>15+ indicators</li><li>Works on any phone</li>
     </ul>
     <div class="shot">
-      <div class="frame"><img src="/img/chart-desktop.jpg" width="1440" height="900" alt="The Aurum XAU Live chart on a desktop: gold candles with support and resistance zones, structure marks and the technical score panel"></div>
+      <div class="frame"><img src="/img/chart-desktop.jpg" width="1440" height="900" alt="The XAUUSD Terminal chart on a desktop: gold candles with support and resistance zones, structure marks and the technical score panel"></div>
       <div class="phone"><img src="/img/chart-phone.jpg" width="780" height="1688" alt="The chart on a phone" style="display:block;width:100%;height:auto"></div>
     </div>
   </div>
@@ -233,16 +233,16 @@ footer .wrap { display: grid; gap: 10px; }
     <details><summary>How do I get access?</summary><p>Message us on WhatsApp. We create your account and send you the link, your username and password. Sign in on your phone or computer.</p></details>
     <details><summary>Can I use it on my phone?</summary><p>Yes. It works in any modern browser, and you can install it on your home screen like an app.</p></details>
     <details><summary>Can I use one account on two devices?</summary><p>One device at a time. Signing in on a new device signs the old one out automatically.</p></details>
-    <details><summary>Are these trading signals I should follow?</summary><p>No. Aurum XAU Live is an analysis tool. The setups are rule-based observations from price, not financial advice. Always decide your own trades and manage your risk.</p></details>
+    <details><summary>Are these trading signals I should follow?</summary><p>No. XAUUSD Terminal is an analysis tool. The setups are rule-based observations from price, not financial advice. Always decide your own trades and manage your risk.</p></details>
     <details><summary>What prices does the chart use?</summary><p>Live spot gold (XAU/USD) mid prices. Your broker's prices and spread can differ slightly.</p></details>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <div><b style="color:var(--sub)">Aurum XAU Live</b> · <a href="/performance">Performance</a> · <a href="/login">Sign in</a></div>
-    <div>Aurum XAU Live is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss. Past results do not guarantee future results.</div>
-    <div>© <span id="year"></span> Aurum XAU Live</div>
+    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/performance">Performance</a> · <a href="/login">Sign in</a></div>
+    <div>XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss. Past results do not guarantee future results.</div>
+    <div>© <span id="year"></span> XAUUSD Terminal</div>
   </div>
 </footer>
 <div class="ios" id="ios" role="dialog" aria-label="Install on iPhone" hidden><button type="button" id="iosX" aria-label="Close">×</button>To install on iPhone: tap <b>Share</b> <span aria-hidden="true">⬆︎</span>, then <b>Add to Home Screen</b>.</div>
@@ -259,7 +259,7 @@ footer .wrap { display: grid; gap: 10px; }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
   // trial buttons: WhatsApp when a number is set (else they lead to sign-in)
-  var trialLink = wa('Hello! I would like a 1-day free trial of Aurum XAU Live.');
+  var trialLink = wa('Hello! I would like a 1-day free trial of XAUUSD Terminal.');
   Array.prototype.forEach.call(document.querySelectorAll('[data-wa="trial"]'), function (a) {
     if (!site.trial) { a.hidden = true; return; }
     if (trialLink) { a.href = trialLink; a.target = '_blank'; a.rel = 'noopener'; }
@@ -278,7 +278,7 @@ footer .wrap { display: grid; gap: 10px; }
       c.appendChild(el('div', 'price', p.price));
       if (p.period) c.appendChild(el('div', 'per', p.period));
       var ul = el('ul'); (p.features || []).forEach(function (f) { ul.appendChild(el('li', null, f)); }); c.appendChild(ul);
-      var link = wa('Hello! I would like the ' + p.name + (/\bplan$/i.test(p.name) ? '' : ' plan') + ' (' + p.price + (p.period ? ' ' + p.period.toLowerCase() : '') + ') of Aurum XAU Live.');
+      var link = wa('Hello! I would like the ' + p.name + (/\bplan$/i.test(p.name) ? '' : ' plan') + ' (' + p.price + (p.period ? ' ' + p.period.toLowerCase() : '') + ') of XAUUSD Terminal.');
       var b = el('a', 'btn ' + (best || site.plans.length === 1 ? 'gold' : ''), link ? 'Get ' + p.name + ' on WhatsApp' : 'Get ' + p.name);
       b.href = link || '/login'; if (link) { b.target = '_blank'; b.rel = 'noopener'; }
       c.appendChild(b); plans.appendChild(c);
@@ -287,7 +287,7 @@ footer .wrap { display: grid; gap: 10px; }
     var c = el('div', 'plan');
     c.appendChild(el('h3', null, 'Monthly and yearly plans'));
     c.appendChild(el('p', 'note', 'Message us for current prices and offers.'));
-    var link = wa('Hello! What are the plans and prices for Aurum XAU Live?');
+    var link = wa('Hello! What are the plans and prices for XAUUSD Terminal?');
     var b = el('a', 'btn gold', link ? 'Ask on WhatsApp' : 'Sign in'); b.href = link || '/login'; b.style.marginTop = '16px';
     if (link) { b.target = '_blank'; b.rel = 'noopener'; }
     c.appendChild(b); plans.appendChild(c);

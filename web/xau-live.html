@@ -8,7 +8,7 @@
 <link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
 <!--ARTIFACT-START-->
-<title>Aurum XAU Live</title>
+<title>XAUUSD Terminal</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -565,7 +565,7 @@ details.sa-more summary:hover { color: var(--fg); }
               </div>
             </div>
             <div class="sigs" id="sigs"></div>
-            <p class="caption">Aurum's score: moving-average and oscillator votes are averaged per group, then the two groups are averaged, as in TradingView's Technical Ratings. Above +0.1 is Buy, above +0.5 Strong Buy. A summary of the indicators, not a probability.</p>
+            <p class="caption">The score: moving-average and oscillator votes are averaged per group, then the two groups are averaged, as in TradingView's Technical Ratings. Above +0.1 is Buy, above +0.5 Strong Buy. A summary of the indicators, not a probability.</p>
           </section>
           <section class="sec">
             <h2><span class="lbl">Multi-timeframe</span><span class="hint">EMA trend · RSI · MACD</span></h2>
@@ -2005,7 +2005,7 @@ details.sa-more summary:hover { color: var(--fg); }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rgba(C.fg, 0.035);
     ctx.font = '700 ' + Math.round(clamp(W / 8, 40, 110)) + 'px ' + DISPLAY; ctx.fillText('XAUUSD', W / 2, H / 2 - 8);
     ctx.font = '600 ' + Math.round(clamp(W / 32, 13, 24)) + 'px ' + DISPLAY;
-    ctx.fillText(S.tf + '  ·  AURUM XAU LIVE', W / 2, H / 2 + clamp(W / 14, 34, 64));
+    ctx.fillText(S.tf + '  ·  XAUUSD Terminal', W / 2, H / 2 + clamp(W / 14, 34, 64));
     ctx.restore();
     // detail heatmap (optional): every still-open leveraged cohort as a faint line
     if (S.on.heatx) {
@@ -2497,7 +2497,7 @@ details.sa-more summary:hover { color: var(--fg); }
         clearTimeout(drawHeader.ft); drawHeader.ft = setTimeout(function () { pe.classList.remove('tick-up', 'tick-down'); }, 700);
       }
       drawHeader.v = last;
-      var title = (S.flash ? '🔔 ' + S.flash + ' · ' : '') + fmt(last) + ' · Aurum XAU Live';
+      var title = (S.flash ? '🔔 ' + S.flash + ' · ' : '') + fmt(last) + ' · XAUUSD Terminal';
       if (document.title !== title) document.title = title;
     }
     if (!t) return;
@@ -2545,7 +2545,7 @@ details.sa-more summary:hover { color: var(--fg); }
     if (document.hidden) {
       S.flash = title; renderHeader();
       if (AL.notify && window.Notification && Notification.permission === 'granted') {
-        try { new Notification('Aurum · ' + title, { body: body, tag: 'aurum-' + title }); } catch (e) {}
+        try { new Notification('XAUUSD Terminal · ' + title, { body: body, tag: 'xauusd-' + title }); } catch (e) {}
       }
     }
     renderAlerts();
@@ -4010,7 +4010,7 @@ details.sa-more summary:hover { color: var(--fg); }
   function briefDay(t) { return new Date(t * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
   function briefTone(label) { return /Buy/.test(label) ? 'up' : /Sell/.test(label) ? 'down' : 'sub'; }
   function briefText(d) {
-    var L = ['*Aurum XAU Live · Daily brief*', briefDay(d.at), '',
+    var L = ['*XAUUSD Terminal · Daily brief*', briefDay(d.at), '',
       'Gold (XAU/USD): *' + fmt(d.price) + '*' + (d.pct != null ? ' (' + (d.pct >= 0 ? '+' : '') + d.pct.toFixed(2) + '% today)' : ''),
       d.hi != null ? 'Day range: ' + fmt(d.lo) + ' – ' + fmt(d.hi) : null, '',
       '*Bias*', d.bias.map(function (b) { return b.tf + ': ' + b.trend + ' (' + b.label + ')'; }).join('\n'), '',
@@ -4033,7 +4033,7 @@ details.sa-more summary:hover { color: var(--fg); }
     // header: the Au tile, the name, the date
     box(pad, 64, 84, 84, 14); x.fillStyle = 'rgba(212,175,55,0.10)'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#8a6d1f'; x.stroke();
     t('Au', pad + 42, 126, '700 46px ' + DISPLAY, col.gold, 'center');
-    t('AURUM XAU LIVE', pad + 110, 104, '700 44px ' + DISPLAY, col.fg); t('DAILY BRIEF · ' + briefDay(d.at).toUpperCase(), pad + 110, 142, '600 26px ' + MONO, col.soft);
+    t('XAUUSD Terminal', pad + 110, 104, '700 44px ' + DISPLAY, col.fg); t('DAILY BRIEF · ' + briefDay(d.at).toUpperCase(), pad + 110, 142, '600 26px ' + MONO, col.soft);
     y = 260 + oy;
     t('GOLD · XAU/USD', pad, y, '600 26px ' + MONO, col.muted);
     t(fmt(d.price), pad, y + 96, '700 120px ' + MONO, col.fg);
@@ -4089,7 +4089,7 @@ details.sa-more summary:hover { color: var(--fg); }
       $('briefCanvas').toBlob(function (blob) {
         if (!blob) { toast('Could not make the image.'); return; }
         var a = document.createElement('a'), u = URL.createObjectURL(blob);
-        a.href = u; a.download = 'aurum-brief-' + new Date().toISOString().slice(0, 10) + '.png'; document.body.appendChild(a); a.click(); a.remove();
+        a.href = u; a.download = 'xauusd-terminal-brief-' + new Date().toISOString().slice(0, 10) + '.png'; document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
       }, 'image/png');
     });

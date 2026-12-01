@@ -8,7 +8,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
-<title>Admin · Aurum XAU Live</title>
+<title>Admin · XAUUSD Terminal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -143,7 +143,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 <div class="wrap">
   <header>
     <div class="au" aria-hidden="true"><b>Au</b></div>
-    <h1>AURUM XAU LIVE<small>ADMIN</small></h1>
+    <h1>XAUUSD Terminal<small>ADMIN</small></h1>
     <div class="who"><span id="me"></span><a class="btn" href="/">Open chart</a><button class="btn" id="signout" type="button">Sign out</button></div>
   </header>
 
@@ -327,7 +327,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, no); else no(); } catch (e) { no(); }
   }
   function details(user, pass, exp, trial) {
-    return 'Aurum XAU Live' + (trial ? ' (1-day free trial)' : '') + '\nLink: ' + LINK + '\nUsername: ' + user + (pass ? '\nPassword: ' + pass : '') +
+    return 'XAUUSD Terminal' + (trial ? ' (1-day free trial)' : '') + '\nLink: ' + LINK + '\nUsername: ' + user + (pass ? '\nPassword: ' + pass : '') +
       '\nAccess until: ' + (exp == null ? 'no expiry' : trial ? fmtTime(exp) : fmtDate(exp)) + '\nOne device at a time: signing in elsewhere signs the other device out.' +
       '\nInstall it like an app: open the link, then "Install" (Android) or Share → "Add to Home Screen" (iPhone).';
   }

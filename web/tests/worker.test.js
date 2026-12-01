@@ -65,7 +65,67 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     const src = fs.readFileSync(path.resolve(__dirname, '../../worker/index.mjs'), 'utf8');
     ok('biquote requests from the Worker time out (report 2 M-01)', /AbortSignal\.timeout\(FETCH_MS\)/.test(src));
     ok('the empty-store backfill is started once at a time per timeframe', /backfill\.get\(q\.tf\)/.test(src) && /backfill\.set\(q\.tf/.test(src));
-    ok('only /api/history and /api/history/status are API paths (exact match)', /url\.pathname === '\/api\/history' \|\| url\.pathname === '\/api\/history\/status'/.test(src) && !/startsWith\('\/api\/history'\)/.test(src));
+    ok('only /api/history and /api/history/status are history paths (exact match)', /path === '\/api\/history' && m === 'GET'/.test(src) && /path === '\/api\/history\/status' && m === 'GET'/.test(src) && !/startsWith\('\/api\/history'\)/.test(src));
+  }
+
+  // ---- the history snapshot (one ready-made row per timeframe) ----
+  {
+    const T0 = 1764500000 - (1764500000 % 900), mk = (k, c, open) => ({ t: T0 + k * 900, o: 1, h: c + 1, l: 0.5, c, v: k, open });
+    const prev = JSON.stringify(H.toBiquote([mk(0, 10), mk(1, 11), mk(2, 12, true)], '15m'));
+    const next = JSON.parse(H.mergeSnapshot(prev, [mk(2, 12.5, false), mk(3, 13, true), mk(1, 11.25, false)], '15m', 3));
+    ok('a run\'s writes update the snapshot: corrections applied, the forming candle closed, a new one added, newest n kept',
+      next.bars.length === 3 && next.bars[0].isOpen === true && next.bars[0].close === 13 && next.bars[1].close === 12.5 && next.bars[1].isOpen === false &&
+      next.bars[2].close === 11.25 && next.interval === '15m', next.bars.map(b => [b.close, b.isOpen]));
+    ok('a broken previous snapshot is replaced by the writes alone', JSON.parse(H.mergeSnapshot('not json', [mk(5, 9)], '15m')).bars.length === 1);
+  }
+
+  // ---- accounts (worker/auth.mjs) ----
+  const Au = await import(path.resolve(__dirname, '../../worker/auth.mjs'));
+  {
+    const h = await Au.hashPassword('correct horse');
+    ok('passwords are stored as salted PBKDF2-SHA256 and verified; a wrong one fails', /^pbkdf2\$20000\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/.test(h) &&
+      await Au.verifyPassword('correct horse', h) && !(await Au.verifyPassword('correct horsf', h)) && !(await Au.verifyPassword('x', 'garbage')), h);
+    ok('two hashes of the same password differ (random salt)', h !== await Au.hashPassword('correct horse'));
+    const t0 = performance.now(); await Au.verifyPassword('correct horse', h); const ms = performance.now() - t0;
+    ok('one password check costs a few ms (the Free plan allows 10 ms CPU per request)', ms < 8, { ms: +ms.toFixed(1) });
+    const tok = Au.randomToken(), c = Au.readSessionCookie('a=1; ' + Au.COOKIE + '=42.' + tok + '; b=2');
+    ok('the session cookie is read back as user id and token; malformed ones are ignored', c && c.id === 42 && c.token === tok &&
+      !Au.readSessionCookie(Au.COOKIE + '=42') && !Au.readSessionCookie(Au.COOKIE + '=x.' + tok) && !Au.readSessionCookie(''), c);
+    const sc = Au.sessionCookie(42, tok, true);
+    ok('the cookie is HttpOnly, SameSite=Lax, Secure on https, 30 days', /HttpOnly/.test(sc) && /SameSite=Lax/.test(sc) && /Secure/.test(sc) && /Max-Age=2592000/.test(sc) && !/Secure/.test(Au.sessionCookie(1, tok, false)));
+    const now = 1800000000, hh = await Au.tokenHash(tok), row = { sid: hh, sid_at: now - 60, disabled: 0, expires: now + 100 };
+    ok('a session is valid only for the newest login, an enabled account, before its expiry and within 30 days',
+      Au.sessionProblem(row, hh, now) === null && Au.sessionProblem(row, await Au.tokenHash('other'), now) === 'other-device' &&
+      Au.sessionProblem({ ...row, disabled: 1 }, hh, now) === 'disabled' && Au.sessionProblem({ ...row, expires: now }, hh, now) === 'expired' &&
+      Au.sessionProblem({ ...row, sid: null }, hh, now) === 'logged-out' && Au.sessionProblem({ ...row, sid_at: now - 31 * 86400 }, hh, now) === 'timeout' &&
+      Au.sessionProblem(null, hh, now) === 'logged-out' && Au.sessionProblem({ ...row, expires: null }, hh, now) === null);
+    ok('usernames: 3–32 letters, digits, dot, dash, underscore', Au.cleanUsername(' ali.khan_1 ') === 'ali.khan_1' && !Au.cleanUsername('ab') && !Au.cleanUsername('a b c') && !Au.cleanUsername('x'.repeat(33)) && !Au.cleanUsername('<b>x</b>'));
+    ok('passwords: 8–128 characters', !Au.passwordProblem('12345678') && !!Au.passwordProblem('1234567') && !!Au.passwordProblem('x'.repeat(129)));
+    const g = Au.generatePassword();
+    ok('generated passwords: 12 characters without look-alikes', /^[a-km-zA-HJ-NP-Z2-9]{12}$/.test(g) && g !== Au.generatePassword(), g);
+    ok('a search is matched literally (% and _ escaped)', Au.likePattern(' a_b%') === '%a\\_b\\%%' && Au.likePattern('') === '');
+    ok('expiry: none, or a whole number of seconds', Au.cleanExpiry(null, now).value === null && Au.cleanExpiry(now + 5, now).value === now + 5 && !Au.cleanExpiry('abc', now).ok && !Au.cleanExpiry(now + 1.5, now).ok);
+  }
+  if (sqlite) {
+    const db = new sqlite.DatabaseSync(':memory:'), now = 1800000000, cut = now - 30 * 86400;
+    Au.SQL.schema.forEach(q => db.exec(q));
+    const add = (u, exp, extra = {}) => db.prepare(Au.SQL.create).run(u, 'x', extra.role || 'user', exp, extra.note || '', now);
+    add('boss', null, { role: 'admin' }); add('ali', now + 86400 * 30, { note: 'Ali 0300' }); add('sara', now + 3 * 86400); add('old', now - 10); add('off', null);
+    db.prepare("UPDATE users SET disabled = 1 WHERE username = 'off'").run();
+    db.prepare(Au.SQL.signIn).run(2, 'hash', now - 60, '1.2.3.4', 'ua');
+    let dup = null; try { add('ALI', null); } catch (e) { dup = e.message; }
+    ok('usernames are unique regardless of case', /UNIQUE/.test(dup || ''), dup);
+    ok('sign-in looks up the name regardless of case', db.prepare(Au.SQL.byName).get('Ali').username === 'ali');
+    const list = st => db.prepare(Au.SQL.list).all('', st, now, cut, 50, 0).map(r => r.username).join();
+    ok('the admin list filters: active, expiring in 7 days, expired, disabled', list('all') === 'off,old,sara,ali,boss' && list('active') === 'sara,ali,boss' &&
+      list('expiring') === 'sara' && list('expired') === 'old' && list('disabled') === 'off', { all: list('all'), active: list('active') });
+    ok('search covers the username and the note', db.prepare(Au.SQL.list).all(Au.likePattern('0300'), 'all', now, cut, 50, 0).map(r => r.username).join() === 'ali' &&
+      db.prepare(Au.SQL.count).get(Au.likePattern('a'), 'all', now).n === 2);
+    const st = { ...db.prepare(Au.SQL.stats).get(now, cut) };
+    ok('stats: total, active, expiring, expired, disabled, signed in', st.total === 5 && st.active === 3 && st.expiring === 1 && st.expired === 1 && st.disabled === 1 && st.signed_in === 1, st);
+    db.prepare(Au.SQL.logLogin).run(2, now, 'ip', 'ua', 1, null);
+    Au.SQL.remove.forEach(q => db.prepare(q).run(2));
+    ok('deleting an account removes its sign-in records', db.prepare('SELECT COUNT(*) AS n FROM logins').get().n === 0 && !db.prepare(Au.SQL.byId).get(2));
   }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

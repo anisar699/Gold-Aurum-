@@ -20,8 +20,15 @@ export const SQL = {
   // keep exactly the newest ?2 rows: everything older than the ?2-th newest goes
   trim: 'DELETE FROM bars WHERE tf = ?1 AND t < (SELECT t FROM bars WHERE tf = ?1 ORDER BY t DESC LIMIT 1 OFFSET ?2 - 1)',
   // every timeframe's range in one query (the primary key makes it an index walk)
-  status: 'SELECT tf, MIN(t) AS first, MAX(t) AS last, COUNT(*) AS rows, SUM(open) AS open FROM bars GROUP BY tf'
+  status: 'SELECT tf, MIN(t) AS first, MAX(t) AS last, COUNT(*) AS rows, SUM(open) AS open FROM bars GROUP BY tf',
+  // the page's usual request (the newest SNAP_N candles of a timeframe) is kept ready as one row, so a visit reads
+  // 1 row per timeframe instead of SNAP_N (D1 Free allows 5 million rows read a day)
+  snapSchema: 'CREATE TABLE IF NOT EXISTS snap (tf TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) WITHOUT ROWID',
+  snapGet: 'SELECT at, body FROM snap WHERE tf = ?1',
+  snapPut: 'INSERT INTO snap (tf, at, body) VALUES (?1, ?2, ?3) ON CONFLICT (tf) DO UPDATE SET at = excluded.at, body = excluded.body',
+  newest: 'SELECT t, o, h, l, c, v, open FROM bars WHERE tf = ?1 ORDER BY t DESC LIMIT ?2'
 };
+export const SNAP_N = 1200;
 
 // A biquote OHLC response -> clean rows, oldest first: valid prices, a time on the timeframe's grid, one row
 // per time (a closed candle wins over an open one).
@@ -78,4 +85,18 @@ export function readQuery(params) {
   if (!TFS.includes(tf)) return null;
   const n = parseInt(params.get('limit') || '1200', 10);
   return { tf, limit: Math.min(5000, Math.max(1, Number.isFinite(n) ? n : 1200)) };
+}
+
+// biquote-shape bars -> rows
+export function fromBiquote(bars) {
+  return (Array.isArray(bars) ? bars : []).map(b => ({ t: Date.parse(b.openTime) / 1000, o: b.open, h: b.high, l: b.low, c: b.close, v: b.tickVolume, open: !!b.isOpen }))
+    .filter(r => Number.isFinite(r.t));
+}
+// the snapshot after a run: the previous one with the rows this run wrote applied, newest n kept (JSON text)
+export function mergeSnapshot(prevBody, write, tf, n = SNAP_N) {
+  let prev = [];
+  try { prev = fromBiquote(JSON.parse(prevBody).bars); } catch { prev = []; }
+  const byT = new Map(prev.map(r => [r.t, r]));
+  for (const r of write) byT.set(r.t, { t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, open: !!r.open });
+  return JSON.stringify(toBiquote([...byT.values()].sort((a, b) => b.t - a.t).slice(0, n), tf));
 }

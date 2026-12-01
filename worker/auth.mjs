@@ -1,0 +1,174 @@
+// Accounts and sessions for the site (no I/O here, so the Node tests run the same code).
+//
+// - Passwords: PBKDF2-SHA256 with a random 16-byte salt, stored as "pbkdf2$<iterations>$<salt>$<hash>".
+//   20,000 iterations take about 3 ms, inside the Workers Free plan's 10 ms CPU per request; the admin page
+//   generates long random passwords by default, which is what really protects a leaked table.
+// - Sessions: the cookie holds "<user id>.<random token>"; the users table keeps only the token's SHA-256 and
+//   when it was issued. One session per user: a new login replaces the stored hash, so the older device's
+//   cookie stops matching at once, and its open page is told over the session socket.
+import { sha256 } from './security.mjs';
+
+export const PBKDF2_ITERATIONS = 20000;
+export const SESSION_DAYS = 30;
+export const COOKIE = 'aurum_session';
+export const MAX_FAILS = 5;          // wrong passwords in a row before the account is locked for a while
+export const LOCK_MINUTES = 15;
+
+const enc = new TextEncoder();
+function b64url(bytes) {
+  let s = ''; for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromB64url(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+export function randomToken(bytes = 32) { return b64url(crypto.getRandomValues(new Uint8Array(bytes))); }
+
+async function derive(password, salt, iterations) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256));
+}
+export async function hashPassword(password, iterations = PBKDF2_ITERATIONS) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `pbkdf2$${iterations}$${b64url(salt)}$${b64url(await derive(password, salt, iterations))}`;
+}
+// compares in time independent of where the first difference is
+export function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
+}
+export async function verifyPassword(password, stored) {
+  const p = String(stored || '').split('$');
+  if (p.length !== 4 || p[0] !== 'pbkdf2' || !(+p[1] > 0 && +p[1] <= 1000000)) return false;
+  try { return sameBytes(await derive(password, fromB64url(p[2]), +p[1]), fromB64url(p[3])); } catch { return false; }
+}
+// spends the same work as a real check, so an unknown username answers no faster than a wrong password
+export async function dummyVerify(password) { await derive(String(password || ''), new Uint8Array(16), PBKDF2_ITERATIONS); }
+
+export const tokenHash = token => sha256(token, 'hex');
+
+// usernames: 3–32 of a-z, 0-9, dot, dash, underscore (case-insensitive)
+export function cleanUsername(u) {
+  u = String(u == null ? '' : u).trim();
+  return /^[A-Za-z0-9._-]{3,32}$/.test(u) ? u : null;
+}
+export function passwordProblem(p) {
+  p = String(p == null ? '' : p);
+  if (p.length < 8) return 'Password must be at least 8 characters';
+  if (p.length > 128) return 'Password must be at most 128 characters';
+  return null;
+}
+// a password of `n` characters without look-alikes (no 0/O, 1/l/I)
+export function generatePassword(n = 12) {
+  const A = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const r = crypto.getRandomValues(new Uint8Array(n * 2)); let s = '';
+  for (let i = 0; s.length < n && i < r.length; i++) if (r[i] < 224) s += A[r[i] % A.length];   // 224 = 4 × 56: rejection keeps it uniform
+  return s.length === n ? s : generatePassword(n);
+}
+
+export function parseCookies(header) {
+  const out = {};
+  String(header || '').split(';').forEach(part => {
+    const i = part.indexOf('='); if (i < 0) return;
+    const k = part.slice(0, i).trim(), v = part.slice(i + 1).trim();
+    if (k && !(k in out)) out[k] = v;
+  });
+  return out;
+}
+// "<id>.<token>" → { id, token }, or null
+export function readSessionCookie(header) {
+  const v = parseCookies(header)[COOKIE];
+  const m = /^(\d{1,9})\.([A-Za-z0-9_-]{40,64})$/.exec(v || '');
+  return m ? { id: +m[1], token: m[2] } : null;
+}
+export function sessionCookie(id, token, secure, maxAge = SESSION_DAYS * 86400) {
+  return `${COOKIE}=${id}.${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+}
+export function clearCookie(secure) { return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`; }
+
+// why a stored user row does not give a session right now (null = it does)
+//   row: { sid, sid_at, disabled, expires }, hash: the presented token's hash, now: unix seconds
+export function sessionProblem(row, hash, now) {
+  if (!row) return 'logged-out';
+  if (row.disabled) return 'disabled';
+  if (row.expires != null && row.expires <= now) return 'expired';
+  if (!row.sid) return 'logged-out';
+  if (!sameBytes(enc.encode(row.sid), enc.encode(hash || ''))) return 'other-device';
+  if (!(row.sid_at > now - SESSION_DAYS * 86400)) return 'timeout';
+  return null;
+}
+export const REASONS = {
+  'logged-out': 'You are signed out.',
+  'other-device': 'Your account was signed in on another device, so this one was signed out.',
+  'expired': 'Your access has expired. Contact the admin to renew it.',
+  'disabled': 'Your account is disabled. Contact the admin.',
+  'timeout': 'Your session ended after 30 days. Please sign in again.',
+  'password': 'Your password was changed. Please sign in again.',
+  'admin': 'The admin signed you out.'
+};
+
+// an expiry from the admin page: unix seconds in the future (or null for no expiry)
+export function cleanExpiry(v, now) {
+  if (v === null || v === '' || v === undefined) return { ok: true, value: null };
+  const n = Number(v);
+  if (!Number.isFinite(n) || n !== Math.floor(n)) return { ok: false };
+  if (n > now + 20 * 366 * 86400) return { ok: false };
+  return { ok: true, value: n };
+}
+
+// ---- D1 (SQLite) statements for accounts; the Node tests run them against SQLite as well ----
+const LIST_WHERE = `WHERE (?1 = '' OR username LIKE ?1 ESCAPE '\\' OR note LIKE ?1 ESCAPE '\\')
+    AND (?2 = 'all'
+      OR (?2 = 'active' AND disabled = 0 AND (expires IS NULL OR expires > ?3))
+      OR (?2 = 'expiring' AND disabled = 0 AND expires > ?3 AND expires <= ?3 + 604800)
+      OR (?2 = 'expired' AND disabled = 0 AND expires <= ?3)
+      OR (?2 = 'disabled' AND disabled = 1))`;
+export const SQL = {
+  schema: [
+    `CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      pass TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      expires INTEGER,
+      disabled INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      created INTEGER NOT NULL,
+      sid TEXT, sid_at INTEGER,
+      last_login INTEGER, last_ip TEXT, last_ua TEXT,
+      fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS logins (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, t INTEGER NOT NULL,
+      ip TEXT, ua TEXT, ok INTEGER NOT NULL, why TEXT)`,
+    'CREATE INDEX IF NOT EXISTS logins_user_t ON logins (user_id, t)'
+  ],
+  byId: 'SELECT id, username, role, expires, disabled, sid, sid_at FROM users WHERE id = ?1',
+  byName: 'SELECT id, username, pass, role, expires, disabled, fails, locked_until FROM users WHERE username = ?1',
+  admins: "SELECT COUNT(*) AS n FROM users WHERE role = 'admin'",
+  create: 'INSERT INTO users (username, pass, role, expires, note, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+  signIn: 'UPDATE users SET sid = ?2, sid_at = ?3, last_login = ?3, last_ip = ?4, last_ua = ?5, fails = 0, locked_until = NULL WHERE id = ?1',
+  failed: 'UPDATE users SET fails = ?2, locked_until = ?3 WHERE id = ?1',
+  signOut: 'UPDATE users SET sid = NULL WHERE id = ?1',
+  signOutIf: 'UPDATE users SET sid = NULL WHERE id = ?1 AND sid = ?2',
+  logLogin: 'INSERT INTO logins (user_id, t, ip, ua, ok, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+  logins: 'SELECT t, ip, ua, ok, why FROM logins WHERE user_id = ?1 ORDER BY t DESC LIMIT 50',
+  trimLogins: 'DELETE FROM logins WHERE t < ?1',
+  remove: ['DELETE FROM logins WHERE user_id = ?1', 'DELETE FROM users WHERE id = ?1'],
+  // the admin list: ?1 search pattern ('' = all), ?2 status, ?3 now, ?4 signed-in cutoff, ?5 limit, ?6 offset
+  list: `SELECT id, username, role, expires, disabled, note, created, last_login, last_ip, last_ua, locked_until,
+      (sid IS NOT NULL AND sid_at > ?4) AS signed_in FROM users ${LIST_WHERE} ORDER BY id DESC LIMIT ?5 OFFSET ?6`,
+  count: `SELECT COUNT(*) AS n FROM users ${LIST_WHERE}`,
+  stats: `SELECT COUNT(*) AS total,
+      COALESCE(SUM(disabled = 0 AND (expires IS NULL OR expires > ?1)), 0) AS active,
+      COALESCE(SUM(disabled = 0 AND expires > ?1 AND expires <= ?1 + 604800), 0) AS expiring,
+      COALESCE(SUM(disabled = 0 AND expires <= ?1), 0) AS expired,
+      COALESCE(SUM(disabled = 1), 0) AS disabled,
+      COALESCE(SUM(sid IS NOT NULL AND sid_at > ?2), 0) AS signed_in FROM users`
+};
+// a search box's text -> a LIKE pattern that matches it literally anywhere
+export function likePattern(q) {
+  q = String(q == null ? '' : q).trim().slice(0, 64);
+  return q ? '%' + q.replace(/[\\%_]/g, m => '\\' + m) + '%' : '';
+}

@@ -285,6 +285,9 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
 }
 .statusbar a { color: var(--sub); }
 .statusbar .end { margin-left: auto; }
+.statusbar #acct b { color: var(--sub); font-weight: 600; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--gold-soft); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.linkbtn:hover { color: var(--fg); }
 
 /* ---------- full view: the chart alone fills the screen; tools slide in from the top ---------- */
 .ghost[aria-pressed="true"] { color: #17130a; background: var(--gold); border-color: var(--gold); }
@@ -634,6 +637,7 @@ details.sa-more summary:hover { color: var(--fg); }
   <footer class="statusbar">
     <span id="feedNote">biquote.io · MetaTrader 5 feed · mid prices, tick volume</span>
     <label>Times in <select id="tz" aria-label="Time zone for chart times"><option value="local" id="tzLocal">Local</option><option value="UTC">UTC</option><option value="Asia/Karachi">PKT</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
+    <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
     <span class="end">Analysis aid, not financial advice · Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></span>
   </footer>
 </div>
@@ -662,7 +666,14 @@ details.sa-more summary:hover { color: var(--fg); }
   var SYMBOL = 'XAUUSD', BQ = 'https://biquote.io/api', HUB = 'wss://biquote.io/hubs/tick';
   // the Cloudflare site keeps its own candle history (/api/history) that reaches further back than biquote;
   // anywhere else (Claude's viewer, local tests) there is none unless a test names one
-  var HIST = window.AURUM_HIST || (/\.workers\.dev$/.test(location.hostname) ? '/api/history' : null);
+  // the signed-in account: the Cloudflare Worker adds it to <head> when it serves this page to a signed-in user
+  // (none in the Claude copy or a local file, where there is no account and no session to watch)
+  var ACCOUNT = (function () {
+    var m = document.querySelector('meta[name="aurum-account"]'), a = null;
+    try { a = m && JSON.parse(m.getAttribute('content')); } catch (e) { a = null; }
+    return a && typeof a.u === 'string' ? { u: a.u, role: a.role === 'admin' ? 'admin' : 'user', exp: typeof a.exp === 'number' ? a.exp : null } : null;
+  })();
+  var HIST = window.AURUM_HIST || (ACCOUNT || /\.workers\.dev$/.test(location.hostname) ? '/api/history' : null);
   var TF = {
     '1m':  { bq: '1m',  sec: 60 },
     '5m':  { bq: '5m',  sec: 300 },
@@ -3841,7 +3852,79 @@ details.sa-more summary:hover { color: var(--fg); }
   drawGauge(0);
   $('fit').addEventListener('click', fitRecent);
 
+  /* ================= account: one device at a time ================= */
+  // The page keeps a WebSocket to the Worker (/api/session/ws, one Durable Object per user). When the account
+  // signs in on another device, is disabled, gets a new password or is signed out by the admin, the server sends
+  // {type:'logout', reason} and this page goes to the sign-in page with that reason. Keep-alive pings every 30 s
+  // (answered without waking the server, and not billed); after a drop it reconnects, and if the server then
+  // refuses the session, /api/session says why.
+  function accountStart() {
+    if (!ACCOUNT) return;
+    $('acct').hidden = false; $('acctName').textContent = ACCOUNT.u;
+    if (ACCOUNT.exp) $('acctExp').textContent = ' · access until ' + new Date(ACCOUNT.exp * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    if (ACCOUNT.role === 'admin') { $('acctAdmin').hidden = false; $('acctAdminSep').hidden = false; }
+    var ws = null, tries = 0, pingT = null, waitT = null, laterT = null, ended = false;
+    function end(reason) {
+      if (ended) return; ended = true;
+      clearInterval(pingT); clearTimeout(waitT);
+      try { if (ws) ws.close(); } catch (e) {}
+      try { if (hub && hub.ws) { hub.retry = function () {}; hub.ws.close(); } } catch (e) {}
+      location.replace('/login' + (reason && /^[a-z-]{2,20}$/.test(reason) && reason !== 'logged-out' ? '?r=' + reason : ''));
+    }
+    $('signOut').addEventListener('click', function () {
+      ended = true;
+      fetch('/api/logout', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' })
+        .then(function () {}, function () {}).then(function () { location.replace('/login?r=logged-out'); });
+    });
+    // the socket would not open: ask the server why before trying again (null: no answer, try later)
+    function check() {
+      return fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+        if (r.ok) return 'ok';
+        if (r.status === 401) return r.json().then(function (j) { end(j && j.reason); return 'ended'; }, function () { end(); return 'ended'; });
+        return null;
+      }, function () { return null; });
+    }
+    function later() { clearTimeout(laterT); if (!ended) laterT = setTimeout(open, Math.min(60000, 2000 * Math.pow(2, tries++)) * (0.75 + Math.random() * 0.5)); }
+    function open() {
+      clearTimeout(laterT);
+      if (ended || (ws && ws.readyState <= 1)) return;   // one socket at a time
+      var opened = false;
+      try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/session/ws'); } catch (e) { later(); return; }
+      ws.onopen = function () {
+        opened = true; tries = 0;
+        clearInterval(pingT);
+        pingT = setInterval(function () {
+          if (!ws || ws.readyState !== 1) return;
+          ws.send('ping'); clearTimeout(waitT);
+          waitT = setTimeout(function () { try { ws.close(); } catch (e) {} }, 15000);   // no pong: the link is dead
+        }, 30000);
+      };
+      ws.onmessage = function (e) {
+        if (e.data === 'pong') { clearTimeout(waitT); return; }
+        var m = null; try { m = JSON.parse(e.data); } catch (x) {}
+        if (m && m.type === 'logout') end(m.reason);
+      };
+      ws.onclose = function (e) {
+        clearInterval(pingT); clearTimeout(waitT);
+        if (ended) return;
+        if (e.code === 4001) { end(e.reason); return; }
+        if (opened) { later(); return; }
+        check().then(function (s) { if (s !== 'ended') later(); });
+      };
+    }
+    // the access period: at its end the page signs out (the server refuses the session from then on anyway)
+    if (ACCOUNT.exp) (function arm() {
+      var ms = ACCOUNT.exp * 1000 - Date.now();
+      if (ms <= 0) { end('expired'); return; }
+      setTimeout(arm, Math.min(ms, 2e9));
+    })();
+    // back from sleep or a hidden tab: a socket that died meanwhile is noticed at once
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && !ended && (!ws || ws.readyState > 1)) { tries = 0; open(); } });
+    open();
+  }
+
   buildPanes();
+  accountStart();
   boot();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { chart.applyOptions({ layout: { fontFamily: MONO } }); overlay.refresh(); });
 })();

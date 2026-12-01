@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Admin · Aurum XAU Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Admin: create accounts with an access period, find them, extend, reset, sign out, disable or delete. */
+:root {
+  --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f; --line-soft: #1e1c17;
+  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --up: #26a69a; --down: #ef5350; --warn: #ffa726; --info: #4fc3f7;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--fg); font: 13.5px/1.45 var(--font-body); -webkit-font-smoothing: antialiased;
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) 40px max(16px, env(safe-area-inset-left, 0px));
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+.wrap { max-width: 1180px; margin: 0 auto; }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.au {
+  position: relative; flex: none; width: 38px; height: 38px; border-radius: 6px; border: 1px solid var(--gold-deep);
+  background: radial-gradient(120% 120% at 30% 20%, rgba(242,210,122,.22), rgba(212,175,55,.05) 60%, transparent);
+  display: grid; place-items: center;
+}
+.au b { font-family: var(--font-display); font-weight: 700; font-size: 19px; color: var(--gold); line-height: 1; }
+header h1 { margin: 0; font: 700 21px/1 var(--font-display); letter-spacing: .05em; }
+header h1 small { color: var(--gold); font-size: 15px; margin-left: 6px; letter-spacing: .08em; }
+header .who { margin-left: auto; color: var(--sub); font-size: 12.5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+a { color: var(--gold-soft); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--panel);
+  color: var(--sub); border-radius: 6px; padding: 7px 12px; font-size: 12.5px; cursor: pointer; white-space: nowrap; text-decoration: none;
+}
+.btn:hover { color: var(--fg); border-color: #3a3428; }
+.btn.gold { color: #17130a; border-color: var(--gold); background: linear-gradient(180deg, var(--gold-soft), var(--gold)); font-weight: 600; }
+.btn.gold:hover { filter: brightness(1.05); color: #17130a; }
+.btn.danger { color: #ffb3b1; border-color: rgba(239,83,80,.4); }
+.btn.danger:hover { background: rgba(239,83,80,.1); }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn.sm { padding: 4px 9px; font-size: 12px; }
+h2 { margin: 0 0 12px; font: 600 12px/1.2 var(--font-body); color: var(--sub); text-transform: uppercase; letter-spacing: .09em; }
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.stat { background: var(--frame); border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; cursor: pointer; text-align: left; }
+.stat:hover { border-color: #3a3428; }
+.stat[aria-pressed="true"] { border-color: var(--gold-deep); box-shadow: inset 0 -2px 0 var(--gold); }
+.stat b { display: block; font: 600 22px/1.1 var(--font-mono); color: var(--fg); }
+.stat span { color: var(--muted); font-size: 11.5px; }
+.grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
+.card { background: var(--frame); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+label { display: block; margin: 0 0 12px; }
+label > span, .lbl { display: block; margin: 0 0 5px; color: var(--sub); font-size: 12px; font-weight: 500; }
+input, select, textarea {
+  width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; outline: none; font-size: 13.5px;
+}
+textarea { resize: vertical; min-height: 54px; }
+input:focus, select:focus, textarea:focus { border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(212,175,55,.12); }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > input, .row > select { flex: 1; min-width: 0; }
+.mono { font-family: var(--font-mono); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.chip { border: 1px solid var(--line); background: var(--panel); color: var(--sub); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.chip[aria-pressed="true"] { color: #17130a; background: var(--gold); border-color: var(--gold); font-weight: 600; }
+.hint { color: var(--muted); font-size: 12px; margin: -4px 0 12px; }
+.msg { margin: 0 0 12px; padding: 9px 11px; border-radius: 6px; font-size: 12.5px; border: 1px solid; }
+.msg.err { color: #ffb3b1; background: rgba(239,83,80,.08); border-color: rgba(239,83,80,.35); }
+.msg.ok { color: #9be0d8; background: rgba(38,166,154,.08); border-color: rgba(38,166,154,.35); }
+.share { background: var(--panel); border: 1px dashed var(--gold-deep); border-radius: 8px; padding: 12px; margin-top: 12px; }
+.share pre { margin: 0 0 10px; white-space: pre-wrap; font: 12.5px/1.6 var(--font-mono); color: var(--fg); }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.tools input { flex: 1 1 220px; width: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; padding: 0 10px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+tr:hover td { background: rgba(255,255,255,.015); }
+td .u { font-weight: 600; }
+td .note, td .sub { color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.st { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+.st.active { color: #9be0d8; border-color: rgba(38,166,154,.45); background: rgba(38,166,154,.08); }
+.st.expiring { color: #ffd59a; border-color: rgba(255,167,38,.45); background: rgba(255,167,38,.08); }
+.st.expired { color: #ffb3b1; border-color: rgba(239,83,80,.45); background: rgba(239,83,80,.08); }
+.st.disabled { color: var(--muted); border-color: var(--line); background: var(--panel); }
+.st.admin { color: var(--gold-soft); border-color: var(--gold-deep); background: rgba(212,175,55,.08); margin-left: 6px; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--up); margin-right: 6px; vertical-align: 1px; }
+.pager { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; color: var(--muted); font-size: 12px; }
+.empty { color: var(--muted); padding: 24px 10px; text-align: center; }
+dialog {
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; background: var(--frame); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 12px; padding: 0;
+}
+dialog::backdrop { background: rgba(0,0,0,.6); }
+.dhead { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--frame); }
+.dhead h3 { margin: 0; font-size: 16px; }
+.dhead .x { margin-left: auto; }
+.dbody { padding: 16px; }
+.sect { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.check { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--sub); }
+.check input { width: auto; }
+.hist { max-height: 220px; overflow: auto; font-size: 12px; }
+.hist div { display: grid; grid-template-columns: 130px 18px minmax(0, 1fr); gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
+.hist .bad { color: var(--down); }
+.hist .good { color: var(--up); }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; font-size: 13px; z-index: 10; max-width: calc(100vw - 32px); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 980px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  thead { display: none; }
+  table, tbody, tr, td { display: block; width: 100%; }
+  tr { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; padding: 4px 0; }
+  td { border: 0; padding: 6px 12px; }
+  td[data-k]::before { content: attr(data-k); display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="au" aria-hidden="true"><b>Au</b></div>
+    <h1>AURUM XAU LIVE<small>ADMIN</small></h1>
+    <div class="who"><span id="me"></span><a class="btn" href="/">Open chart</a><button class="btn" id="signout" type="button">Sign out</button></div>
+  </header>
+
+  <section class="stats" aria-label="Accounts">
+    <button class="stat" type="button" data-status="all" aria-pressed="true"><b id="sTotal">–</b><span>All accounts</span></button>
+    <button class="stat" type="button" data-status="active" aria-pressed="false"><b id="sActive">–</b><span>Active</span></button>
+    <button class="stat" type="button" data-status="expiring" aria-pressed="false"><b id="sExpiring">–</b><span>Expiring in 7 days</span></button>
+    <button class="stat" type="button" data-status="expired" aria-pressed="false"><b id="sExpired">–</b><span>Expired</span></button>
+    <button class="stat" type="button" data-status="disabled" aria-pressed="false"><b id="sDisabled">–</b><span>Disabled</span></button>
+    <div class="stat" aria-label="Signed in"><b id="sSigned">–</b><span>Signed in (30 days)</span></div>
+  </section>
+
+  <div class="grid">
+    <form class="card" id="create" novalidate>
+      <h2>New account</h2>
+      <p class="msg" id="cmsg" role="alert" hidden></p>
+      <label><span>Username</span><input id="cUser" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="e.g. ali.khan" required></label>
+      <label><span>Password</span>
+        <span class="row"><input id="cPass" class="mono" autocomplete="new-password" spellcheck="false" maxlength="128" required><button class="btn" id="cGen" type="button">Generate</button></span>
+      </label>
+      <p class="hint">At least 8 characters. Generate gives a strong 12-character one.</p>
+      <span class="lbl">Access period</span>
+      <div class="chips" id="cPeriod" role="group" aria-label="Access period">
+        <button class="chip" type="button" data-days="7" aria-pressed="false">7 days</button>
+        <button class="chip" type="button" data-months="1" aria-pressed="true">1 month</button>
+        <button class="chip" type="button" data-months="3" aria-pressed="false">3 months</button>
+        <button class="chip" type="button" data-months="6" aria-pressed="false">6 months</button>
+        <button class="chip" type="button" data-months="12" aria-pressed="false">1 year</button>
+        <button class="chip" type="button" data-none="1" aria-pressed="false">No expiry</button>
+      </div>
+      <label><span>Access until (end of that day)</span><input id="cDate" type="date"></label>
+      <label><span>Note (name, phone, plan… only you see it)</span><input id="cNote" maxlength="200"></label>
+      <label><span>Role</span><select id="cRole"><option value="user">User: the chart only</option><option value="admin">Admin: chart and this page</option></select></label>
+      <button class="btn gold" id="cGo" type="submit" style="width:100%">Create account</button>
+      <div class="share" id="share" hidden>
+        <pre id="shareText"></pre>
+        <button class="btn" id="shareCopy" type="button">Copy details</button>
+      </div>
+    </form>
+
+    <section class="card">
+      <h2>Accounts</h2>
+      <div class="tools">
+        <input id="q" type="search" placeholder="Search username or note" aria-label="Search accounts">
+        <button class="btn" id="reload" type="button">Refresh</button>
+      </div>
+      <div class="chips" id="filter" role="group" aria-label="Show">
+        <button class="chip" type="button" data-status="all" aria-pressed="true">All</button>
+        <button class="chip" type="button" data-status="active" aria-pressed="false">Active</button>
+        <button class="chip" type="button" data-status="expiring" aria-pressed="false">Expiring</button>
+        <button class="chip" type="button" data-status="expired" aria-pressed="false">Expired</button>
+        <button class="chip" type="button" data-status="disabled" aria-pressed="false">Disabled</button>
+      </div>
+      <table>
+        <thead><tr><th>Account</th><th>Status</th><th>Access until</th><th>Last sign-in</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="pager"><span id="range"></span><span><button class="btn sm" id="prev" type="button">Previous</button> <button class="btn sm" id="next" type="button">Next</button></span></div>
+    </section>
+  </div>
+</div>
+
+<dialog id="dlg" aria-labelledby="dTitle">
+  <div class="dhead"><h3 id="dTitle"></h3><span id="dState"></span><button class="btn sm x" id="dClose" type="button">Close</button></div>
+  <div class="dbody">
+    <p class="msg" id="dmsg" role="alert" hidden></p>
+    <span class="lbl">Access until</span>
+    <div class="quick" id="dQuick">
+      <button class="btn sm" type="button" data-days="7">+7 days</button>
+      <button class="btn sm" type="button" data-months="1">+1 month</button>
+      <button class="btn sm" type="button" data-months="3">+3 months</button>
+      <button class="btn sm" type="button" data-months="12">+1 year</button>
+    </div>
+    <p class="hint">Adds to the current end date (or to today, if it has passed).</p>
+    <label><input id="dDate" type="date" aria-label="Access until"></label>
+    <label class="check"><input id="dNever" type="checkbox"> No expiry</label>
+    <label><span>Note</span><input id="dNote" maxlength="200"></label>
+    <label><span>Role</span><select id="dRole"><option value="user">User</option><option value="admin">Admin</option></select></label>
+    <label class="check"><input id="dDisabled" type="checkbox"> Disabled (cannot sign in; signed out now)</label>
+    <button class="btn gold" id="dSave" type="button">Save changes</button>
+
+    <div class="sect">
+      <span class="lbl">Password</span>
+      <div class="row"><input id="dPass" class="mono" maxlength="128" spellcheck="false" placeholder="New password" autocomplete="new-password"><button class="btn" id="dGen" type="button">Generate</button><button class="btn" id="dSetPass" type="button">Set</button></div>
+      <p class="hint" style="margin-top:6px">Setting a new password signs the account out everywhere.</p>
+      <div class="share" id="dShare" hidden><pre id="dShareText"></pre><button class="btn" id="dShareCopy" type="button">Copy details</button></div>
+    </div>
+
+    <div class="sect row" style="flex-wrap:wrap">
+      <button class="btn" id="dKick" type="button">Sign out now</button>
+      <button class="btn danger" id="dDelete" type="button">Delete account</button>
+    </div>
+
+    <div class="sect">
+      <span class="lbl">Sign-in history (last 50, kept 90 days)</span>
+      <div class="hist" id="dHist"></div>
+    </div>
+  </div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var ST = { status: 'all', q: '', offset: 0, limit: 50, total: 0, now: Date.now() / 1000, users: [], me: null, cur: null };
+  var DAY = 86400, LINK = location.origin + '/';
+
+  // ---- small helpers (all user text goes in through textContent) ----
+  function h(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { if (k === 'text') e.textContent = attrs[k]; else if (k === 'cls') e.className = attrs[k]; else e.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  var toastT = null;
+  function toast(t) { var e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { e.hidden = true; }, 3200); }
+  function say(el, t, kind) { el.textContent = t || ''; el.className = 'msg ' + (kind || 'err'); el.hidden = !t; }
+  function api(method, url, body) {
+    var o = { method: method, credentials: 'same-origin', headers: {} };
+    if (body !== undefined) { o.headers['content-type'] = 'application/json'; o.body = JSON.stringify(body); }
+    return fetch(url, o).then(function (r) {
+      if (r.status === 401) { location.replace('/login?next=/admin'); return new Promise(function () {}); }
+      return r.json().catch(function () { return { ok: false, error: 'The server answered ' + r.status }; });
+    }, function () { return { ok: false, error: 'No connection. Check the internet and try again.' }; });
+  }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmtDate(s) { var d = new Date(s * 1000); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
+  function fmtTime(s) { var d = new Date(s * 1000); return fmtDate(s) + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function ago(s) {
+    var d = ST.now - s, a = Math.abs(d), f = a < 3600 ? Math.max(1, Math.round(a / 60)) + ' min' : a < 2 * DAY ? Math.round(a / 3600) + ' h' : Math.round(a / DAY) + ' days';
+    return d >= 0 ? f + ' ago' : 'in ' + f;
+  }
+  // a date input's day -> unix seconds at the end of that day (local time); and back
+  function endOfDay(v) { var p = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v); return p ? Math.floor(new Date(+p[1], +p[2] - 1, +p[3], 23, 59, 59).getTime() / 1000) : null; }
+  function dayValue(s) { var d = new Date(s * 1000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  // from (unix s) + n days / months -> the date input's value
+  function plus(from, days, months) {
+    var d = new Date(from * 1000);
+    if (months) { var day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + months); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+    if (days) d.setDate(d.getDate() + days);
+    return dayValue(d.getTime() / 1000);
+  }
+  function status(u) {
+    if (u.disabled) return 'disabled';
+    if (u.expires != null && u.expires <= ST.now) return 'expired';
+    if (u.expires != null && u.expires <= ST.now + 7 * DAY) return 'expiring';
+    return 'active';
+  }
+  var LABEL = { active: 'Active', expiring: 'Expiring', expired: 'Expired', disabled: 'Disabled' };
+  function gen() {
+    var A = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(64)), s = '';
+    for (var i = 0; i < r.length && s.length < 12; i++) if (r[i] < 224) s += A[r[i] % A.length];
+    return s.length === 12 ? s : gen();
+  }
+  function copy(text) {
+    var ok = function () { toast('Copied'); }, no = function () { toast('Copy blocked by the browser: select the text and copy it.'); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, no); else no(); } catch (e) { no(); }
+  }
+  function details(user, pass, exp) {
+    return 'Aurum XAU Live\nLink: ' + LINK + '\nUsername: ' + user + (pass ? '\nPassword: ' + pass : '') +
+      '\nAccess until: ' + (exp == null ? 'no expiry' : fmtDate(exp)) + '\nOne device at a time: signing in elsewhere signs the other device out.';
+  }
+
+  // ---- who am I ----
+  api('GET', '/api/session').then(function (j) {
+    if (j && j.ok) { ST.me = j.account.u; $('me').textContent = 'Signed in as ' + j.account.u; }
+  });
+  $('signout').addEventListener('click', function () { api('POST', '/api/logout', {}).then(function () { location.replace('/login'); }); });
+
+  // ---- stats and list ----
+  function loadStats() {
+    api('GET', '/api/admin/stats').then(function (j) {
+      if (!j || !j.ok) return;
+      var s = j.stats; ST.now = j.now;
+      $('sTotal').textContent = s.total; $('sActive').textContent = s.active; $('sExpiring').textContent = s.expiring;
+      $('sExpired').textContent = s.expired; $('sDisabled').textContent = s.disabled; $('sSigned').textContent = s.signed_in;
+    });
+  }
+  function load() {
+    var u = '/api/admin/users?status=' + ST.status + '&limit=' + ST.limit + '&offset=' + ST.offset + '&q=' + encodeURIComponent(ST.q);
+    return api('GET', u).then(function (j) {
+      if (!j || !j.ok) { $('rows').replaceChildren(h('tr', null, [h('td', { colspan: '5', cls: 'empty', text: (j && j.error) || 'Could not load accounts.' })])); return; }
+      ST.now = j.now; ST.users = j.users; ST.total = j.total;
+      render();
+    });
+  }
+  function render() {
+    var rows = ST.users.map(function (u) {
+      var s = status(u);
+      return h('tr', null, [
+        h('td', { 'data-k': 'Account' }, [h('div', { cls: 'u' }, [u.signed_in ? h('span', { cls: 'dot', title: 'Has a session' }) : null, u.username,
+          u.role === 'admin' ? h('span', { cls: 'st admin', text: 'Admin' }) : null]), u.note ? h('div', { cls: 'note', text: u.note }) : null]),
+        h('td', { 'data-k': 'Status' }, [h('span', { cls: 'st ' + s, text: LABEL[s] })]),
+        h('td', { 'data-k': 'Access until' }, u.expires == null ? [h('span', { text: 'No expiry' })] : [h('div', { text: fmtDate(u.expires) }), h('div', { cls: 'sub', text: ago(u.expires) })]),
+        h('td', { 'data-k': 'Last sign-in' }, u.last_login ? [h('div', { text: ago(u.last_login) }), h('div', { cls: 'sub', text: u.last_ip || '' })] : [h('span', { cls: 'sub', text: 'Never' })]),
+        h('td', null, [h('button', { cls: 'btn sm', type: 'button', 'data-id': String(u.id), text: 'Manage' })])
+      ]);
+    });
+    if (!rows.length) rows = [h('tr', null, [h('td', { colspan: '5', cls: 'empty', text: ST.q || ST.status !== 'all' ? 'No account matches.' : 'No accounts yet. Create the first one on the left.' })])];
+    $('rows').replaceChildren.apply($('rows'), rows);
+    var a = ST.total ? ST.offset + 1 : 0, b = Math.min(ST.total, ST.offset + ST.users.length);
+    $('range').textContent = a + '–' + b + ' of ' + ST.total.toLocaleString('en-US');
+    $('prev').disabled = ST.offset <= 0; $('next').disabled = ST.offset + ST.limit >= ST.total;
+  }
+  function setStatus(s) {
+    ST.status = s; ST.offset = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-status]'), function (b) { b.setAttribute('aria-pressed', String(b.dataset.status === s)); });
+    load();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-status]'), function (b) { b.addEventListener('click', function () { setStatus(b.dataset.status); }); });
+  var qT = null;
+  $('q').addEventListener('input', function () { clearTimeout(qT); qT = setTimeout(function () { ST.q = $('q').value.trim(); ST.offset = 0; load(); }, 250); });
+  $('reload').addEventListener('click', function () { loadStats(); load(); });
+  $('prev').addEventListener('click', function () { ST.offset = Math.max(0, ST.offset - ST.limit); load(); });
+  $('next').addEventListener('click', function () { ST.offset += ST.limit; load(); });
+  $('rows').addEventListener('click', function (e) { var b = e.target.closest('button[data-id]'); if (b) openUser(+b.dataset.id); });
+
+  // ---- create ----
+  function period(btn) {
+    Array.prototype.forEach.call($('cPeriod').children, function (c) { c.setAttribute('aria-pressed', String(c === btn)); });
+    $('cDate').disabled = !!btn.dataset.none;
+    $('cDate').value = btn.dataset.none ? '' : plus(Date.now() / 1000, +btn.dataset.days || 0, +btn.dataset.months || 0);
+  }
+  Array.prototype.forEach.call($('cPeriod').children, function (b) { b.addEventListener('click', function () { period(b); }); });
+  $('cDate').addEventListener('input', function () { Array.prototype.forEach.call($('cPeriod').children, function (c) { c.setAttribute('aria-pressed', 'false'); }); });
+  $('cGen').addEventListener('click', function () { $('cPass').value = gen(); });
+  $('create').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var user = $('cUser').value.trim(), pass = $('cPass').value, never = $('cDate').disabled, exp = never ? null : endOfDay($('cDate').value);
+    if (!/^[A-Za-z0-9._-]{3,32}$/.test(user)) return say($('cmsg'), 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces).');
+    if (pass.length < 8) return say($('cmsg'), 'The password needs at least 8 characters (or press Generate).');
+    if (!never && exp == null) return say($('cmsg'), 'Choose an access period or a date.');
+    if (exp != null && exp <= Date.now() / 1000) return say($('cmsg'), 'That date has already passed.');
+    $('cGo').disabled = true;
+    api('POST', '/api/admin/users', { username: user, password: pass, expires: exp, note: $('cNote').value.trim(), role: $('cRole').value }).then(function (j) {
+      $('cGo').disabled = false;
+      if (!j || !j.ok) return say($('cmsg'), (j && j.error) || 'Could not create the account.');
+      say($('cmsg'), 'Account ' + user + ' created.', 'ok');
+      $('shareText').textContent = details(user, pass, exp); $('share').hidden = false;
+      $('cUser').value = ''; $('cPass').value = gen(); $('cNote').value = ''; $('cRole').value = 'user';
+      loadStats(); ST.offset = 0; load();
+    });
+  });
+  $('shareCopy').addEventListener('click', function () { copy($('shareText').textContent); });
+
+  // ---- manage one account ----
+  function openUser(id) {
+    var u = ST.users.find(function (x) { return x.id === id; }); if (!u) return;
+    ST.cur = u;
+    $('dTitle').textContent = u.username;
+    var s = status(u); $('dState').replaceChildren(h('span', { cls: 'st ' + s, text: LABEL[s] }));
+    say($('dmsg'), '');
+    $('dNever').checked = u.expires == null; $('dDate').disabled = u.expires == null; $('dDate').value = u.expires == null ? '' : dayValue(u.expires);
+    $('dNote').value = u.note || ''; $('dRole').value = u.role; $('dDisabled').checked = !!u.disabled;
+    $('dPass').value = ''; $('dShare').hidden = true;
+    var self = u.username === ST.me;
+    $('dDelete').disabled = self; $('dDisabled').disabled = self; $('dRole').disabled = self;
+    $('dHist').replaceChildren(h('span', { cls: 'sub', text: 'Loading…' }));
+    api('GET', '/api/admin/users/' + id + '/logins').then(function (j) {
+      if (ST.cur !== u) return;
+      var L = j && j.ok ? j.logins : [];
+      $('dHist').replaceChildren.apply($('dHist'), L.length ? L.map(function (r) {
+        return h('div', null, [h('span', { text: fmtTime(r.t) }), h('span', { cls: r.ok ? 'good' : 'bad', text: r.ok ? '✓' : '✗' }),
+          h('span', { text: (r.ok ? '' : (r.why || 'failed') + ' · ') + (r.ip || '') + (r.ua ? ' · ' + r.ua.replace(/^Mozilla\/5\.0 /, '').slice(0, 70) : '') })]);
+      }) : [h('span', { cls: 'sub', text: 'No sign-ins yet.' })]);
+    });
+    if (typeof $('dlg').showModal === 'function') $('dlg').showModal(); else $('dlg').setAttribute('open', '');
+  }
+  function closeDlg() { if ($('dlg').close) $('dlg').close(); else $('dlg').removeAttribute('open'); ST.cur = null; }
+  $('dClose').addEventListener('click', closeDlg);
+  $('dNever').addEventListener('change', function () { $('dDate').disabled = $('dNever').checked; if (!$('dNever').checked && !$('dDate').value) $('dDate').value = plus(Date.now() / 1000, 0, 1); });
+  Array.prototype.forEach.call($('dQuick').children, function (b) {
+    b.addEventListener('click', function () {
+      var base = endOfDay($('dDate').value), t = Date.now() / 1000;
+      if ($('dNever').checked || base == null || base < t) base = t;
+      $('dNever').checked = false; $('dDate').disabled = false;
+      $('dDate').value = plus(base, +b.dataset.days || 0, +b.dataset.months || 0);
+    });
+  });
+  function update(body, done) {
+    var u = ST.cur; if (!u) return;
+    return api('POST', '/api/admin/users/' + u.id, body).then(function (j) {
+      if (!j || !j.ok) { say($('dmsg'), (j && j.error) || 'Could not save.'); return; }
+      if (done) done();
+      loadStats(); load().then(function () { var n = ST.users.find(function (x) { return x.id === u.id; }); if (n && ST.cur === u) { ST.cur = n; var s = status(n); $('dState').replaceChildren(h('span', { cls: 'st ' + s, text: LABEL[s] })); } });
+    });
+  }
+  $('dSave').addEventListener('click', function () {
+    var u = ST.cur; if (!u) return;
+    var exp = $('dNever').checked ? null : endOfDay($('dDate').value);
+    if (!$('dNever').checked && exp == null) return say($('dmsg'), 'Choose a date or tick No expiry.');
+    var body = { expires: exp, note: $('dNote').value.trim() };
+    if (u.username !== ST.me) { body.disabled = $('dDisabled').checked; body.role = $('dRole').value; }
+    update(body, function () { say($('dmsg'), 'Saved.' + (exp != null && exp <= Date.now() / 1000 ? ' The date has passed, so the account is expired and was signed out.' : ''), 'ok'); });
+  });
+  $('dGen').addEventListener('click', function () { $('dPass').value = gen(); });
+  $('dSetPass').addEventListener('click', function () {
+    var u = ST.cur, p = $('dPass').value; if (!u) return;
+    if (p.length < 8) return say($('dmsg'), 'The password needs at least 8 characters (or press Generate).');
+    update({ password: p }, function () {
+      say($('dmsg'), 'Password changed' + (u.username === ST.me ? '.' : '; the account was signed out everywhere.'), 'ok');
+      $('dShareText').textContent = details(u.username, p, u.expires); $('dShare').hidden = false;
+    });
+  });
+  $('dShareCopy').addEventListener('click', function () { copy($('dShareText').textContent); });
+  $('dKick').addEventListener('click', function () {
+    var u = ST.cur; if (!u) return;
+    api('POST', '/api/admin/users/' + u.id + '/logout', {}).then(function (j) {
+      if (!j || !j.ok) return say($('dmsg'), (j && j.error) || 'Could not sign out.');
+      say($('dmsg'), u.username + ' was signed out' + (j.closed ? ' (' + j.closed + ' open page' + (j.closed > 1 ? 's' : '') + ' closed).' : '.'), 'ok');
+      loadStats(); load();
+    });
+  });
+  $('dDelete').addEventListener('click', function () {
+    var u = ST.cur; if (!u) return;
+    if (!confirm('Delete ' + u.username + ' and its sign-in history? This cannot be undone.')) return;
+    api('DELETE', '/api/admin/users/' + u.id).then(function (j) {
+      if (!j || !j.ok) return say($('dmsg'), (j && j.error) || 'Could not delete.');
+      closeDlg(); toast(u.username + ' deleted'); loadStats(); load();
+    });
+  });
+
+  period($('cPeriod').children[1]);
+  $('cPass').value = gen();
+  loadStats(); load();
+})();
+</script>
+</body>
+</html>

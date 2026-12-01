@@ -3,7 +3,8 @@
 // mode, N, share reaching TP1, average R (expectancy), profit factor and maximum drawdown in R, separately for
 // the development period and the holdout period, under a $0.20 and a $0.30 spread.
 //
-//   node replay/setups.js                                   the live Cloudflare candle store (/api/history)
+//   AURUM_COOKIE='aurum_session=…' node replay/setups.js    the live Cloudflare candle store (/api/history; it needs a
+//                                                           signed-in session: copy the cookie from the browser)
 //   node replay/setups.js --csv XAUUSD_M5.csv [--tz-offset 2 | --tz-name Europe/Athens] [--split 2024-01-01] [--out report.md]
 //
 // The CSV holds 5-minute XAUUSD candles: time,open,high,low,close[,volume], where time is ISO, unix seconds, or
@@ -71,7 +72,12 @@ function daily(B) {
 }
 async function fromStore() {
   const base = 'https://aurum-xau-live.nisarahmed0699.workers.dev/api/history?limit=5000&tf=';
-  const get = async tf => (await (await fetch(base + tf)).json()).bars.map(L.bqRow).filter(Boolean).filter(b => !b.open).sort((a, b) => a.t - b.t);
+  const headers = process.env.AURUM_COOKIE ? { cookie: process.env.AURUM_COOKIE } : {};
+  const get = async tf => {
+    const r = await fetch(base + tf, { headers });
+    if (r.status === 401) throw new Error('the candle store needs a signed-in session: set AURUM_COOKIE to the aurum_session cookie of a signed-in browser');
+    return (await r.json()).bars.map(L.bqRow).filter(Boolean).filter(b => !b.open).sort((a, b) => a.t - b.t);
+  };
   const s = { '5m': await get('5m'), '15m': await get('15m'), '1H': await get('1h'), '4H': await get('4h'), '1D': L.mergeSundays(await get('1d')) };
   return s;
 }

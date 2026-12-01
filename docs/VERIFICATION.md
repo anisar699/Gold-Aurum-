@@ -104,7 +104,8 @@ Candles: 5m 72312 (2023-05-31 → 2024-05-31), 15m 24104 (2023-05-31 → 2024-05
 
 ## Real candles: the Cloudflare store
 
-Too few trades for anything but a smoke test.
+Too few trades for anything but a smoke test. The store needs a signed-in session since accounts were added:
+`AURUM_COOKIE='aurum_session=…' npm run replay` (copy the cookie from a signed-in browser).
 
 ### Cloudflare candle store, 30 Nov 2026
 

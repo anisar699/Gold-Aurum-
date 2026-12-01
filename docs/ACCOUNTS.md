@@ -1,0 +1,120 @@
+# Accounts and sign-in (Cloudflare site)
+
+The live chart (https://aurum-xau-live.nisarahmed0699.workers.dev/) is only for signed-in users. The admin creates
+every account with a username, a password and an access period. One account works on one device at a time.
+Everything runs on the Cloudflare Workers Free plan; there is no extra cost.
+
+## Admin guide (Roman Urdu)
+
+**Pehli dafa (sirf ek baar):** `/setup` kholein. Wahan setup code daalein (jo aapko diya gaya hai), phir admin ka
+username aur password chunein. Admin ban jane ke baad `/setup` band ho jata hai.
+
+**Naya user banana:** `/admin` kholein → *New account*:
+1. Username likhein (3–32 harf: a–z, 0–9, `.`, `-`, `_`; space nahi).
+2. Password: *Generate* dabayein (12 harf ka mazboot password) ya khud likhein (kam az kam 8 harf).
+3. Access period chunein (7 din, 1/3/6 mahine, 1 saal, ya No expiry), ya neeche khud date chunein. Access us din
+   ke aakhir tak chalta hai.
+4. Note (naam, phone, plan) sirf aap dekhte hain.
+5. *Create account* dabayein. Neeche link, username, password aur date wala message ban jata hai. *Copy details*
+   dabayein aur WhatsApp par bhej dein.
+
+**User manage karna:** list mein *Manage* dabayein:
+- **+7 days / +1 month / +3 months / +1 year**: purani end date mein mazeed waqt jorta hai (agar date guzar chuki
+  ho to aaj se). Phir *Save changes* dabayein.
+- **No expiry**: kabhi expire nahi hoga.
+- **Disabled**: user sign in nahi kar sakta, aur khuli hui site foran band ho jati hai.
+- **New password → Set**: naya password lagta hai aur user har jagah se sign out ho jata hai.
+- **Sign out now**: user ko foran sign out karta hai (account chalta rehta hai).
+- **Delete account**: account aur uski sign-in history hamesha ke liye mit jati hai.
+- **Sign-in history**: kab, kis IP aur kis browser se login hua, aur ghalat password ki koshishein.
+
+**Upar ke dabbe:** All, Active, Expiring in 7 days, Expired, Disabled. Kisi par click karein to list usi tarah
+filter ho jati hai. Search mein username ya note ka koi hissa likhein.
+
+**Ek waqt mein ek device:** user doosre phone ya computer par login kare to pehle wala device 1–2 second mein
+sign-in page par chala jata hai, aur wahan likha aata hai ke account doosri jagah khula hai.
+
+**Expiry:** date guzarte hi user ki khuli hui site band ho jati hai aur wo dobara sign in nahi kar sakta. Date
+barhane ke baad user dobara sign in kar leta hai.
+
+**Galat password:** 5 dafa ghalat password par account 15 minute ke liye lock ho jata hai. Admin naya password
+laga de to lock foran khul jata hai.
+
+## How it works
+
+| Part | Where |
+|---|---|
+| Router, sign-in, admin API, page serving, candle history | `worker/index.mjs` |
+| Passwords, session cookie, validation, account SQL | `worker/auth.mjs` |
+| One Durable Object per user, holding its open pages | `worker/session-hub.mjs` (`SessionHub`) |
+| Security headers (CSP from each page's inline script hash) | `worker/security.mjs` (also used by the build) |
+| Pages | `web/xau-live.html` → `dist/app.html`, `web/login.html`, `web/admin.html` (`node web/tools/build_site.mjs`) |
+| Config | `wrangler.jsonc`: `assets.run_worker_first` (every request passes the session check), the `SESSIONS` Durable Object binding with its SQLite migration, D1 `DB` |
+
+- **Nothing without a session.** Every request runs the Worker first. `/` serves the chart only to a signed-in user
+  (otherwise a redirect to `/login`). The Worker adds `<meta name="aurum-account">` (username, role, access end) to
+  `<head>`, and the page's inline script and its CSP hash stay unchanged. `/api/history` needs a session.
+  `/api/history/status`, `/admin` and `/api/admin/*` need the admin role. Unknown paths are 404, and the asset files
+  are not reachable by name.
+- **Passwords** are stored as PBKDF2-SHA256 with a random 16-byte salt and 20,000 iterations (about 3 ms, inside the
+  Free plan's 10 ms CPU per request). The admin page generates 12-character random passwords by default; long random
+  passwords are what really protect a leaked table. An unknown username costs the same work as a wrong password.
+  Five wrong passwords lock the account for 15 minutes. Repeated failures from one address (20 within 15 minutes) are
+  slowed down per Worker instance.
+- **Sessions.** The cookie `aurum_session=<user id>.<random 256-bit token>` is HttpOnly, SameSite=Lax, Secure on
+  https, and lasts 30 days. The users table keeps only the token's SHA-256 (`sid`) and when it was issued. A new
+  login replaces `sid`, so the older device's cookie stops matching on its next request. Its open page is also told
+  at once: the page keeps a WebSocket to `/api/session/ws`, which the Worker hands to the user's `SessionHub` after
+  checking the cookie. On a login the hub sends `{type:"logout", reason:"other-device"}` to every socket of another
+  session and closes it (code 4001). The same happens on disable (`disabled`), password change (`password`),
+  "Sign out now" (`admin`) and an expiry set in the past (`expired`). The page then goes to `/login?r=<reason>`,
+  which shows the reason. If its socket drops, the page reconnects. If the server then refuses the socket, the page
+  asks `/api/session` why.
+- **Forgery.** POST, DELETE and the socket must come from the site's own origin, and posts must be JSON (no
+  cross-site form can send that). Together with SameSite=Lax cookies this closes cross-site request forgery. Pages
+  send `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+- **First admin.** `/setup` works only while no admin exists, and only with the Worker secret `SETUP_TOKEN`. Set the
+  secret in the Cloudflare dashboard (Worker → Settings → Variables and Secrets) or with the API. Once an admin
+  exists, `/setup` redirects to `/login`. The secret can be deleted afterwards.
+- **Tables** (in the existing D1 database `aurum-history`, created on first use): `users` (username unique, case-
+  insensitive; role `user`/`admin`; `expires` as unix seconds or NULL; `disabled`; `note`; session hash; last login,
+  address and browser; failure count and lock) and `logins` (every attempt with its result and reason, kept 90 days,
+  trimmed by the daily cron).
+
+## Free-plan budget
+
+| Limit (per day) | Use | Room |
+|---|---|---|
+| Worker requests 100,000 | about 9 per page visit (page, session socket, 7 history timeframes) + 2 per reconnect | about 10,000 visits a day |
+| Durable Object requests 100,000 | 1 per page visit or reconnect, 1 per login | far more than the Worker limit |
+| D1 rows read 5,000,000 | about 16 per visit (session checks + one snapshot row per timeframe), the cron about 1,000 per run | hundreds of thousands of visits |
+| D1 rows written 100,000 | 2 per login, the cron's changed candles + 7 snapshot rows per run | ample |
+
+The keep-alive ping every 30 s is answered by the hub's auto-response without waking it, and Cloudflare does not
+bill it. The candle history used to read up to 8,400 rows per visit; it now serves one ready-made row per
+timeframe (`snap`), which the cron updates with each run's changes and rebuilds daily.
+
+If the site outgrows the Free plan (well over 1,000 daily users opening the chart several times each), Workers Paid
+($5 a month) includes 10 million requests.
+
+## Limits
+
+- One device at a time is enforced, but sharing a password is not prevented: the account then works on one device
+  at a time, and the sign-in history shows the addresses.
+- The chart's live prices come from biquote.io directly to the browser. Sign-in protects this site (the page, its
+  analysis code and the history store), not biquote's public feed. A signed-in user could save the page. A saved
+  copy has no session and no stored history, but would still draw biquote's live candles.
+- The Claude artifact copy of the chart (snapshot data, no live feed) is a separate public link and has no sign-in.
+  Unpublish it if it should not be public.
+
+## Tests
+
+- `web/tests/worker.test.js`: password hashing and verification, the cookie, the session rules (other device,
+  expired, disabled, 30 days), username and password rules, and the account SQL on SQLite (list filters, search,
+  stats, unique names, delete). Also the history snapshot merge.
+- `web/tests/browser/account.js`: the chart page's account bar. It checks the logout message, a refused socket, an
+  expiry in the past, Sign out, and no account at all.
+- `web/tests/browser/site.js`: the three pages under their own CSP, and the sign-in page's messages and request.
+- `npm run worker-dev`: the real Worker under `wrangler dev` with local D1 and Durable Objects. It covers setup,
+  sign-in, lockout, history from the snapshot, the admin API, the one-device rule over the session socket and in a
+  browser, expiry, disable, and cross-site refusal.

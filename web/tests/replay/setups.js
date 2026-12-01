@@ -71,7 +71,7 @@ function daily(B) {
   return out;
 }
 async function fromStore() {
-  const base = 'https://aurum-xau-live.nisarahmed0699.workers.dev/api/history?limit=5000&tf=';
+  const base = (process.env.AURUM_SITE || 'https://xauusdterminal.com') + '/api/history?limit=5000&tf=';
   const headers = process.env.AURUM_COOKIE ? { cookie: process.env.AURUM_COOKIE } : {};
   const get = async tf => {
     const r = await fetch(base + tf, { headers });

@@ -22,7 +22,7 @@
 // Durable Object request; D1 reads about 16 rows per visit. Keep-alive pings on the socket are free.
 import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, toBiquote, readQuery, mergeSnapshot } from './history.mjs';
 import * as A from './auth.mjs';
-import { pageHeaders } from './security.mjs';
+import { pageHeaders, canonicalRedirect } from './security.mjs';
 import * as P from './perf.mjs';
 import { cleanSite, parseSite, publicSite } from './site.mjs';
 import * as Pay from './pay.mjs';
@@ -489,6 +489,8 @@ async function adminOrders(request, env, url) {
 // ---------------------------------------------------------------- router -----------------------------------
 async function route(request, env, ctx) {
   const url = new URL(request.url), path = url.pathname, m = request.method, get = m === 'GET' || m === 'HEAD';
+  const main = canonicalRedirect(url, m, env.CANONICAL_HOST);
+  if (main) return new Response(null, { status: 301, headers: { location: main, 'cache-control': 'public, max-age=86400' } });
   await ensureSchema(env);
   if (path.startsWith('/api/')) {
     if (path === '/api/login' && m === 'POST') return login(request, env, ctx, url);

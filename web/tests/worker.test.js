@@ -298,5 +298,18 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       !!Si2.cleanSite({ pay: { enabled: true, trc20: 'Tbad' } }).error && !!Si2.cleanSite({ plans: [{ name: 'P', price: '$1', usd: 5 }] }).error &&
       !!Si2.cleanSite({ plans: [{ name: 'P', price: '$1' }], pay: { enabled: true, trc20: TRON } }).error);
   }
+
+  // ---- the main domain: other addresses send page visits there ----
+  {
+    const Sec = await import(path.resolve(__dirname, '../../worker/security.mjs'));
+    const R = (u, m = 'GET') => Sec.canonicalRedirect(new URL(u), m, 'xauusdterminal.com');
+    ok('page visits on the workers.dev address or www. go to the main domain, same path and query',
+      R('https://aurum-xau-live.nisarahmed0699.workers.dev/pay/abc?x=1') === 'https://xauusdterminal.com/pay/abc?x=1' &&
+      R('https://www.xauusdterminal.com/') === 'https://xauusdterminal.com/' && R('https://www.xauusdterminal.com/login', 'HEAD') === 'https://xauusdterminal.com/login');
+    ok('the main domain itself, API calls, posts, local testing and an unset main domain are not redirected',
+      R('https://xauusdterminal.com/') === null && R('https://aurum-xau-live.nisarahmed0699.workers.dev/api/history?tf=15m') === null &&
+      R('https://www.xauusdterminal.com/api/login', 'POST') === null && R('https://www.xauusdterminal.com/x', 'POST') === null && R('http://127.0.0.1:8787/') === null &&
+      Sec.canonicalRedirect(new URL('https://a.workers.dev/'), 'GET', undefined) === null && R('https://evil.example/') === null);
+  }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

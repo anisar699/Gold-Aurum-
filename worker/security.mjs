@@ -44,6 +44,15 @@ export const HARDENING = {
   'X-Frame-Options': 'DENY'
 };
 
+// the site's other addresses (the workers.dev address, www.) send page visits to the main domain, same path; API
+// calls and the session socket are left alone, so a page already open on an old address keeps working until reloaded
+export function canonicalRedirect(url, method, canonical) {
+  if (!canonical || url.hostname === canonical || (method !== 'GET' && method !== 'HEAD')) return null;
+  if (!(url.hostname === 'www.' + canonical || url.hostname.endsWith('.workers.dev'))) return null;
+  if (url.pathname.startsWith('/api/')) return null;
+  return 'https://' + canonical + url.pathname + url.search;
+}
+
 export async function pageHeaders(html, ws) {
   const hashes = await Promise.all(inlineScripts(html).map(s => sha256(s)));
   return { 'Content-Security-Policy': csp(hashes, ws), ...HARDENING };

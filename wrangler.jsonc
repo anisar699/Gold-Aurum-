@@ -22,5 +22,8 @@
   "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "SessionHub" }, { "name": "PERF", "class_name": "PerfHub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionHub"] }, { "tag": "v2", "new_sqlite_classes": ["PerfHub"] }],
   "triggers": { "crons": ["*/15 * * * *"] },
+  // the main address: the workers.dev address and www. send page visits here (the domains are attached to this Worker
+  // in the dashboard: Settings, Domains & Routes)
+  "vars": { "CANONICAL_HOST": "xauusdterminal.com" },
   "observability": { "enabled": true }
 }

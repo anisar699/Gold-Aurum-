@@ -1,6 +1,6 @@
 # Accounts and sign-in (Cloudflare site)
 
-The live chart (https://aurum-xau-live.nisarahmed0699.workers.dev/) is only for signed-in users; visitors get the
+The live chart (https://xauusdterminal.com/) is only for signed-in users; visitors get the
 public landing page at `/` (see `docs/SALES_FEATURES.md` for the landing page, trials, the performance record, the
 installable app and the daily brief). The admin creates
 every account with a username, a password and an access period. One account works on one device at a time.

@@ -482,7 +482,7 @@ details.sa-more summary:hover { color: var(--fg); }
       <div class="au" aria-hidden="true"><span>79</span><b>Au</b></div>
       <div>
         <div class="sym">XAU/USD</div>
-        <div class="nm">Gold Spot / U.S. Dollar · <span id="srcNote">biquote.io MT5</span></div>
+        <div class="nm">Gold Spot / U.S. Dollar · <span id="srcNote">Live spot feed</span></div>
       </div>
     </div>
     <div class="quote">
@@ -594,7 +594,7 @@ details.sa-more summary:hover { color: var(--fg); }
           <section class="sec" aria-labelledby="saTitle">
             <div class="sa-head"><span class="lbl" id="saTitle">Setup analyzer</span>
               <span class="seg sm" id="saMode" role="group" aria-label="Analyzer mode"><button type="button" data-m="scalp" aria-pressed="false">Scalp</button><button type="button" data-m="intraday" aria-pressed="false">Intraday</button></span></div>
-            <div class="sa-first" id="saFirst" hidden><b>Before you use setups:</b> setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are biquote MID; your broker's prices and spread can differ.<br><button type="button" class="ghost" id="saAck">I understand</button></div>
+            <div class="sa-first" id="saFirst" hidden><b>Before you use setups:</b> setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are spot mid prices; your broker's prices and spread can differ.<br><button type="button" class="ghost" id="saAck">I understand</button></div>
             <div class="sa-state" id="saState" role="status"></div>
             <div class="seg sm sa-views" id="saViews" role="group" aria-label="Setup views"><button type="button" data-v="active" aria-pressed="false">Active</button><button type="button" data-v="liq" aria-pressed="false">Liquidity</button><button type="button" data-v="hist" aria-pressed="false">History</button><button type="button" data-v="stats" aria-pressed="false">Stats</button></div>
             <div id="saBody"></div>
@@ -627,7 +627,7 @@ details.sa-more summary:hover { color: var(--fg); }
                 </fieldset>
               </form>
             </details>
-            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are biquote MID; your broker's prices and spread can differ. No setup type has passed the holdout validation yet, so every type is off until you turn it on, and every setup is marked “Unvalidated”.</p>
+            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are spot mid prices; your broker's prices and spread can differ. No setup type has passed the holdout validation yet, so every type is off until you turn it on, and every setup is marked “Unvalidated”.</p>
           </section>
         </div>
       </div>
@@ -635,7 +635,7 @@ details.sa-more summary:hover { color: var(--fg); }
   </main>
 
   <footer class="statusbar">
-    <span id="feedNote">biquote.io · MetaTrader 5 feed · mid prices, tick volume</span>
+    <span id="feedNote">Spot gold · mid prices · tick volume</span>
     <label>Times in <select id="tz" aria-label="Time zone for chart times"><option value="local" id="tzLocal">Local</option><option value="UTC">UTC</option><option value="Asia/Karachi">PKT</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
     <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
     <span class="end">Analysis aid, not financial advice · Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></span>
@@ -1969,7 +1969,7 @@ details.sa-more summary:hover { color: var(--fg); }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rgba(C.fg, 0.035);
     ctx.font = '700 ' + Math.round(clamp(W / 8, 40, 110)) + 'px ' + DISPLAY; ctx.fillText('XAUUSD', W / 2, H / 2 - 8);
     ctx.font = '600 ' + Math.round(clamp(W / 32, 13, 24)) + 'px ' + DISPLAY;
-    ctx.fillText(S.tf + '  ·  BIQUOTE.IO', W / 2, H / 2 + clamp(W / 14, 34, 64));
+    ctx.fillText(S.tf + '  ·  AURUM XAU LIVE', W / 2, H / 2 + clamp(W / 14, 34, 64));
     ctx.restore();
     // detail heatmap (optional): every still-open leveraged cohort as a faint line
     if (S.on.heatx) {
@@ -3100,7 +3100,7 @@ details.sa-more summary:hover { color: var(--fg); }
     if (!S.src) return;
     if (navigator.onLine === false) { setStatus('offline', 'Offline'); put('age', S.tick ? 'last quote ' + dayTime(S.tick.ts) : ''); return; }
     var wait = Math.ceil((net.coolUntil - Date.now()) / 1000);
-    var stale = (S.stale[S.tf] ? ' · history refresh failed' : '') + (wait > 0 ? ' · biquote asked us to wait, retry in ' + wait + 's' : ''), recv = S.tick ? 'quote ' + ago(mono() - S.tick.recv) : '';
+    var stale = (S.stale[S.tf] ? ' · history refresh failed' : '') + (wait > 0 ? ' · the feed asked us to wait, retry in ' + wait + 's' : ''), recv = S.tick ? 'quote ' + ago(mono() - S.tick.recv) : '';
     if (S.market === 'closed') { setStatus('closed', 'Market closed'); put('age', (S.tick ? 'last ' + dayTime(S.tick.ts) : '') + stale); return; }
     if (!S.hubUp) { if (S.hubEver) setStatus('offline', 'Reconnecting'); else setStatus('connecting', 'Connecting'); put('age', recv + stale); return; }
     if (!liveNow()) { setStatus('delayed', 'Waiting for ticks'); put('age', recv + stale); return; }
@@ -3419,7 +3419,7 @@ details.sa-more summary:hover { color: var(--fg); }
     S.src = 'cache'; S.cacheAt = +c.at || 0;
     if (!S.bars[S.tf]) { S.tf = TFK.find(function (k) { return S.bars[k]; }); selectTfButtons(); }
     var bn = $('banner');
-    bn.innerHTML = '<span class="ic"></span><span><b>Offline.</b> Showing candles saved ' + esc(dayTime(S.cacheAt)) + '. Reconnecting to biquote.io every 20 s.</span><button class="x" type="button" aria-label="Dismiss">×</button>';
+    bn.innerHTML = '<span class="ic"></span><span><b>Offline.</b> Showing candles saved ' + esc(dayTime(S.cacheAt)) + '. Reconnecting to the live feed every 20 s.</span><button class="x" type="button" aria-label="Dismiss">×</button>';
     bn.hidden = false; bn.querySelector('.x').addEventListener('click', function () { bn.hidden = true; });
     tickStatus(); recompute(true); fitRecent(); showChart();
     return true;
@@ -3461,10 +3461,10 @@ details.sa-more summary:hover { color: var(--fg); }
       var ok = commitBars(tf, r);
       if (ok && !S.src) startLive();
       if (S.tf !== tf) return;
-      if (ok) go(); else chartMessage('biquote returned too few ' + tf + ' candles to analyse.<br><button class="iconbtn" id="retryTf" type="button">Try again</button>');
+      if (ok) go(); else chartMessage('The feed returned too few ' + tf + ' candles to analyse.<br><button class="iconbtn" id="retryTf" type="button">Try again</button>');
     }).catch(function (e) {
       if (e.superseded) return;
-      if (S.tf === tf && !have) chartMessage('Couldn’t load ' + tf + ' candles from biquote.io' + (e.cooldown ? ' (it asked us to wait a moment)' : e.offline ? ' (this device is offline)' : '') + '.<br><button class="iconbtn" id="retryTf" type="button">Try again</button>');
+      if (S.tf === tf && !have) chartMessage('Couldn’t load ' + tf + ' candles from the live feed' + (e.cooldown ? ' (it asked us to wait a moment)' : e.offline ? ' (this device is offline)' : '') + '.<br><button class="iconbtn" id="retryTf" type="button">Try again</button>');
     });
     subCandles();
   }
@@ -3496,7 +3496,7 @@ details.sa-more summary:hover { color: var(--fg); }
     clearTimeout(bootRetry);
     var tf = S.tf;   // the timeframe this request is for, whatever is selected when it returns
     setStatus('connecting', 'Connecting'); $('loading').hidden = false;
-    $('loadingText').textContent = 'Connecting to biquote.io…';
+    $('loadingText').textContent = 'Connecting to the live feed…';
     fetchBars(tf).then(function (r) {
       // back online after showing saved candles: start clean, so every viewer analyses the same provider window
       if (S.src === 'cache') { S.bars = {}; S.src = null; $('banner').hidden = true; }
@@ -3519,7 +3519,7 @@ details.sa-more summary:hover { color: var(--fg); }
       var q = parseQuote(j.quote); if (q) { takeQuote(q); if (j.quote.marketState) S.market = String(j.quote.marketState); quoteIntoBars(); }
       tickStatus();
       if (!S.bars[S.tf] || S.bars[S.tf].length < 30) { S.tf = TFK.find(function (k) { return S.bars[k] && S.bars[k].length >= 30; }) || S.tf; selectTfButtons(); }
-      $('srcNote').textContent = 'biquote.io · MT5 feed · snapshot';
+      $('srcNote').textContent = 'Saved snapshot';
       var bn = $('banner');
       bn.innerHTML = '<span class="ic"></span><span><b>Snapshot · ' + dayTime(S.snapAt) + '.</b> Claude’s viewer blocks live market connections, so this copy can’t stream.</span>' +
         '<a class="go" href="' + LIVE_URL + '" target="_blank" rel="noopener">Open live chart ↗</a><button class="x" type="button" aria-label="Dismiss">×</button>';
@@ -3531,7 +3531,7 @@ details.sa-more summary:hover { color: var(--fg); }
       // candles saved on an earlier visit meanwhile
       if (showCache()) { bootRetry = setTimeout(boot, 20000); return; }
       setStatus('offline', 'Offline');
-      $('loadingText').innerHTML = 'Couldn’t reach biquote.io from this network. Retrying in 20 s.<br><button class="iconbtn" id="retry" type="button">Try again now</button>';
+      $('loadingText').innerHTML = 'Couldn’t reach the live feed from this network. Retrying in 20 s.<br><button class="iconbtn" id="retry" type="button">Try again now</button>';
       $('retry').addEventListener('click', function () { net.coolUntil = 0; boot(); });
       bootRetry = setTimeout(boot, 20000);
     });

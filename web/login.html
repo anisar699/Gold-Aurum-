@@ -113,7 +113,7 @@ input:focus-visible { outline: none; }
   var q = new URLSearchParams(location.search);
   var REASONS = {
     'other-device': 'Your account was signed in on another device, so this one was signed out.',
-    'expired': 'Your access has expired. Contact the admin to renew it.',
+    'expired': 'Your access has expired. Renew it to keep using the terminal.',
     'disabled': 'Your account is disabled. Contact the admin.',
     'timeout': 'Your session ended after 30 days. Please sign in again.',
     'password': 'Your password was changed. Please sign in with the new one.',
@@ -140,6 +140,11 @@ input:focus-visible { outline: none; }
   // ---- sign in ----
   var r = q.get('r');
   if (r && REASONS[r]) say($('msg'), REASONS[r], r === 'logged-out' ? 'info' : 'err');
+  // an expired account renews itself with USDT (when payments are on, the checkout says so otherwise)
+  if (r === 'expired') {
+    var a = document.createElement('a'); a.href = '/pay?renew=1'; a.textContent = 'Renew with USDT';
+    $('msg').appendChild(document.createTextNode(' ')); $('msg').appendChild(a);
+  }
   $('signin').addEventListener('submit', function (e) {
     e.preventDefault();
     var u = $('user').value.trim(), p = $('pass').value;
@@ -150,6 +155,10 @@ input:focus-visible { outline: none; }
       if (j && j.ok) { location.replace(next); return; }
       $('go').disabled = false; $('go').textContent = 'Sign in';
       say($('msg'), (j && j.error) || 'Could not sign in.');
+      if (j && j.reason === 'expired') {
+        var a = document.createElement('a'); a.href = '/pay?renew=1&u=' + encodeURIComponent(u); a.textContent = 'Renew with USDT';
+        $('msg').appendChild(document.createTextNode(' ')); $('msg').appendChild(a);
+      }
       $('pass').value = ''; $('pass').focus();
     });
   });

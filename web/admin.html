@@ -102,6 +102,14 @@ td .note, td .sub { color: var(--muted); font-size: 12px; margin-top: 2px; overf
 .planed { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0 0 10px; background: var(--panel); }
 .planed .row input { min-width: 0; }
 .planed textarea { min-height: 70px; }
+.paybox { border-top: 1px solid var(--line); margin: 6px 0 14px; padding-top: 14px; }
+#ordersCard { margin-top: 18px; }
+#oFilter { align-items: center; }
+.st.pending { color: var(--gold-soft); border-color: var(--gold-deep); background: rgba(212,175,55,.08); }
+.st.paid { color: #9be0d8; border-color: rgba(38,166,154,.45); background: rgba(38,166,154,.08); }
+.st.review { color: #ffd59a; border-color: rgba(255,167,38,.45); background: rgba(255,167,38,.08); }
+.st.cancelled { color: var(--muted); border-color: var(--line); background: var(--panel); }
+td .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 #siteCard { margin-top: 18px; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--up); margin-right: 6px; vertical-align: 1px; }
 .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; color: var(--muted); font-size: 12px; }
@@ -217,7 +225,14 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
       <div>
         <label><span>WhatsApp number (country code + number, digits only)</span><input id="sWa" inputmode="numeric" placeholder="e.g. 923001234567" maxlength="20"></label>
         <label class="check"><input id="sTrial" type="checkbox" checked> Show "Start 1-day free trial" buttons</label>
-        <button class="btn gold" id="sSave" type="button">Save landing page</button>
+        <div class="paybox">
+          <span class="lbl">USDT payments (automatic accounts)</span>
+          <label class="check"><input id="pOn" type="checkbox"> Accept USDT: customers pay and get their account (or renewal) automatically</label>
+          <label><span>USDT TRC20 address (Tron, starts with T)</span><input id="pTrc" class="mono" spellcheck="false" maxlength="34" placeholder="T…"></label>
+          <label><span>USDT BEP20 address (BNB Smart Chain, starts with 0x)</span><input id="pBep" class="mono" spellcheck="false" maxlength="42" placeholder="0x…"></label>
+          <p class="hint">Use addresses of your own wallet (Binance Web3 Wallet or Trust Wallet), not an exchange deposit address: a transfer between exchange accounts can stay inside the exchange, where the site cannot see it. Copy and paste the address, then send yourself a small test payment first. Give each plan a USDT price and days of access (right).</p>
+        </div>
+        <button class="btn gold" id="sSave" type="button">Save landing page and payments</button>
       </div>
       <div>
         <span class="lbl">Plans (up to 4; leave empty to show "Ask on WhatsApp")</span>
@@ -225,6 +240,24 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
         <button class="btn sm" id="planAdd" type="button">Add a plan</button>
       </div>
     </div>
+  </section>
+
+  <section class="card" id="ordersCard">
+    <h2>USDT orders</h2>
+    <div class="chips" id="oFilter" role="group" aria-label="Show orders">
+      <button class="chip" type="button" data-o="all" aria-pressed="true">All</button>
+      <button class="chip" type="button" data-o="pending" aria-pressed="false">Waiting</button>
+      <button class="chip" type="button" data-o="paid" aria-pressed="false">Paid</button>
+      <button class="chip" type="button" data-o="review" aria-pressed="false">To check</button>
+      <button class="chip" type="button" data-o="expired" aria-pressed="false">Expired</button>
+      <button class="btn sm" id="oReload" type="button" style="margin-left:auto">Refresh</button>
+    </div>
+    <p class="msg" id="omsg" role="alert" hidden></p>
+    <table>
+      <thead><tr><th>Time</th><th>Account</th><th>Plan</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+      <tbody id="oRows"></tbody>
+    </table>
+    <div class="pager"><span id="oRange"></span><span><button class="btn sm" id="oPrev" type="button">Previous</button> <button class="btn sm" id="oNext" type="button">Next</button></span></div>
   </section>
 </div>
 
@@ -512,11 +545,21 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
       h('div', { cls: 'row' }, [h('input', { 'data-k': 'name', placeholder: 'Plan name (e.g. Monthly)', maxlength: '40' }), h('input', { 'data-k': 'price', placeholder: 'Price (e.g. $10)', maxlength: '30' }),
         h('input', { 'data-k': 'period', placeholder: 'per month', maxlength: '30' })]),
       h('textarea', { 'data-k': 'features', placeholder: 'One feature per line (up to 8)', style: 'margin-top:8px' }),
+      h('div', { cls: 'row', style: 'margin-top:8px' }, [h('input', { 'data-k': 'usd', placeholder: 'USDT price (e.g. 10)', inputmode: 'decimal', maxlength: '9' }),
+        h('input', { 'data-k': 'days', placeholder: 'Days of access (e.g. 30)', inputmode: 'numeric', maxlength: '4' })]),
       h('div', { cls: 'row', style: 'margin-top:8px;justify-content:space-between' }, [h('label', { cls: 'check', style: 'margin:0' }, [h('input', { type: 'checkbox', 'data-k': 'best' }), ' Most popular']),
         h('button', { cls: 'btn sm danger', type: 'button', text: 'Remove' })])
     ]);
     box.querySelector('[data-k=name]').value = p.name; box.querySelector('[data-k=price]').value = p.price; box.querySelector('[data-k=period]').value = p.period || '';
     box.querySelector('[data-k=features]').value = (p.features || []).join('\n'); box.querySelector('[data-k=best]').checked = !!p.best;
+    box.querySelector('[data-k=usd]').value = p.usd != null ? p.usd : ''; box.querySelector('[data-k=days]').value = p.days != null ? p.days : '';
+    // first time: the USDT price and days follow the displayed price and period ("$10", "per month" -> 10, 30)
+    if (p.usd == null && p.days == null) {
+      var m = /(\d+(?:\.\d+)?)/.exec(p.price || ''), per = String(p.period || '').toLowerCase();
+      if (m && /\$|usd|usdt/i.test(p.price)) box.querySelector('[data-k=usd]').value = m[1];
+      var d = /year|annual/.test(per) ? 365 : /6 ?month|half/.test(per) ? 182 : /3 ?month|quarter/.test(per) ? 90 : /month/.test(per) ? 30 : /week/.test(per) ? 7 : '';
+      if (m && d) box.querySelector('[data-k=days]').value = d;
+    }
     box.querySelector('button').addEventListener('click', function () { box.remove(); $('planAdd').disabled = false; });
     $('plansEd').appendChild(box);
     $('planAdd').disabled = $('plansEd').children.length >= 4;
@@ -525,24 +568,76 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   api('GET', '/api/admin/settings').then(function (j) {
     if (!j || !j.ok) return;
     $('sWa').value = j.site.whatsapp || ''; $('sTrial').checked = j.site.trial !== false;
+    var pay = j.site.pay || {}; $('pOn').checked = !!pay.enabled; $('pTrc').value = pay.trc20 || ''; $('pBep').value = pay.bep20 || '';
     (j.site.plans || []).forEach(planEditor);
   });
   $('sSave').addEventListener('click', function () {
     var plans = Array.prototype.map.call($('plansEd').children, function (b) {
       var v = function (k) { return b.querySelector('[data-k=' + k + ']').value.trim(); };
-      return { name: v('name'), price: v('price'), period: v('period'), features: v('features').split('\n'), best: b.querySelector('[data-k=best]').checked };
+      return { name: v('name'), price: v('price'), period: v('period'), features: v('features').split('\n'), best: b.querySelector('[data-k=best]').checked,
+        usd: v('usd') === '' ? null : +v('usd'), days: v('days') === '' ? null : +v('days') };
     }).filter(function (p) { return p.name || p.price; });
     $('sSave').disabled = true;
-    api('POST', '/api/admin/settings', { whatsapp: $('sWa').value.trim(), trial: $('sTrial').checked, plans: plans }).then(function (j) {
+    api('POST', '/api/admin/settings', { whatsapp: $('sWa').value.trim(), trial: $('sTrial').checked, plans: plans,
+      pay: { enabled: $('pOn').checked, trc20: $('pTrc').value.trim(), bep20: $('pBep').value.trim() } }).then(function (j) {
       $('sSave').disabled = false;
       if (!j || !j.ok) return say($('smsg'), (j && j.error) || 'Could not save.');
       say($('smsg'), 'Saved. The home page shows it within a minute.', 'ok');
     });
   });
 
+  // ---- USDT orders ----
+  var OS = { status: 'all', offset: 0 }, OLBL = { pending: 'Waiting', paid: 'Paid', review: 'To check', expired: 'Expired', cancelled: 'Cancelled', paying: 'Processing' };
+  function loadOrders() {
+    return api('GET', '/api/admin/orders?status=' + OS.status + '&offset=' + OS.offset).then(function (j) {
+      if (!j || !j.ok) { $('oRows').replaceChildren(h('tr', null, [h('td', { colspan: '6', cls: 'empty', text: (j && j.error) || 'Could not load orders.' })])); return; }
+      ST.now = j.now;
+      var rows = j.orders.map(function (o) {
+        var acts = [];
+        if (['pending', 'expired', 'review'].indexOf(o.status) >= 0) acts.push(h('button', { cls: 'btn sm', type: 'button', 'data-act': 'approve', 'data-id': o.id, text: 'Approve' }));
+        if (['pending', 'expired', 'review'].indexOf(o.status) >= 0) acts.push(h('button', { cls: 'btn sm danger', type: 'button', 'data-act': 'cancel', 'data-id': o.id, text: 'Cancel' }));
+        if (o.explorer) { var a = h('a', { cls: 'btn sm', href: o.explorer, target: '_blank', rel: 'noopener', text: 'Transaction' }); acts.push(a); }
+        return h('tr', null, [
+          h('td', { 'data-k': 'Time' }, [h('div', { text: fmtTime(o.created) }), h('div', { cls: 'sub', text: ago(o.created) })]),
+          h('td', { 'data-k': 'Account' }, [h('div', { cls: 'u', text: o.username }), h('div', { cls: 'sub', text: (o.kind === 'new' ? 'new account' : 'renewal') + (o.contact ? ' · ' + o.contact : '') })]),
+          h('td', { 'data-k': 'Plan' }, [h('div', { text: o.plan }), h('div', { cls: 'sub', text: o.days + ' days' })]),
+          h('td', { 'data-k': 'Amount' }, [h('div', { cls: 'mono', text: o.amount + ' USDT' }), h('div', { cls: 'sub', text: (o.net === 'trc20' ? 'TRC20' : 'BEP20') + (o.received && o.received !== o.amount ? ' · received ' + o.received : '') })]),
+          h('td', { 'data-k': 'Status' }, [h('span', { cls: 'st ' + o.status, text: OLBL[o.status] || o.status }), o.note ? h('div', { cls: 'sub', text: o.note }) : null,
+            o.access_to ? h('div', { cls: 'sub', text: 'access until ' + fmtDate(o.access_to) }) : null]),
+          h('td', null, [h('div', { cls: 'acts' }, acts)])
+        ]);
+      });
+      if (!rows.length) rows = [h('tr', null, [h('td', { colspan: '6', cls: 'empty', text: 'No orders yet.' })])];
+      $('oRows').replaceChildren.apply($('oRows'), rows);
+      $('oRange').textContent = j.orders.length ? (OS.offset + 1) + '–' + (OS.offset + j.orders.length) : '';
+      $('oPrev').disabled = OS.offset <= 0; $('oNext').disabled = j.orders.length < 50;
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#oFilter [data-o]'), function (b) {
+    b.addEventListener('click', function () {
+      OS.status = b.dataset.o; OS.offset = 0;
+      Array.prototype.forEach.call(document.querySelectorAll('#oFilter [data-o]'), function (c) { c.setAttribute('aria-pressed', String(c === b)); });
+      loadOrders();
+    });
+  });
+  $('oReload').addEventListener('click', loadOrders);
+  $('oPrev').addEventListener('click', function () { OS.offset = Math.max(0, OS.offset - 50); loadOrders(); });
+  $('oNext').addEventListener('click', function () { OS.offset += 50; loadOrders(); });
+  $('oRows').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-act]'); if (!b) return;
+    var act = b.dataset.act;
+    if (!confirm(act === 'approve' ? 'Approve this order? The account is created (or renewed) as if the payment had been found. Do this only after checking the payment in your wallet.' : 'Cancel this order?')) return;
+    b.disabled = true;
+    api('POST', '/api/admin/orders/' + b.dataset.id, { action: act }).then(function (j) {
+      if (!j || !j.ok) { say($('omsg'), (j && j.error) || 'Could not do that.'); b.disabled = false; return; }
+      say($('omsg'), act === 'approve' ? 'Order approved: the account is ready.' : 'Order cancelled.', 'ok');
+      loadOrders(); loadStats(); load();
+    });
+  });
+
   period($('cPeriod').children[2]);
   $('cPass').value = gen();
-  loadStats(); load();
+  loadStats(); load(); loadOrders();
 })();
 </script>
 </body>

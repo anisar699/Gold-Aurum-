@@ -102,6 +102,8 @@ h2 { font: 700 clamp(30px, 4vw, 44px)/1.08 var(--font-display); letter-spacing: 
 .plan ul { list-style: none; padding: 0; margin: 18px 0 22px; color: var(--sub); font-size: 14.5px; flex: 1; }
 .plan li { padding: 5px 0; }
 .plan li::before { content: "✓"; color: var(--gold); margin-right: 8px; font-weight: 700; }
+.plan .paynote { color: var(--muted); font-size: 12.5px; margin: 8px 0 12px; text-align: center; }
+.plan .btn.alt { background: none; border-color: var(--line); color: var(--sub); font-weight: 500; font-size: 14px; }
 .trial { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; background: radial-gradient(80% 140% at 0% 0%, rgba(212,175,55,.14), transparent 60%), var(--frame);
   border: 1px solid var(--gold-deep); border-radius: 16px; padding: 32px; }
 .trial h2 { margin: 0 0 6px; }
@@ -213,7 +215,7 @@ footer .wrap { display: grid; gap: 10px; }
 <section id="pricing" class="band">
   <div class="wrap">
     <h2>Plans</h2>
-    <p class="sub">One account, one device at a time. Message us on WhatsApp to get access; your account is ready in minutes.</p>
+    <p class="sub" id="plansSub">One account, one device at a time. Message us on WhatsApp to get access; your account is ready in minutes.</p>
     <div class="plans" id="plans"></div>
   </div>
 </section>
@@ -268,9 +270,10 @@ footer .wrap { display: grid; gap: 10px; }
 
   // plans
   var plans = $('plans');
+  if (site.pay && site.pay.enabled) $('plansSub').textContent = 'One account, one device at a time. Pay with USDT and your account is ready in minutes, or message us on WhatsApp.';
   if (!site.plans || site.plans.length <= 1) plans.classList.add('one');
   if (site.plans && site.plans.length) {
-    site.plans.forEach(function (p) {
+    site.plans.forEach(function (p, i) {
       var best = p.best && site.plans.length > 1;   // "most popular" means something only next to other plans
       var c = el('div', 'plan' + (best || site.plans.length === 1 ? ' best' : ''));
       if (best) c.appendChild(el('span', 'tag', 'Most popular'));
@@ -279,9 +282,17 @@ footer .wrap { display: grid; gap: 10px; }
       if (p.period) c.appendChild(el('div', 'per', p.period));
       var ul = el('ul'); (p.features || []).forEach(function (f) { ul.appendChild(el('li', null, f)); }); c.appendChild(ul);
       var link = wa('Hello! I would like the ' + p.name + (/\bplan$/i.test(p.name) ? '' : ' plan') + ' (' + p.price + (p.period ? ' ' + p.period.toLowerCase() : '') + ') of XAUUSD Terminal.');
-      var b = el('a', 'btn ' + (best || site.plans.length === 1 ? 'gold' : ''), link ? 'Get ' + p.name + ' on WhatsApp' : 'Get ' + p.name);
+      var hi = best || site.plans.length === 1, crypto = site.pay && site.pay.enabled && p.usd && p.days;
+      // with USDT payments on, the plan is bought right here (instant access); WhatsApp stays as the other way
+      if (crypto) {
+        var pb = el('a', 'btn ' + (hi ? 'gold' : ''), 'Pay ' + p.usd + ' USDT · instant access'); pb.href = '/pay?plan=' + i; c.appendChild(pb);
+        var nets = el('p', 'paynote', 'USDT on ' + site.pay.nets.map(function (n) { return n === 'trc20' ? 'TRC20' : 'BEP20'; }).join(' or ') + '. Your account is ready in minutes.');
+        c.appendChild(nets);
+      }
+      var b = el('a', 'btn ' + (hi && !crypto ? 'gold' : '') + (crypto ? ' alt' : ''), link ? (crypto ? 'Or message us on WhatsApp' : 'Get ' + p.name + ' on WhatsApp') : 'Get ' + p.name);
       b.href = link || '/login'; if (link) { b.target = '_blank'; b.rel = 'noopener'; }
-      c.appendChild(b); plans.appendChild(c);
+      if (link || !crypto) c.appendChild(b);
+      plans.appendChild(c);
     });
   } else {
     var c = el('div', 'plan');

@@ -3,6 +3,7 @@
 //   OUTDIR/app.html       the live chart (web/xau-live.html), signed-in users
 //   OUTDIR/home.html      the public landing page (web/home.html), at / for visitors who are not signed in
 //   OUTDIR/perf.html      the public performance record (web/perf.html), at /performance
+//   OUTDIR/pay.html       the USDT checkout (web/pay.html), at /pay and /pay/<order>
 //   OUTDIR/login.html     sign-in and first-admin setup;  OUTDIR/admin.html  the admin page
 //   OUTDIR/offline.html   what the installed app shows without a connection (no script)
 //   OUTDIR/manifest.webmanifest, sw.js, icons/, img/   the installable app and the landing page's pictures
@@ -19,7 +20,7 @@ import { engineModule } from './engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
-const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'perf.html': 'perf.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html' };
+const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'perf.html': 'perf.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html' };
 const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
 
 mkdirSync(out, { recursive: true });

@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Pay with USDT · XAUUSD Terminal</title>
+<meta name="theme-color" content="#100f0c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+<style>
+/* The USDT checkout: choose a plan (new account or renewal) and a network, then pay the exact amount to the address
+   shown. The page follows the order (/api/pay/order/<id>) until the payment confirms, then shows the account. */
+:root {
+  --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
+  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --up: #26a69a; --down: #ef5350; --warn: #ffa726; --trx: #ff4d4f; --bnb: #f0b90b;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: radial-gradient(70% 40% at 50% 0%, rgba(212,175,55,.09), transparent 70%), var(--bg); color: var(--fg); font: 15px/1.55 var(--font-body); -webkit-font-smoothing: antialiased; min-height: 100vh; }
+a { color: inherit; }
+button, input { font: inherit; color: inherit; }
+.wrap { max-width: 640px; margin: 0 auto; padding: 0 max(18px, env(safe-area-inset-left, 0px)) 0 max(18px, env(safe-area-inset-right, 0px)); }
+nav { border-bottom: 1px solid var(--line); }
+nav .wrap { max-width: 1100px; display: flex; align-items: center; gap: 14px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.au { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--gold-deep); display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 30% 20%, rgba(242,210,122,.22), rgba(212,175,55,.05) 60%, transparent); }
+.au b { font: 700 17px/1 var(--font-display); color: var(--gold); }
+.brand span { font: 700 19px/1 var(--font-display); letter-spacing: .06em; }
+nav .right { margin-left: auto; display: flex; gap: 8px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 11px 18px; font: 600 15px/1 var(--font-body); text-decoration: none; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.btn:hover { border-color: #3a3428; }
+.btn.gold { color: #17130a; border-color: var(--gold); background: linear-gradient(180deg, var(--gold-soft), var(--gold)); }
+.btn.sm { padding: 8px 13px; font-size: 13.5px; }
+.btn:disabled { opacity: .6; cursor: progress; }
+.btn.block { width: 100%; }
+h1 { font: 700 clamp(30px, 6vw, 42px)/1.05 var(--font-display); letter-spacing: .02em; margin: 34px 0 8px; }
+.lead { color: var(--sub); margin: 0 0 22px; }
+.card { background: var(--frame); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+.lbl { display: block; color: var(--sub); font-size: 12.5px; font-weight: 600; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .08em; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; margin-bottom: 16px; }
+.tabs button { border: 0; background: none; padding: 10px; border-radius: 7px; cursor: pointer; color: var(--sub); font-weight: 600; }
+.tabs button[aria-pressed="true"] { background: var(--raise); color: var(--gold-soft); box-shadow: inset 0 -2px 0 var(--gold); }
+.choices { display: grid; gap: 8px; }
+.choice { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--gold-deep); box-shadow: 0 0 0 1px rgba(212,175,55,.35); background: rgba(212,175,55,.05); }
+.choice input { accent-color: var(--gold); width: 18px; height: 18px; flex: none; }
+.choice .t { flex: 1; min-width: 0; }
+.choice b { display: block; }
+.choice small { color: var(--muted); }
+.choice .p { font: 700 22px/1 var(--font-display); white-space: nowrap; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+label.f { display: block; margin: 0 0 14px; }
+label.f > span { display: block; margin: 0 0 6px; color: var(--sub); font-size: 13px; font-weight: 500; }
+input[type=text], input[type=password] { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 15px; outline: none; }
+input:focus { border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(212,175,55,.13); }
+input[readonly] { color: var(--sub); }
+.msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; font-size: 14px; border: 1px solid; }
+.msg.err { color: #ffb3b1; background: rgba(239,83,80,.08); border-color: rgba(239,83,80,.35); }
+.msg.ok { color: #9be0d8; background: rgba(38,166,154,.08); border-color: rgba(38,166,154,.35); }
+.msg.info { color: var(--gold-soft); background: rgba(212,175,55,.07); border-color: rgba(212,175,55,.3); }
+.note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+/* the order */
+.amount { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.amount b { font: 600 clamp(30px, 8vw, 40px)/1.1 var(--font-mono); letter-spacing: -.01em; }
+.amount span { color: var(--sub); font-weight: 600; }
+.net { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); margin: 10px 0 0; }
+.addr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.addr code { display: block; font: 600 14px/1.5 var(--font-mono); word-break: break-all; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.qr { width: 156px; height: 156px; background: #fff; border-radius: 10px; padding: 8px; display: grid; place-items: center; }
+.qr img { width: 100%; height: 100%; image-rendering: pixelated; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.warn { color: #ffd59a; background: rgba(255,167,38,.07); border: 1px solid rgba(255,167,38,.35); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; margin-top: 14px; }
+.status { display: flex; align-items: center; gap: 12px; }
+.spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--gold); animation: spin 1s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.timer { margin-left: auto; font: 600 18px/1 var(--font-mono); color: var(--gold-soft); }
+.done { text-align: center; padding: 26px 20px; }
+.done .tick { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 14px; background: rgba(38,166,154,.12); border: 1px solid rgba(38,166,154,.45); color: var(--up); font-size: 32px; }
+.done h2 { font: 700 30px/1.1 var(--font-display); margin: 0 0 8px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; text-align: left; max-width: 380px; margin: 16px auto 20px; font-size: 14.5px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--font-mono); font-weight: 600; word-break: break-all; }
+details { margin-top: 14px; }
+summary { cursor: pointer; color: var(--sub); font-size: 14px; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; font-size: 14px; z-index: 10; }
+footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 520px) { .addr { grid-template-columns: 1fr; } .qr { margin: 0 auto; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>XAUUSD Terminal</span></a>
+  <div class="right"><a class="btn sm" href="/login">Sign in</a></div>
+</div></nav>
+
+<main class="wrap">
+  <!-- step 1: what to buy -->
+  <form id="buy" novalidate>
+    <h1>Get access with USDT</h1>
+    <p class="lead">Pay with USDT on TRC20 or BEP20. Your account is ready as soon as the payment confirms, usually within 1–3 minutes.</p>
+    <p class="msg" id="msg" role="alert" hidden></p>
+    <div class="tabs" role="group" aria-label="What to buy"><button type="button" data-kind="new" aria-pressed="true">New account</button><button type="button" data-kind="renew" aria-pressed="false">Renew my account</button></div>
+    <div class="card">
+      <span class="lbl">Plan</span>
+      <div class="choices" id="plans"></div>
+    </div>
+    <div class="card">
+      <span class="lbl" id="acctLbl">Your account</span>
+      <label class="f"><span id="userLbl">Choose a username</span><input type="text" id="user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="e.g. john.trader"></label>
+      <div id="newOnly">
+        <label class="f"><span>Choose a password (at least 8 characters)</span><input type="password" id="pass" autocomplete="new-password" maxlength="128"></label>
+        <label class="f"><span>Repeat the password</span><input type="password" id="pass2" autocomplete="new-password" maxlength="128"></label>
+      </div>
+      <label class="f" style="margin:0"><span>Email, Telegram or WhatsApp (optional, so we can reach you if anything goes wrong)</span><input type="text" id="contact" maxlength="100"></label>
+    </div>
+    <div class="card">
+      <span class="lbl">Network</span>
+      <div class="choices" id="nets"></div>
+      <p class="note">Send USDT only, on the network you choose here. Coins sent on another network or another token are lost.</p>
+    </div>
+    <button class="btn gold block" id="go" type="submit">Continue to payment</button>
+    <p class="note" id="resume" hidden></p>
+  </form>
+
+  <!-- step 2: the order -->
+  <section id="order" hidden>
+    <h1 id="oTitle">Complete your payment</h1>
+    <p class="lead" id="oLead"></p>
+    <p class="msg" id="omsg" role="alert" hidden></p>
+    <div id="payBox">
+      <div class="card">
+        <span class="lbl">Send exactly</span>
+        <div class="amount"><b id="oAmount"></b><span>USDT</span><button class="btn sm" type="button" data-copy="amount">Copy amount</button></div>
+        <div class="net" id="oNet"></div>
+        <div class="warn" id="oWarn"></div>
+      </div>
+      <div class="card">
+        <span class="lbl">To this address</span>
+        <div class="addr"><div><code id="oAddr"></code><div class="row"><button class="btn sm" type="button" data-copy="address">Copy address</button></div></div><div class="qr" id="oQr" aria-label="QR code of the address"></div></div>
+      </div>
+      <div class="card">
+        <div class="status"><span class="spin" aria-hidden="true"></span><span id="oStatus">Waiting for your payment…</span><span class="timer" id="oTimer" title="Time left"></span></div>
+        <div class="row"><button class="btn sm" type="button" id="check">I have paid: check now</button></div>
+      </div>
+    </div>
+    <div class="card done" id="paidBox" hidden>
+      <div class="tick" aria-hidden="true">✓</div>
+      <h2 id="paidTitle">Payment received</h2>
+      <p class="lead" id="paidLead" style="margin:0"></p>
+      <dl class="kv" id="paidKv"></dl>
+      <a class="btn gold" href="/login" id="paidGo">Sign in</a>
+    </div>
+    <div class="card" id="txBox">
+      <details id="txDetails">
+        <summary id="txSummary">Paid, but it was not detected? Paste your transaction ID</summary>
+        <p class="note">Some exchanges take their fee from the amount, so a slightly different amount arrives. Paste the transaction ID (TxID or hash) from your wallet or exchange and we check that transaction directly.</p>
+        <label class="f" style="margin-top:10px"><span>Transaction ID</span><input type="text" id="txid" spellcheck="false" autocomplete="off" placeholder="e.g. 7c6ac5bd… or 0xca3ea0…"></label>
+        <button class="btn" type="button" id="txGo">Check this transaction</button>
+      </details>
+    </div>
+    <p class="note" id="keep"></p>
+  </section>
+</main>
+<footer><div class="wrap">Payments go straight to our wallet on the blockchain; we never ask for your keys or seed phrase. XAUUSD Terminal is an analysis tool, not financial advice.</div></footer>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function meta(name) { try { var m = document.querySelector('meta[name="' + name + '"]'); return m ? JSON.parse(m.getAttribute('content')) : null; } catch (e) { return null; } }
+  var site = meta('aurum-site') || { plans: [], pay: { enabled: false, nets: [] } }, acct = meta('aurum-account');
+  var q = new URLSearchParams(location.search), NET = {
+    trc20: { name: 'TRC20 · Tron', color: 'var(--trx)', note: 'Fast (about 1 minute). Withdrawing from an exchange costs about 1 USDT in fees.' },
+    bep20: { name: 'BEP20 · BNB Smart Chain', color: 'var(--bnb)', note: 'Fast (under a minute) and the lowest fees.' } };
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function day(s) { var d = new Date(s * 1000); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
+  function say(el, t, kind) { el.textContent = t || ''; el.className = 'msg ' + (kind || 'err'); el.hidden = !t; }
+  var toastT = null;
+  function toast(t) { var e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { e.hidden = true; }, 2500); }
+  function copy(text, what) {
+    var ok = function () { toast(what + ' copied'); }, no = function () { toast('Select it and copy'); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, no); else no(); } catch (e) { no(); }
+  }
+  function api(method, url, body) {
+    var o = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (body) { o.headers['content-type'] = 'application/json'; o.body = JSON.stringify(body); }
+    return fetch(url, o).then(function (r) { return r.json().then(function (j) { j.httpStatus = r.status; return j; }, function () { return { ok: false, error: 'The server answered ' + r.status }; }); },
+      function () { return { ok: false, error: 'No connection. Check the internet and try again.' }; });
+  }
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+
+  // ---------------- step 1 ----------------
+  var kind = 'new', plans = (site.plans || []).map(function (p, i) { return { p: p, i: i }; }).filter(function (x) { return x.p.usd && x.p.days; });
+  if (!site.pay || !site.pay.enabled || !plans.length) {
+    say($('msg'), 'Payments with USDT are not available right now. Message us to get access.', 'info');
+    $('go').disabled = true;
+  }
+  function daysText(d) { return d % 365 === 0 ? (d / 365 === 1 ? '1 year' : d / 365 + ' years') : d % 30 === 0 ? (d / 30 === 1 ? '1 month' : d / 30 + ' months') : d + ' days'; }
+  plans.forEach(function (x, n) {
+    var id = 'plan' + x.i, inp = el('input', { type: 'radio', name: 'plan', id: id, value: String(x.i) });
+    if ((q.get('plan') != null ? +q.get('plan') === x.i : n === 0)) inp.checked = true;
+    $('plans').appendChild(el('label', { class: 'choice', for: id }, [inp, el('span', { class: 't' }, [el('b', { text: x.p.name }), el('small', { text: daysText(x.p.days) + ' of access' })]), el('span', { class: 'p', text: x.p.usd + ' USDT' })]));
+  });
+  if (plans.length && !document.querySelector('input[name=plan]:checked')) document.querySelector('input[name=plan]').checked = true;
+  (site.pay && site.pay.nets || []).forEach(function (net, n) {
+    var id = 'net-' + net, inp = el('input', { type: 'radio', name: 'net', id: id, value: net });
+    if (n === 0) inp.checked = true;
+    var dot = el('span', { class: 'dot' }); dot.style.background = NET[net].color;
+    $('nets').appendChild(el('label', { class: 'choice', for: id }, [inp, el('span', { class: 't' }, [el('b', null, [dot, 'USDT · ' + NET[net].name]), el('small', { text: NET[net].note })])]));
+  });
+  function setKind(k) {
+    kind = k;
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.setAttribute('aria-pressed', String(b.dataset.kind === k)); });
+    $('newOnly').hidden = k !== 'new';
+    $('userLbl').textContent = k === 'new' ? 'Choose a username' : 'Your username';
+    $('go').textContent = k === 'new' ? 'Continue to payment' : 'Continue to renewal payment';
+    if (k === 'renew' && acct) { $('user').value = acct.u; $('user').readOnly = true; } else { $('user').readOnly = false; if (k === 'new' && acct && $('user').value === acct.u) $('user').value = ''; }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.addEventListener('click', function () { setKind(b.dataset.kind); }); });
+  if (q.get('u')) $('user').value = q.get('u');
+  setKind(q.get('renew') || acct ? 'renew' : 'new');
+
+  $('buy').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var plan = document.querySelector('input[name=plan]:checked'), net = document.querySelector('input[name=net]:checked'), user = $('user').value.trim();
+    if (!plan || !net) return say($('msg'), 'Choose a plan and a network.');
+    if (!/^[A-Za-z0-9._-]{3,32}$/.test(user)) return say($('msg'), 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces).');
+    if (kind === 'new') {
+      if ($('pass').value.length < 8) return say($('msg'), 'The password needs at least 8 characters.');
+      if ($('pass').value !== $('pass2').value) return say($('msg'), 'The two passwords differ.');
+    }
+    $('go').disabled = true; say($('msg'), '');
+    api('POST', '/api/pay/order', { plan: +plan.value, net: net.value, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim() })
+      .then(function (j) {
+        $('go').disabled = false;
+        if (!j.ok) return say($('msg'), j.error || 'Could not start the order.');
+        try { localStorage.setItem('xauusd.order', j.id); } catch (x) {}
+        $('pass').value = ''; $('pass2').value = '';
+        history.pushState(null, '', '/pay/' + j.id);
+        openOrder(j.id);
+      });
+  });
+  // an order still open on this device
+  try {
+    var last = localStorage.getItem('xauusd.order');
+    if (last && /^\/pay\/?$/.test(location.pathname)) {
+      $('resume').hidden = false;
+      $('resume').appendChild(document.createTextNode('You have an order on this device: '));
+      $('resume').appendChild(el('a', { href: '/pay/' + last, text: 'open it' }));
+    }
+  } catch (e) {}
+
+  // ---------------- step 2: the order ----------------
+  var cur = null, pollT = null, tickT = null, qrFor = null, skew = 0;
+  function openOrder(id) {
+    $('buy').hidden = true; $('order').hidden = false;
+    $('keep').textContent = 'Keep this page open, or save its link: ' + location.origin + '/pay/' + id;
+    refresh(id); window.scrollTo(0, 0);
+  }
+  function refresh(id) {
+    clearTimeout(pollT);
+    return api('GET', '/api/pay/order/' + id).then(function (j) {
+      if (!j.ok) { say($('omsg'), j.error || 'Could not load the order.'); return; }
+      show(j.order);
+    }).then(function () {
+      if (cur && cur.status === 'pending') pollT = setTimeout(function () { if (!document.hidden) refresh(cur.id); else pollT = null; }, 15000);
+    });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && cur && cur.status === 'pending' && !pollT) refresh(cur.id); });
+  function show(o) {
+    cur = o; skew = o.now - Date.now() / 1000;
+    var n = NET[o.net] || { name: o.net, color: 'var(--gold)' };
+    $('oAmount').textContent = o.amount;
+    $('oNet').replaceChildren(el('span', { class: 'dot' }), 'Network: ' + o.netLabel); $('oNet').firstChild.style.background = n.color;
+    $('oWarn').textContent = 'Send exactly ' + o.amount + ' USDT on ' + n.name + '. If you send from an exchange, make sure ' + o.amount + ' USDT arrives (add the withdrawal fee on top). The last digits identify your order.';
+    $('oAddr').textContent = o.address;
+    if (qrFor !== o.address && window.qrcode) {
+      try { var qr = window.qrcode(0, 'M'); qr.addData(o.address); qr.make(); $('oQr').replaceChildren(el('img', { src: qr.createDataURL(5, 1), alt: 'QR code of ' + o.address })); qrFor = o.address; } catch (e) {}
+    }
+    $('oLead').textContent = (o.kind === 'new' ? 'New account ' : 'Renewal of ') + o.username + ' · ' + o.plan + ' · ' + daysText(o.days) + ' of access.';
+    var pending = o.status === 'pending', expired = o.status === 'expired';
+    $('payBox').hidden = !(pending || expired);
+    $('paidBox').hidden = !(o.status === 'paid' || o.status === 'review');
+    $('txBox').hidden = !(pending || expired) || o.now > o.txidUntil;
+    $('check').disabled = false;
+    say($('omsg'), '');
+    clearInterval(tickT);
+    if (pending) {
+      $('oTitle').textContent = 'Complete your payment';
+      $('oStatus').textContent = 'Waiting for your payment… checked just now';
+      tickT = setInterval(tick, 1000); tick();
+    } else if (expired) {
+      $('oTitle').textContent = 'This order has expired';
+      $('oStatus').textContent = 'No payment of exactly ' + o.amount + ' USDT arrived in time.';
+      $('oTimer').textContent = '';
+      say($('omsg'), 'If you paid, paste the transaction ID below. Otherwise start a new order.', 'info');
+      $('txDetails').open = true;
+    } else if (o.status === 'paid') {
+      $('oTitle').textContent = 'You are all set';
+      $('paidTitle').textContent = o.kind === 'new' ? 'Your account is ready' : 'Your access is extended';
+      $('paidLead').textContent = o.kind === 'new' ? 'Sign in with your username and the password you chose.' : 'Thank you. Your account keeps working without interruption.';
+      var kv = [['Username', o.username], ['Access until', o.accessTo ? day(o.accessTo) : '–'], ['Paid', (o.received || o.amount) + ' USDT']];
+      $('paidKv').replaceChildren.apply($('paidKv'), [].concat.apply([], kv.map(function (r) { return [el('dt', { text: r[0] }), el('dd', { text: r[1] })]; })));
+      $('paidGo').textContent = acct ? 'Open the terminal' : 'Sign in'; $('paidGo').href = acct ? '/' : '/login';
+      $('paidBox').querySelector('.tick').textContent = '✓';
+      try { if (localStorage.getItem('xauusd.order') === o.id) localStorage.removeItem('xauusd.order'); } catch (e) {}
+    } else if (o.status === 'review') {
+      $('oTitle').textContent = 'We are checking your payment';
+      $('paidTitle').textContent = 'Payment received, checking it';
+      $('paidLead').textContent = 'Your payment needs a quick check by us (for example the amount differs). We will finish it shortly' + (site.whatsapp ? '; you can also message us on WhatsApp.' : '.');
+      $('paidBox').querySelector('.tick').textContent = '…';
+      $('paidKv').replaceChildren(el('dt', { text: 'Order' }), el('dd', { text: o.id }));
+      $('paidGo').textContent = site.whatsapp ? 'Message us on WhatsApp' : 'Back to the home page';
+      $('paidGo').href = site.whatsapp ? 'https://wa.me/' + site.whatsapp + '?text=' + encodeURIComponent('Hello! My USDT payment for order ' + o.id + ' is being checked.') : '/';
+    } else {
+      $('oTitle').textContent = 'This order was cancelled';
+      $('payBox').hidden = true;
+      say($('omsg'), 'Start a new order from the plans page.', 'info');
+    }
+  }
+  function tick() {
+    if (!cur) return;
+    var left = Math.max(0, Math.round(cur.closes - (Date.now() / 1000 + skew)));
+    $('oTimer').textContent = left ? Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : 'closing…';
+  }
+  $('check').addEventListener('click', function () {
+    if (!cur) return; $('check').disabled = true; $('oStatus').textContent = 'Checking the blockchain…';
+    refresh(cur.id).then(function () { if (cur && cur.status === 'pending') { $('check').disabled = false; $('oStatus').textContent = 'Not seen yet. Payments show up about a minute after you send them.'; } });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (b) {
+    b.addEventListener('click', function () { if (cur) copy(b.dataset.copy === 'amount' ? cur.amount : cur.address, b.dataset.copy === 'amount' ? 'Amount' : 'Address'); });
+  });
+  $('txGo').addEventListener('click', function () {
+    if (!cur) return;
+    var t = $('txid').value.trim(); if (!t) return say($('omsg'), 'Paste the transaction ID first.');
+    $('txGo').disabled = true; say($('omsg'), 'Checking that transaction…', 'info');
+    api('POST', '/api/pay/order/' + cur.id + '/txid', { txid: t }).then(function (j) {
+      $('txGo').disabled = false;
+      if (j.ok && j.order) { show(j.order); return; }
+      say($('omsg'), j.error || 'Could not check it.', j.wait ? 'info' : 'err');
+    });
+  });
+
+  var m = /^\/pay\/([A-Za-z0-9_-]{22})$/.exec(location.pathname);
+  if (m) openOrder(m[1]);
+  window.addEventListener('popstate', function () { location.reload(); });
+})();
+</script>
+</body>
+</html>

@@ -19,11 +19,11 @@ const frame = m => JSON.stringify(m) + '\x1e';
     else if (cur && /^\s+\S+:/.test(l)) { const i = l.indexOf(':'); blocks[cur][l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
   });
   const headers = blocks['/app.html'] || {};
-  ok('the build writes the chart, landing, performance, sign-in and admin pages, each with a CSP for its own inline script and the hardening headers',
-    ['/app.html', '/home.html', '/perf.html', '/login.html', '/admin.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
+  ok('the build writes the chart, landing, performance, checkout, sign-in and admin pages, each with a CSP for its own inline script and the hardening headers',
+    ['/app.html', '/home.html', '/perf.html', '/pay.html', '/login.html', '/admin.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
       blocks[k]['X-Content-Type-Options'] === 'nosniff' && blocks[k]['X-Frame-Options'] === 'DENY') && !fs.existsSync(path.join(out, 'index.html')), Object.keys(blocks));
   let html = fs.readFileSync(path.join(out, 'app.html'), 'utf8');
-  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/performance': 'perf.html' };
+  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/performance': 'perf.html', '/pay': 'pay.html' };
   const perfJson = JSON.stringify({ start: 1764000000, updated: 1764500000, all: { n: 3, tp1: 2, tp1Rate: 2 / 3, totalR: 0.9, avgR: 0.3, pf: 1.9, wins: 2, losses: 1 },
     modes: { scalp: { n: 2, types: { A: { n: 2, tp1: 1, tp1Rate: 0.5, totalR: 0.4, avgR: 0.2, pf: 1.4, wins: 1, losses: 1 } }, open: 1 }, intraday: { n: 1, types: { B: { n: 1, tp1: 1, tp1Rate: 1, totalR: 0.5, avgR: 0.5, pf: null, wins: 1, losses: 0 } }, open: 0 } },
     recent: [{ mode: 'scalp', type: 'A', d: 1, tf: '5m', sig: 1764400000, entry: 3600.5, sl: 3595, tp1: 3610, grade: 'B', status: 'TP2', r: 1.4, exit: 1764401000 }] });
@@ -49,6 +49,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
     await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
     await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/qrcode-generator/, r => r.abort());   // offline test: the checkout works without its QR code
     await p.route(/biquote\.io\/api\//, r => { const k = KEYS[new URL(r.request().url()).searchParams.get('interval')]; return r.fulfill({ json: k ? { bars: snapshot.candles[k] } : snapshot.quote, headers: { 'Access-Control-Allow-Origin': '*' } }); });
     await p.routeWebSocket(/biquote\.io/, ws => ws.onMessage(m => { const o = JSON.parse(String(m).slice(0, -1)); if (o.protocol) ws.send(frame({})); }));
     await p.goto(url + (rel || ''));
@@ -102,6 +103,15 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('the performance page runs under its CSP and lists the record by type and the latest trades', pp.types === 2 && /Sweep reversal/.test(pp.recent) && /\+1\.40/.test(pp.recent) &&
     pp.pf === '1.90' && Pp.log.violations.length === 0 && Pp.log.errors.length === 0, { pp, log: Pp.log });
   await Pp.p.close();
+  // the checkout under its CSP: the QR library is allowed by its integrity hash; without the admin's settings it says
+  // payments are off and cannot be submitted
+  const Py = await open('pay');
+  await Py.p.waitForTimeout(800);
+  const py = await Py.p.evaluate(() => ({ msg: document.getElementById('msg').textContent, off: document.getElementById('go').disabled,
+    qrTag: !!document.querySelector('script[src*="qrcode-generator@1.4.4"][integrity^="sha384-"]') }));
+  ok('the checkout runs under its CSP (QR library pinned with its hash); with payments off it says so', /not available/.test(py.msg) && py.off && py.qrTag &&
+    Py.log.violations.length === 0 && Py.log.errors.length === 0, { py, log: Py.log });
+  await Py.p.close();
   const man = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
   ok('the app manifest: standalone, start at /, 192 and 512 icons and a maskable one, all in the build',
     man.display === 'standalone' && man.start_url.startsWith('/') && ['192x192', '512x512'].every(z => man.icons.some(i => i.sizes === z)) && man.icons.some(i => i.purpose === 'maskable') &&

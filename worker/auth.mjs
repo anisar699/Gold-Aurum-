@@ -102,7 +102,7 @@ export function sessionProblem(row, hash, now) {
 export const REASONS = {
   'logged-out': 'You are signed out.',
   'other-device': 'Your account was signed in on another device, so this one was signed out.',
-  'expired': 'Your access has expired. Contact the admin to renew it.',
+  'expired': 'Your access has expired. Renew it to keep using the terminal.',
   'disabled': 'Your account is disabled. Contact the admin.',
   'timeout': 'Your session ended after 30 days. Please sign in again.',
   'password': 'Your password was changed. Please sign in again.',

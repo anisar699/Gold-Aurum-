@@ -201,5 +201,98 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('prices written "10$" or "10 USD" read "$10"; other currencies are kept as written', px('10$') === '$10' && px('12.5 usd') === '$12.5' && px('$10') === '$10' &&
       px('Rs 3,000') === 'Rs 3,000' && px('10 EUR') === '10 EUR' && Si.parseSite(JSON.stringify({ plans: [{ name: 'Pro', price: '10$' }] })).plans[0].price === '$10');
   }
+
+  // ---- USDT payments (worker/pay.mjs) ----
+  {
+    const Pay = await import(path.resolve(__dirname, '../../worker/pay.mjs')), Au2 = await import(path.resolve(__dirname, '../../worker/auth.mjs'));
+    const Si2 = await import(path.resolve(__dirname, '../../worker/site.mjs'));
+    const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', BEP = '0x' + 'ab'.repeat(20);
+    ok('amounts: the plan price plus a unique part under 10 cents, 4 decimals; base units exact for 6 and 18 decimals',
+      Pay.amountFor(10, 347) === '10.0347' && Pay.amountFor(9.99, 1) === '9.9901' && Pay.toUnits('10.0347', 6) === 10034700n && Pay.toUnits('10.0347', 18) === 10034700000000000000n &&
+      Pay.fromUnits(10034700n, 6) === '10.0347' && Pay.fromUnits(9000000000000000000n, 18) === '9');
+    let seq = 0; const taken = new Set(['10.0001', '10.0002']), pick = Pay.pickAmount(10, taken, () => (seq++ % 3) / 999);
+    ok('a new order never gets an amount another recent order has', pick === '10.0003', pick);
+    ok('addresses: Tron (T…, 34, its checksum) and BNB Smart Chain (0x + 40 hex); transaction IDs per network',
+      Pay.validAddress('trc20', TRON) && await Pay.tronChecksumOk(TRON) && !(await Pay.tronChecksumOk(TRON.slice(0, -1) + 'u')) && !Pay.validAddress('trc20', '0x' + 'a'.repeat(40)) &&
+      Pay.validAddress('bep20', BEP) && !Pay.validAddress('bep20', BEP + 'a') && Pay.validTxid('trc20', 'a'.repeat(64)) && !Pay.validTxid('trc20', '0x' + 'a'.repeat(64)) &&
+      Pay.validTxid('bep20', '0x' + 'A'.repeat(64)));
+    const tronJson = { data: [
+      { transaction_id: 'AA'.repeat(32), token_info: { address: Pay.NETS.trc20.token, decimals: 6 }, block_timestamp: 1700000100000, to: TRON, type: 'Transfer', value: '10034700' },
+      { transaction_id: 'bb'.repeat(32), token_info: { address: 'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj' }, block_timestamp: 1700000100000, to: TRON, type: 'Transfer', value: '10034700' },
+      { transaction_id: 'cc'.repeat(32), token_info: { address: Pay.NETS.trc20.token }, block_timestamp: 1700000100000, to: 'TSomeoneElse', type: 'Transfer', value: '10034700' }] };
+    const tr = Pay.parseTron(tronJson, TRON);
+    ok('Tron: only USDT transfers into our address count (other tokens, other recipients ignored)', tr.length === 1 && tr[0].units === 10034700n && tr[0].ts === 1700000100 && tr[0].txid === 'aa'.repeat(32), tr.map(t => ({ ...t, units: String(t.units) })));
+    const pad = a => '0x' + '0'.repeat(24) + a.slice(2);
+    const T0 = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+    const logs = [{ address: Pay.NETS.bep20.token, topics: [T0, pad('0x' + '11'.repeat(20)), pad(BEP)], data: '0x' + (10034700000000000000n).toString(16).padStart(64, '0'), transactionHash: '0x' + 'dd'.repeat(32), blockNumber: '0x64' },
+      { address: '0x' + '99'.repeat(20), topics: [T0, pad('0x' + '11'.repeat(20)), pad(BEP)], data: '0x01', transactionHash: '0x' + 'ee'.repeat(32), blockNumber: '0x64' }];
+    const bl = Pay.parseBscLogs(logs, BEP);
+    ok('BNB Smart Chain: only Transfer logs of the USDT contract into our address count', bl.length === 1 && bl[0].units === 10034700000000000000n && bl[0].block === 100, bl.map(t => ({ ...t, units: String(t.units) })));
+    const o1 = { id: 'o1', net: 'trc20', amount: '10.0347', created: 1700000000 }, o2 = { id: 'o2', net: 'trc20', amount: '10.0348', created: 1700000000 };
+    const late = { id: 'o3', net: 'trc20', amount: '10.0347', created: 1700000500 };
+    const mt = Pay.matchOrders([o1, o2], tr, []);
+    ok('matching: the transfer of exactly the amount pays its order; others wait; a used transfer or a transfer older than the order never matches',
+      mt.length === 1 && mt[0].order.id === 'o1' && Pay.matchOrders([o1], tr, ['aa'.repeat(32)]).length === 0 && Pay.matchOrders([late], tr, []).length === 0 &&
+      Pay.matchOrders([{ id: 'b', net: 'bep20', amount: '10.0347', block: 99 }], bl, []).length === 1 && Pay.matchOrders([{ id: 'b', net: 'bep20', amount: '10.0347', block: 120 }], bl, []).length === 0);
+    ok('matching: one transfer pays one order', Pay.matchOrders([o1, { ...o1, id: 'o1b' }], tr, []).length === 1);
+
+    if (sqlite) {
+      const db = new sqlite.DatabaseSync(':memory:');
+      const st = (sql, args = []) => ({ bind: (...x) => st(sql, x), sql,
+        first: async col => { const r = db.prepare(sql).get(...args); return col ? (r ? r[col] : null) : r || null; },
+        all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }),
+        run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; } });
+      const D1 = { prepare: sql => st(sql), batch: async list => Promise.all(list.map(x => x.run())) };
+      Au2.SQL.schema.forEach(q => db.exec(q)); Pay.SQL.schema.forEach(q => db.exec(q));
+      const now = 1800000000, hash = await Au2.hashPassword('customer-pass-1');
+      const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1');
+        if (extra.status) db.prepare('UPDATE orders SET status = ?2 WHERE id = ?1').run(id, extra.status); return db.prepare(Pay.SQL.get).get(id); };
+      const units = a => Pay.toUnits(a, 6);
+      // a new account
+      const r1 = await Pay.fulfil(D1, Au2, order('n1', 'new', 'buyer1', '10.0347'), { txid: 't1', units: units('10.0347') }, now);
+      const u1 = db.prepare('SELECT * FROM users WHERE username = ?1').get('buyer1');
+      ok('an exact payment creates the account with the password the customer chose and 30 days of access; the order keeps no password',
+        r1.status === 'paid' && u1 && u1.expires === now + 30 * 86400 && await Au2.verifyPassword('customer-pass-1', u1.pass) && db.prepare(Pay.SQL.get).get('n1').pass === null &&
+        db.prepare(Pay.SQL.get).get('n1').status === 'paid', r1);
+      const again = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('n1'), { txid: 't1b', units: units('10.0347') }, now);
+      ok('a paid order is applied once (a second payment does not touch it)', again.status === 'taken' && db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 1);
+      // renewals
+      db.prepare("UPDATE users SET trial = 1, expires = ?2 WHERE username = ?1").run('buyer1', now + 5 * 86400);
+      await Pay.fulfil(D1, Au2, order('r1', 'renew', 'buyer1', '10.0411'), { txid: 't2', units: units('10.0411') }, now);
+      const u2 = db.prepare('SELECT * FROM users WHERE username = ?1').get('buyer1');
+      ok('a renewal adds the days to the current end date and ends a trial', u2.expires === now + 35 * 86400 && u2.trial === 0, u2);
+      db.prepare("UPDATE users SET expires = ?2 WHERE username = ?1").run('buyer1', now - 10 * 86400);
+      await Pay.fulfil(D1, Au2, order('r2', 'renew', 'buyer1', '10.0412'), { txid: 't3', units: units('10.0412') }, now);
+      ok('an expired account renews from today', db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === now + 30 * 86400);
+      // what goes to the admin
+      const low = await Pay.fulfil(D1, Au2, order('n2', 'new', 'buyer2', '10.0500'), { txid: 't4', units: units('9.0500') }, now);
+      ok('less than the plan price (an exchange took its fee from it) goes to the admin to check, no account yet',
+        low.status === 'review' && /received 9\.05 USDT/.test(low.note) && !db.prepare('SELECT 1 FROM users WHERE username = ?1').get('buyer2'), low);
+      const ok2 = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('n2'), { txid: 't4', units: units('9.0500') }, now, { approved: true });
+      ok('the admin approves it: the account is created', ok2.status === 'paid' && !!db.prepare('SELECT 1 FROM users WHERE username = ?1').get('buyer2'));
+      const plain = await Pay.fulfil(D1, Au2, order('n3', 'new', 'buyer3', '10.0601'), { txid: 't5', units: units('10') }, now);
+      ok('the plan price without the unique digits (paid by transaction ID) is enough', plain.status === 'paid');
+      db.prepare(Au2.SQL.create).run('taken1', 'x', 'user', null, '', now, 0);
+      ok('a username taken before the payment arrived goes to the admin', (await Pay.fulfil(D1, Au2, order('n4', 'new', 'taken1', '10.0701'), { txid: 't6', units: units('10.0701') }, now)).status === 'review');
+      db.prepare("UPDATE users SET disabled = 1 WHERE username = 'buyer3'").run();
+      ok('a disabled or no-expiry account is not renewed automatically', (await Pay.fulfil(D1, Au2, order('r3', 'renew', 'buyer3', '10.0801'), { txid: 't7', units: units('10.0801') }, now)).status === 'review' &&
+        (await Pay.fulfil(D1, Au2, order('r4', 'renew', 'taken1', '10.0802'), { txid: 't8', units: units('10.0802') }, now)).status === 'review');
+      // a scan against a stand-in TronGrid
+      order('n5', 'new', 'buyer5', '10.0901');
+      const realFetch = globalThis.fetch, seen = [];
+      globalThis.fetch = async (u) => { seen.push(String(u)); return new Response(JSON.stringify({ data: [{ transaction_id: 'f'.repeat(64), token_info: { address: Pay.NETS.trc20.token }, block_timestamp: (now - 30) * 1000, to: TRON, type: 'Transfer', value: '10090100' }] }), { headers: { 'content-type': 'application/json' } }); };
+      const n = await Pay.scan(D1, Au2, Pay.chainConfig({}), 'trc20', now);
+      globalThis.fetch = realFetch;
+      ok('a scan asks TronGrid for confirmed USDT transfers to our address and pays the matching order', n === 1 && db.prepare(Pay.SQL.get).get('n5').status === 'paid' &&
+        /api\.trongrid\.io\/v1\/accounts\/TR7N.*only_confirmed=true.*contract_address=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t/.test(seen[0]), seen[0]);
+      const pub = Pay.publicOrder(db.prepare(Pay.SQL.get).get('n5'), now);
+      ok('what the customer\'s page sees has no password hash or customer address, and links the transaction', !('pass' in pub) && !('ip' in pub) && /tronscan\.org\/#\/transaction\/f{64}/.test(pub.explorer));
+    }
+    const sp = Si2.cleanSite({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }], pay: { enabled: true, trc20: TRON, bep20: '' } });
+    ok('payment settings: addresses checked, a plan needs a USDT price and days; the public view hides the addresses',
+      sp.value && sp.value.pay.enabled && JSON.stringify(Si2.publicSite(sp.value).pay) === '{"enabled":true,"nets":["trc20"]}' && !JSON.stringify(Si2.publicSite(sp.value)).includes(TRON) &&
+      !!Si2.cleanSite({ pay: { enabled: true, trc20: 'Tbad' } }).error && !!Si2.cleanSite({ plans: [{ name: 'P', price: '$1', usd: 5 }] }).error &&
+      !!Si2.cleanSite({ plans: [{ name: 'P', price: '$1' }], pay: { enabled: true, trc20: TRON } }).error);
+  }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

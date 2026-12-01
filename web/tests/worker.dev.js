@@ -11,6 +11,9 @@
 //    a user cannot reach the admin API; cross-site posts are refused
 //  - in a browser: the first device's open chart goes to the sign-in page when the account signs in elsewhere
 //  - 1-day trials, the landing page's settings (WhatsApp, plans), the performance record after a cron run
+//  - USDT payments against stand-in Tron and BNB Smart Chain APIs: a new account by an exact TRC20 payment, a
+//    renewal by an exact BEP20 payment, an underpaid transaction ID checked and approved by the admin, a used
+//    transaction refused, a payment found by the cron run, and the whole checkout in a browser
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -21,8 +24,33 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
 (async () => {
   execFileSync(process.execPath, [path.join(root, 'web/tools/build_site.mjs')]);
   let extra = null, fix = null;   // a new forming 15m candle and a late correction to an older one, on the second run
+  // stand-ins for TronGrid and a BNB Smart Chain RPC: the test adds "payments" to these lists
+  const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', BEP = '0x' + 'ab'.repeat(20), USDT_BSC = '0x55d398326f99059ff775485246999027b3197955';
+  const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+  const chain = { tron: [], logs: [], block: 1000 };
+  const payTron = (units, txid) => chain.tron.push({ transaction_id: txid, token_info: { address: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', decimals: 6 }, block_timestamp: Date.now(), to: TRON, type: 'Transfer', value: String(units) });
+  const payBsc = (units, txid, block) => chain.logs.push({ address: USDT_BSC, topics: [TRANSFER, '0x' + '0'.repeat(24) + '11'.repeat(20), '0x' + '0'.repeat(24) + BEP.slice(2)],
+    data: '0x' + BigInt(units).toString(16).padStart(64, '0'), transactionHash: txid, blockNumber: '0x' + block.toString(16), logIndex: '0x0' });
   const mock = http.createServer((q, r) => {
-    const u = new URL(q.url, 'http://x'), k = KEYS[u.searchParams.get('interval')];
+    const u = new URL(q.url, 'http://x');
+    r.setHeader('content-type', 'application/json');
+    if (u.pathname.startsWith('/v1/accounts/')) {
+      const addr = u.pathname.split('/')[3], min = +u.searchParams.get('min_timestamp') || 0;
+      return r.end(JSON.stringify({ success: true, data: chain.tron.filter(t => t.to === addr && t.block_timestamp >= min).reverse() }));
+    }
+    if (u.pathname === '/bsc') {
+      let body = ''; q.on('data', d => body += d); q.on('end', () => {
+        const j = JSON.parse(body), p = j.params || [];
+        let result = null;
+        if (j.method === 'eth_blockNumber') result = '0x' + chain.block.toString(16);
+        if (j.method === 'eth_getLogs') { const f = p[0], lo = parseInt(f.fromBlock, 16), hi = parseInt(f.toBlock, 16);
+          result = chain.logs.filter(l => l.topics[2] === f.topics[2].toLowerCase() && parseInt(l.blockNumber, 16) >= lo && parseInt(l.blockNumber, 16) <= hi); }
+        if (j.method === 'eth_getTransactionReceipt') { const l = chain.logs.filter(x => x.transactionHash === p[0]); result = l.length ? { status: '0x1', blockNumber: l[0].blockNumber, logs: l } : null; }
+        r.end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result }));
+      });
+      return;
+    }
+    const k = KEYS[u.searchParams.get('interval')];
     if (!k) { r.statusCode = 404; return r.end('{}'); }
     const bars = snap.candles[k].slice();
     if (k === '15m' && fix) bars[fix.k] = { ...bars[fix.k], close: fix.close, high: Math.max(bars[fix.k].high, fix.close) };
@@ -33,7 +61,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   const port = 8790 + Math.floor(Math.random() * 100), base = 'http://127.0.0.1:' + port;
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-d1-'));
   const dev = spawn('npx', ['-y', 'wrangler@4', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', state,
-    '--var', 'BIQUOTE:http://127.0.0.1:' + mock.address().port + '/api', '--var', 'SETUP_TOKEN:' + SETUP], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    '--var', 'BIQUOTE:http://127.0.0.1:' + mock.address().port + '/api', '--var', 'SETUP_TOKEN:' + SETUP,
+    '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = ''; dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   // requests as a browser on the site would send them (same Origin), with an optional session cookie
   const get = async (p, cookie, opts = {}) => {
@@ -151,7 +180,10 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       (await get('/api/admin/users?status=trial', A)).json.total === 0);
     // the landing page's settings
     const bad = await post('/api/admin/settings', { whatsapp: 'abc' }, A);
-    const site = await post('/api/admin/settings', { whatsapp: '+92 300 1234567', trial: true, plans: [{ name: 'Monthly', price: "Rs 3,000 $& $' $1", period: 'per month', features: ['Live chart'] }] }, A);
+    const badAddr = await post('/api/admin/settings', { plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }], pay: { enabled: true, trc20: TRON.slice(0, -1) + 'u' } }, A);
+    ok('a TRC20 address that fails its checksum is refused', badAddr.status === 400 && /checksum/.test(badAddr.json.error), badAddr.json);
+    const site = await post('/api/admin/settings', { whatsapp: '+92 300 1234567', trial: true, plans: [{ name: 'Monthly', price: "Rs 3,000 $& $' $1", period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
+      pay: { enabled: true, trc20: TRON, bep20: BEP } }, A);
     ok('the admin sets the WhatsApp number and plans (a bad number is refused); a user cannot', bad.status === 400 && site.json.ok && site.json.site.whatsapp === '923001234567' &&
       (await get('/api/admin/settings', A)).json.site.plans[0].name === 'Monthly' && (await get('/api/admin/settings', T1)).status === 403);
     await wait(61000);   // the landing page's settings are cached for a minute per isolate
@@ -159,8 +191,59 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const siteMeta = meta && JSON.parse(meta[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
     ok('the landing page carries the settings intact, "$" in a price included', siteMeta && siteMeta.whatsapp === '923001234567' && siteMeta.plans[0].price === "Rs 3,000 $& $' $1" &&
       (land.match(/<head>/g) || []).length === 1, siteMeta);
+    ok('the public pages say which networks are on, but not the addresses', siteMeta.pay && siteMeta.pay.enabled && siteMeta.pay.nets.join() === 'trc20,bep20' && !land.includes(TRON) && !land.includes(BEP) &&
+      (await get('/pay')).status === 200);
+
+    // ---- USDT payments ----
+    const payOrder = async (body, cookie) => { const r = await post('/api/pay/order', { plan: 0, ...body }, cookie); return r; };
+    const payStat = async id => (await get('/api/pay/order/' + id)).json.order;
+    const tronUnits = a => BigInt(Math.round(parseFloat(a) * 1e6)), bscUnits = a => BigInt(Math.round(parseFloat(a) * 1e4)) * 10n ** 14n;
+    const po1 = await payOrder({ net: 'trc20', kind: 'new', username: 'cust1', password: 'cust1-password', contact: 'cust1@example.com' });
+    ok('a new-account order gets a unique amount (plan price + under 10 cents) and our TRC20 address', po1.json.ok && /^[A-Za-z0-9_-]{22}$/.test(po1.json.id), po1.json);
+    const ps1 = await payStat(po1.json.id);
+    ok('the order page sees the amount, address and timer', ps1.status === 'pending' && /^10\.0\d{3}$/.test(ps1.amount) && ps1.address === TRON && ps1.closes - ps1.created === 3600 && !('pass' in ps1), ps1);
+    ok('the same username cannot be ordered twice, nor an existing one', (await payOrder({ net: 'trc20', kind: 'new', username: 'cust1', password: 'cust1-password' })).status === 409 &&
+      (await payOrder({ net: 'trc20', kind: 'new', username: 'boss', password: 'cust1-password' })).status === 409);
+    ok('a renewal needs an existing account; a short password is refused; payments need same-origin JSON', (await payOrder({ net: 'trc20', kind: 'renew', username: 'nobody1' })).status === 404 &&
+      (await payOrder({ net: 'trc20', kind: 'new', username: 'cust9', password: 'short' })).status === 400 &&
+      (await post('/api/pay/order', { plan: 0, net: 'trc20', kind: 'new', username: 'cust8', password: 'cust8-password' }, null, { origin: 'https://evil.example' })).status === 403);
+    payTron(tronUnits(ps1.amount), 'a1'.repeat(32));
+    await wait(16000);   // each isolate asks the chain at most every 15 s
+    const pp1 = await payStat(po1.json.id);
+    const pl1 = await post('/api/login', { username: 'cust1', password: 'cust1-password' });
+    ok('an exact TRC20 payment is found: the account exists with the chosen password and 30 days of access', pp1.status === 'paid' && Math.abs(pp1.accessTo - now() - 30 * 86400) < 60 &&
+      pl1.status === 200 && /tronscan/.test(pp1.explorer), pp1);
+    // renewal by BEP20
+    const po2 = await payOrder({ net: 'bep20', kind: 'renew', username: 'cust1' });
+    const ps2 = await payStat(po2.json.id);
+    payBsc(bscUnits(ps2.amount), '0x' + 'b2'.repeat(32), 1002); chain.block = 1030;
+    await wait(16000);
+    const pp2 = await payStat(po2.json.id);
+    ok('an exact BEP20 payment renews the account: 30 more days on top of the current end', pp2.status === 'paid' && Math.abs(pp2.accessTo - pp1.accessTo - 30 * 86400) < 5 && /bscscan/.test(pp2.explorer), { pp1: pp1.accessTo, pp2: pp2.accessTo });
+    // an exchange took its fee: the customer pastes the transaction ID
+    const po3 = await payOrder({ net: 'trc20', kind: 'new', username: 'cust2', password: 'cust2-password' });
+    payTron(9500000n, 'c3'.repeat(32));
+    const pt3 = await post('/api/pay/order/' + po3.json.id + '/txid', { txid: 'C3'.repeat(32) });
+    ok('a transaction ID paying less than the plan goes to the admin to check', pt3.json.ok && pt3.json.order.status === 'review' && pt3.json.order.received === '9.5', pt3.json);
+    const pol = (await get('/api/admin/orders?status=review', A)).json;
+    ok('the admin sees it among the orders to check; a user cannot see orders', pol.orders.length === 1 && pol.orders[0].username === 'cust2' && /received 9\.5/.test(pol.orders[0].note) &&
+      (await get('/api/admin/orders', T1)).status === 403, pol.orders[0]);
+    const pap = await post('/api/admin/orders/' + po3.json.id, { action: 'approve' }, A);
+    ok('the admin approves it: the account is created with the customer\'s password', pap.json.ok && (await post('/api/login', { username: 'cust2', password: 'cust2-password' })).status === 200, pap.json);
+    const po4 = await payOrder({ net: 'trc20', kind: 'new', username: 'cust3', password: 'cust3-password' });
+    ok('a transaction already used for an order is refused; a malformed ID too', (await post('/api/pay/order/' + po4.json.id + '/txid', { txid: 'c3'.repeat(32) })).status === 409 &&
+      (await post('/api/pay/order/' + po4.json.id + '/txid', { txid: '0x' + 'c3'.repeat(32) })).status === 400);
+    const pt4 = await post('/api/pay/order/' + po4.json.id + '/txid', { txid: 'd4'.repeat(32) });
+    ok('a transaction ID with no payment to our address is not accepted', pt4.status === 404, pt4.json);
+    // nobody watching: the cron run finds the payment
+    const ps4 = await payStat(po4.json.id);
+    payTron(tronUnits(ps4.amount), 'e5'.repeat(32));
+    await get('/__scheduled?cron=*/15+*+*+*+*');
+    let cronPaid = false;
+    for (let i = 0; i < 30 && !cronPaid; i++) { await wait(1000); cronPaid = (await get('/api/admin/orders?status=paid', A)).json.orders.some(o => o.username === 'cust3'); }
+    ok('the cron run applies a payment while nobody has the order page open', cronPaid);
     const stats = (await get('/api/admin/stats', A)).json.stats;
-    ok('admin stats count the accounts', stats.total === 3 && stats.active === 3, stats);
+    ok('admin stats count the accounts (the three bought with USDT included)', stats.total === 6 && stats.active === 6, stats);
     ok('the admin cannot delete, disable or demote their own account', (await get('/api/admin/users/1', A, { method: 'DELETE' })).status === 400 &&
       (await post('/api/admin/users/1', { disabled: true }, A)).status === 400 && (await post('/api/admin/users/1', { role: 'user' }, A)).status === 400);
 
@@ -183,6 +266,22 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const t0 = Date.now(); await page();
     const moved = await P1.waitForURL(/\/login\?r=other-device$/, { timeout: 10000 }).then(() => true, () => false);
     ok('in a browser: the first device\'s open chart goes to sign-in when the account signs in elsewhere', moved && /another device/.test(await P1.textContent('#msg')), { ms: Date.now() - t0, url: P1.url() });
+
+    // ---- in a browser: the USDT checkout from the plan to the ready account ----
+    const cctx = await browser.newContext({ viewport: { width: 420, height: 900 } }), cpg = await cctx.newPage(), perr = [];
+    cpg.on('pageerror', e => perr.push(e.message));
+    await cctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+    await cctx.route(/qrcode-generator/, r => r.fulfill({ contentType: 'application/javascript', body: 'window.qrcode=function(){return{addData:function(){},make:function(){},createDataURL:function(){return "data:image/gif;base64,R0lGODlhAQABAAAAACw="}}}' }));
+    await cpg.goto(base + '/pay');
+    await cpg.fill('#user', 'webbuyer'); await cpg.fill('#pass', 'webbuyer-pass'); await cpg.fill('#pass2', 'webbuyer-pass');
+    await cpg.click('#go');
+    await cpg.waitForFunction(() => /^10\.0\d{3}$/.test(document.getElementById('oAmount').textContent), null, { timeout: 10000 });
+    const shown = await cpg.evaluate(() => ({ amount: document.getElementById('oAmount').textContent, addr: document.getElementById('oAddr').textContent, url: location.pathname, timer: document.getElementById('oTimer').textContent }));
+    payTron(tronUnits(shown.amount), 'f6'.repeat(32));
+    // the page asks again every 15 s by itself (and the button asks at once): the account appears without a reload
+    const ready = await cpg.waitForFunction(() => !document.getElementById('paidBox').hidden && /ready/.test(document.getElementById('paidTitle').textContent), null, { timeout: 45000 }).then(() => true, () => false);
+    ok('in a browser: the checkout shows the amount and address, and after the payment the account is ready (no reload)', ready && shown.addr === TRON && /^\/pay\/[A-Za-z0-9_-]{22}$/.test(shown.url) &&
+      /^\d+:\d\d$/.test(shown.timer) && (await post('/api/login', { username: 'webbuyer', password: 'webbuyer-pass' })).status === 200 && perr.length === 0, { shown, perr });
   } finally {
     if (browser) await browser.close().catch(() => {});
     try { process.kill(-dev.pid); } catch {}

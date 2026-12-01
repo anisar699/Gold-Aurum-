@@ -24,7 +24,8 @@ import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFr
 import * as A from './auth.mjs';
 import { pageHeaders } from './security.mjs';
 import * as P from './perf.mjs';
-import { cleanSite, parseSite } from './site.mjs';
+import { cleanSite, parseSite, publicSite } from './site.mjs';
+import * as Pay from './pay.mjs';
 export { SessionHub } from './session-hub.mjs';
 export { PerfHub } from './perf-hub.mjs';
 
@@ -40,7 +41,7 @@ const now = () => Math.floor(Date.now() / 1000);
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema, ...Pay.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   schemaReady = true;
@@ -235,6 +236,7 @@ async function admin(request, env, url, me) {
     if (m === 'GET') return json({ ok: true, site: await siteSettings(env, true) });
     if (m !== 'POST') return fail(405, 'Method not allowed');
     const c = cleanSite(await readJson(request, 16384)); if (c.error) return fail(400, c.error);
+    if (c.value.pay.trc20 && !(await Pay.tronChecksumOk(c.value.pay.trc20))) return fail(400, 'That TRC20 address fails its checksum: copy it again from the wallet');
     await env.DB.prepare(P.SQL.putSetting).bind('site', JSON.stringify(c.value)).run();
     siteMem = null;
     return json({ ok: true, site: c.value });
@@ -373,6 +375,117 @@ async function publicFile(env, url, path) {
   return new Response(r.body, { status: 200, headers: h });
 }
 
+// ---------------------------------------------------------------- USDT payments ----------------------------
+const payIp = new Map();   // per-isolate count of orders per address and hour
+const lastScan = new Map();   // net -> when this isolate last asked the chain
+const SCAN_MS = 15000;
+async function payCreate(request, env, url) {
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  const b = await readJson(request, 2048), { ip, ua } = client(request), t = now();
+  const f = payIp.get(ip) || { n: 0, until: Date.now() + 3600000 };
+  if (f.until < Date.now()) { f.n = 0; f.until = Date.now() + 3600000; }
+  if (++f.n > 10) return fail(429, 'Too many orders from this network. Try again in an hour.');
+  if (payIp.size > 5000) payIp.clear();
+  payIp.set(ip, f);
+  const site = await siteSettings(env, true), pub = publicSite(site);
+  if (!pub.pay.enabled) return fail(404, 'Payments are not available right now');
+  const plan = site.plans[Number.isInteger(b.plan) ? b.plan : -1];
+  if (!plan || !plan.usd || !plan.days) return fail(400, 'Choose a plan');
+  const net = pub.pay.nets.includes(b.net) ? b.net : null;
+  if (!net) return fail(400, 'Choose a network');
+  const kind = b.kind === 'renew' ? 'renew' : 'new', name = A.cleanUsername(b.username);
+  if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces)');
+  let pass = null;
+  const user = await env.DB.prepare('SELECT id, expires, disabled FROM users WHERE username = ?1').bind(name).first();
+  if (kind === 'new') {
+    const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
+    if (user || await env.DB.prepare(Pay.SQL.reserved).bind(name, t - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).first()) return fail(409, 'That username is taken. Choose another one (or renew it if it is yours).');
+    pass = await A.hashPassword(b.password);
+  } else {
+    if (!user) return fail(404, 'No account with that username. Check the spelling, or buy a new account.');
+    if (user.disabled) return fail(403, 'This account is disabled. Contact us.');
+    if (user.expires == null) return fail(400, 'This account has no expiry: nothing to renew.');
+  }
+  if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= 300) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
+  const taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, t - 25 * 3600).all()).results.map(r => r.amount));
+  const amount = Pay.pickAmount(plan.usd, taken);
+  if (!amount) return fail(503, 'Try again in a few minutes');
+  let block = null;
+  if (net === 'bep20') {
+    try { block = await Pay.bscBlock(Pay.chainConfig(env)); }
+    catch { return fail(503, 'BNB Smart Chain cannot be reached right now. Try TRC20, or again in a few minutes.'); }
+  }
+  const id = A.randomToken(16);
+  await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, plan.usd, plan.days, net,
+    site.pay[net], amount, block, t, ip).run();
+  return json({ ok: true, id });
+}
+async function scanNet(env, net) {
+  if (Date.now() - (lastScan.get(net) || 0) < SCAN_MS) return;
+  lastScan.set(net, Date.now());
+  try { await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now()); } catch (e) { console.log('pay scan', net, e && e.message); }
+}
+async function payStatus(env, id) {
+  let o = await env.DB.prepare(Pay.SQL.get).bind(id).first();
+  if (!o) return fail(404, 'No such order');
+  const t = now();
+  if (o.status === 'pending') {
+    await scanNet(env, o.net);
+    o = await env.DB.prepare(Pay.SQL.get).bind(id).first();
+    if (o.status === 'pending' && t - o.created > (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60) {
+      await env.DB.prepare("UPDATE orders SET status = 'expired' WHERE id = ?1 AND status = 'pending'").bind(id).run();
+      o.status = 'expired';
+    }
+  }
+  return json({ ok: true, order: Pay.publicOrder(o, t) });
+}
+async function payTxid(request, env, url, id) {
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  const b = await readJson(request, 1024), t = now();
+  const o = await env.DB.prepare(Pay.SQL.get).bind(id).first();
+  if (!o) return fail(404, 'No such order');
+  if (!['pending', 'expired'].includes(o.status)) return fail(409, 'This order is already ' + (o.status === 'paid' ? 'paid' : 'being checked by us'));
+  if (t - o.created > Pay.TXID_HOURS * 3600) return fail(400, 'This order is too old to check automatically. Contact us with the transaction ID.');
+  const txid = String(b.txid || '').trim();
+  if (!Pay.validTxid(o.net, txid)) return fail(400, o.net === 'trc20' ? 'A Tron transaction ID has 64 letters and digits' : 'A BNB Smart Chain transaction ID starts with 0x and has 66 characters');
+  const norm = txid.toLowerCase();
+  if (await env.DB.prepare('SELECT 1 FROM orders WHERE txid = ?1').bind(norm).first()) return fail(409, 'That transaction was already used for an order');
+  let p;
+  try { p = await Pay.txPayment(Pay.chainConfig(env), o.net, o.address, norm, o.created - 600); }
+  catch { return fail(503, 'The network cannot be reached right now. Try again in a minute.'); }
+  if (!p.found) return fail(404, 'No USDT payment to our ' + Pay.NETS[o.net].short + ' address in that transaction (yet). Check the ID and the network, or wait a minute for it to confirm.');
+  if (p.failed) return fail(400, 'That transaction failed on the network');
+  if (!p.final) return json({ ok: false, wait: true, error: 'Found it: waiting for confirmations. Check again in a minute.' }, 202);
+  if (o.net === 'bep20' && p.block < (o.block || 0) - 5) return fail(400, 'That payment was made before this order. Contact us with the transaction ID.');
+  await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t);
+  return json({ ok: true, order: Pay.publicOrder(await env.DB.prepare(Pay.SQL.get).bind(id).first(), t) });
+}
+async function adminOrders(request, env, url) {
+  const t = now(), m = request.method, path = url.pathname;
+  if (path === '/api/admin/orders' && m === 'GET') {
+    const st = ['all', 'pending', 'paid', 'review', 'expired', 'cancelled'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'all';
+    const offset = Math.max(0, Math.floor(+url.searchParams.get('offset') || 0));
+    return json({ ok: true, now: t, orders: (await env.DB.prepare(Pay.SQL.list).bind(st, 50, offset).all()).results.map(o => ({ ...o, explorer: o.txid ? Pay.NETS[o.net].explorer + o.txid : null })) });
+  }
+  const mo = /^\/api\/admin\/orders\/([A-Za-z0-9_-]{22})$/.exec(path);
+  if (!mo || m !== 'POST') return fail(404, 'Not found');
+  const o = await env.DB.prepare(Pay.SQL.get).bind(mo[1]).first();
+  if (!o) return fail(404, 'No such order');
+  const b = await readJson(request, 512);
+  if (b.action === 'cancel') {
+    if (!['pending', 'expired', 'review'].includes(o.status)) return fail(409, 'Only an open, expired or review order can be cancelled');
+    await env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?1").bind(o.id).run();
+    return json({ ok: true });
+  }
+  if (b.action === 'approve') {
+    if (!['pending', 'expired', 'review'].includes(o.status)) return fail(409, 'Only an open, expired or review order can be approved');
+    const n = Pay.NETS[o.net], units = o.received ? Pay.toUnits(o.received, n.decimals) : Pay.toUnits(o.amount, n.decimals);
+    const r = await Pay.fulfil(env.DB, A, o, { txid: o.txid, units }, t, { approved: true });
+    return r.status === 'paid' ? json({ ok: true, order: r }) : fail(409, 'Could not complete: ' + (r.note || r.status));
+  }
+  return fail(400, 'Unknown action');
+}
+
 // ---------------------------------------------------------------- router -----------------------------------
 async function route(request, env, ctx) {
   const url = new URL(request.url), path = url.pathname, m = request.method, get = m === 'GET' || m === 'HEAD';
@@ -383,12 +496,17 @@ async function route(request, env, ctx) {
     if (path === '/api/setup' && m === 'POST') return setup(request, env, url);
     if (path === '/api/session/ws' && m === 'GET') return sessionSocket(request, env, url);
     if (path === '/api/public/perf' && m === 'GET') return json(await perfSummary(env), 200, { 'cache-control': 'public, max-age=120' });
+    if (path === '/api/pay/order' && m === 'POST') return payCreate(request, env, url);
+    const po = /^\/api\/pay\/order\/([A-Za-z0-9_-]{22})(\/txid)?$/.exec(path);
+    if (po && !po[2] && m === 'GET') return payStatus(env, po[1]);
+    if (po && po[2] && m === 'POST') return payTxid(request, env, url, po[1]);
     const w = await who(request, env);
     if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user) }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (path === '/api/history' && m === 'GET') return history(url, env, ctx);
     const isAdmin = w.user.role === 'admin';
     if (path === '/api/history/status' && m === 'GET') return isAdmin ? historyStatus(env) : fail(403, 'Admins only');
+    if (path.startsWith('/api/admin/orders')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminOrders(request, env, url)) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, url, w.user) : fail(403, 'Admins only');
     return fail(404, 'Not found');
   }
@@ -399,9 +517,15 @@ async function route(request, env, ctx) {
     if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user) });
     // a session that just ended (another device, expiry…) is told why on the sign-in page; visitors get the landing page
     if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
-    return page(env, request, url, 'home.html', { 'aurum-site': await siteSettings(env) });
+    return page(env, request, url, 'home.html', { 'aurum-site': publicSite(await siteSettings(env)) });
   }
-  if (path === '/performance') return page(env, request, url, 'perf.html', { 'aurum-site': await siteSettings(env) });
+  if (path === '/performance') return page(env, request, url, 'perf.html', { 'aurum-site': publicSite(await siteSettings(env)) });
+  // the USDT checkout (public; a signed-in customer renews their own account)
+  if (path === '/pay' || /^\/pay\/[A-Za-z0-9_-]{22}$/.test(path)) {
+    const w = await who(request, env), metas = { 'aurum-site': publicSite(await siteSettings(env)) };
+    if (w.user) metas['aurum-account'] = account(w.user);
+    return page(env, request, url, 'pay.html', metas);
+  }
   if (path === '/offline.html') return page(env, request, url, 'offline.html');
   if (path === '/manifest.webmanifest' || path === '/sw.js' || /^\/icons\/[a-z0-9-]{1,40}\.png$/.test(path) || /^\/img\/[a-z0-9-]{1,40}\.(jpg|png|webp)$/.test(path)) return publicFile(env, url, path);
   if (path === '/login') {
@@ -444,6 +568,12 @@ export default {
         try { report['perf-' + mode] = await env.PERF.get(env.PERF.idFromName('perf')).track(mode); }
         catch (e) { report['perf-' + mode] = 'error: ' + (e && e.message); }
       }
+      // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
+      for (const net of ['trc20', 'bep20']) {
+        try { report['pay-' + net] = await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now()); }
+        catch (e) { report['pay-' + net] = 'error: ' + (e && e.message); }
+      }
+      await env.DB.prepare(Pay.SQL.expire).bind(now() - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).run();
       console.log('history', JSON.stringify(report));
     })());
   }

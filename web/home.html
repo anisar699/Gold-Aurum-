@@ -271,14 +271,15 @@ footer .wrap { display: grid; gap: 10px; }
   if (!site.plans || site.plans.length <= 1) plans.classList.add('one');
   if (site.plans && site.plans.length) {
     site.plans.forEach(function (p) {
-      var c = el('div', 'plan' + (p.best ? ' best' : ''));
-      if (p.best) c.appendChild(el('span', 'tag', 'Most popular'));
+      var best = p.best && site.plans.length > 1;   // "most popular" means something only next to other plans
+      var c = el('div', 'plan' + (best || site.plans.length === 1 ? ' best' : ''));
+      if (best) c.appendChild(el('span', 'tag', 'Most popular'));
       c.appendChild(el('h3', null, p.name));
       c.appendChild(el('div', 'price', p.price));
       if (p.period) c.appendChild(el('div', 'per', p.period));
       var ul = el('ul'); (p.features || []).forEach(function (f) { ul.appendChild(el('li', null, f)); }); c.appendChild(ul);
-      var link = wa('Hello! I would like the ' + p.name + ' plan (' + p.price + (p.period ? ' ' + p.period : '') + ') of Aurum XAU Live.');
-      var b = el('a', 'btn ' + (p.best ? 'gold' : ''), link ? 'Get ' + p.name + ' on WhatsApp' : 'Get ' + p.name);
+      var link = wa('Hello! I would like the ' + p.name + (/\bplan$/i.test(p.name) ? '' : ' plan') + ' (' + p.price + (p.period ? ' ' + p.period.toLowerCase() : '') + ') of Aurum XAU Live.');
+      var b = el('a', 'btn ' + (best || site.plans.length === 1 ? 'gold' : ''), link ? 'Get ' + p.name + ' on WhatsApp' : 'Get ' + p.name);
       b.href = link || '/login'; if (link) { b.target = '_blank'; b.rel = 'noopener'; }
       c.appendChild(b); plans.appendChild(c);
     });

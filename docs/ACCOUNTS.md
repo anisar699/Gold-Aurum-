@@ -1,6 +1,8 @@
 # Accounts and sign-in (Cloudflare site)
 
-The live chart (https://aurum-xau-live.nisarahmed0699.workers.dev/) is only for signed-in users. The admin creates
+The live chart (https://aurum-xau-live.nisarahmed0699.workers.dev/) is only for signed-in users; visitors get the
+public landing page at `/` (see `docs/SALES_FEATURES.md` for the landing page, trials, the performance record, the
+installable app and the daily brief). The admin creates
 every account with a username, a password and an access period. One account works on one device at a time.
 Everything runs on the Cloudflare Workers Free plan; there is no extra cost.
 
@@ -51,8 +53,8 @@ laga de to lock foran khul jata hai.
 | Pages | `web/xau-live.html` → `dist/app.html`, `web/login.html`, `web/admin.html` (`node web/tools/build_site.mjs`) |
 | Config | `wrangler.jsonc`: `assets.run_worker_first` (every request passes the session check), the `SESSIONS` Durable Object binding with its SQLite migration, D1 `DB` |
 
-- **Nothing without a session.** Every request runs the Worker first. `/` serves the chart only to a signed-in user
-  (otherwise a redirect to `/login`). The Worker adds `<meta name="aurum-account">` (username, role, access end) to
+- **Nothing private without a session.** Every request runs the Worker first. `/` serves the chart only to a
+  signed-in user; a visitor gets the landing page, and a session that just ended goes to `/login` with its reason. The Worker adds `<meta name="aurum-account">` (username, role, access end) to
   `<head>`, and the page's inline script and its CSP hash stay unchanged. `/api/history` needs a session.
   `/api/history/status`, `/admin` and `/api/admin/*` need the admin role. Unknown paths are 404, and the asset files
   are not reachable by name.

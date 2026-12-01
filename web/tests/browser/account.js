@@ -46,8 +46,10 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const U = await open({ u: 'sara', role: 'user', exp: later });
   await U.p.waitForFunction(() => window.LightweightCharts && !document.getElementById('acct').hidden, null, { timeout: 15000 });
   await U.p.waitForTimeout(500);
-  const bar = await U.p.evaluate(() => ({ text: document.getElementById('acct').innerText, admin: !document.getElementById('acctAdmin').hidden }));
-  ok('the status bar shows the account and its access date; no Admin link for a user', /Signed in as sara · access until \d+ \w+ \d{4}/.test(bar.text) && !bar.admin && U.sockets.length === 1, { bar, sockets: U.sockets.length });
+  const bar = await U.p.evaluate(() => ({ text: document.getElementById('acct').innerText, admin: !document.getElementById('acctAdmin').hidden,
+    brief: !document.getElementById('briefWrap').hidden, install: !document.getElementById('installWrap').hidden }));
+  ok('the status bar shows the account and its access date; no Admin link or Daily brief for a user; Install appears only when the browser offers it',
+    /Signed in as sara · access until \d+ \w+ \d{4}/.test(bar.text) && !bar.admin && !bar.brief && !bar.install && U.sockets.length === 1, { bar, sockets: U.sockets.length });
   U.sockets[0].send(JSON.stringify({ type: 'logout', reason: 'other-device' }));
   await U.p.waitForURL(/\/login\?r=other-device$/, { timeout: 5000 }).catch(() => {});
   ok('a logout message from the server sends the page to sign in, with the reason', /\/login\?r=other-device$/.test(U.p.url()), U.p.url());
@@ -57,6 +59,22 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const D = await open({ u: 'boss', role: 'admin', exp: null });
   await D.p.waitForFunction(() => !document.getElementById('acct').hidden, null, { timeout: 15000 });
   const dbar = await D.p.evaluate(() => ({ text: document.getElementById('acct').innerText, admin: !document.getElementById('acctAdmin').hidden }));
+  // the daily brief: an image and a message from the chart's analysis
+  await D.p.waitForFunction(() => document.getElementById('loading').hidden && window.LightweightCharts, null, { timeout: 15000 });
+  await D.p.waitForTimeout(2500);
+  await D.p.click('#briefBtn');
+  await D.p.waitForTimeout(400);
+  const br = await D.p.evaluate(() => {
+    const cv = document.getElementById('briefCanvas'), x = cv.getContext('2d'), px = x.getImageData(0, 0, cv.width, cv.height).data;
+    let lit = 0; for (let i = 0; i < px.length; i += 4 * 97) if (px[i] + px[i + 1] + px[i + 2] > 300) lit++;
+    const text = document.getElementById('briefText').value;
+    document.querySelector('#briefSize [data-h="1920"]').click();
+    return { open: !document.getElementById('brief').hidden, w: cv.width, lit, text, tall: cv.height };
+  });
+  ok('an admin\'s Daily brief draws a 1080 px image and a WhatsApp message with bias, levels and the disclaimer; the status size is 1080×1920',
+    br.open && br.w === 1080 && br.lit > 200 && /\*Bias\*/.test(br.text) && /15m: (Up|Down|Range)/.test(br.text) && /\*Resistance\*: \d/.test(br.text) && /\*Support\*: \d/.test(br.text) &&
+    /not financial advice/.test(br.text) && br.tall === 1920, { open: br.open, lit: br.lit, tall: br.tall, text: br.text.slice(0, 300) });
+  await D.p.click('#briefClose');
   await D.p.click('#signOut');
   await D.p.waitForURL(/\/login\?r=logged-out$/, { timeout: 5000 }).catch(() => {});
   ok('an admin sees the Admin link and no access date; Sign out calls /api/logout and goes to sign in',

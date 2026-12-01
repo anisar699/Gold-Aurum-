@@ -1,20 +1,26 @@
-// Builds the Cloudflare site's static assets (wrangler.jsonc: assets.directory). The Worker serves them, after
-// its session check, by exact name:
-//   OUTDIR/app.html     the live chart (web/xau-live.html)
-//   OUTDIR/login.html   sign-in and first-admin setup (web/login.html)
-//   OUTDIR/admin.html   the admin page (web/admin.html)
-//   OUTDIR/_headers     each page's security headers, for reference and the tests (the Worker sends the same
-//                       headers itself, worked out from the page it serves: worker/security.mjs)
-// Each page must have exactly one inline <script>; the CSP allows it by its SHA-256.
+// Builds the Cloudflare site's static assets (wrangler.jsonc: assets.directory) and the Worker's copy of the
+// analysis engine. The Worker serves the assets, after its session check where one is needed, by exact name:
+//   OUTDIR/app.html       the live chart (web/xau-live.html), signed-in users
+//   OUTDIR/home.html      the public landing page (web/home.html), at / for visitors who are not signed in
+//   OUTDIR/perf.html      the public performance record (web/perf.html), at /performance
+//   OUTDIR/login.html     sign-in and first-admin setup;  OUTDIR/admin.html  the admin page
+//   OUTDIR/offline.html   what the installed app shows without a connection (no script)
+//   OUTDIR/manifest.webmanifest, sw.js, icons/, img/   the installable app and the landing page's pictures
+//   OUTDIR/_headers       each page's security headers, for reference and the tests (the Worker sends the same
+//                         headers itself, worked out from the page it serves: worker/security.mjs)
+//   worker/engine.gen.mjs the page's analysis functions as a module, for the performance tracker (web/tools/engine.mjs)
+// Each page with a script must have exactly one inline <script>; the CSP allows it by its SHA-256.
 // Build command: node web/tools/build_site.mjs  (output: dist)   usage: node web/tools/build_site.mjs [OUTDIR]
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIB, inlineScripts, pageHeaders } from '../../worker/security.mjs';
+import { engineModule } from './engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
-const PAGES = { 'app.html': 'xau-live.html', 'login.html': 'login.html', 'admin.html': 'admin.html' };
+const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'perf.html': 'perf.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html' };
+const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
 
 mkdirSync(out, { recursive: true });
 if (existsSync(join(out, 'index.html'))) rmSync(join(out, 'index.html'));   // the chart used to be index.html
@@ -22,12 +28,23 @@ const rules = [];
 for (const [name, srcName] of Object.entries(PAGES)) {
   const src = readFileSync(join(root, 'web', srcName), 'utf8');
   const inline = inlineScripts(src);
-  if (inline.length !== 1) throw new Error(srcName + ': expected exactly one inline <script>, found ' + inline.length);
+  if (inline.length > 1 || (inline.length === 0 && name !== 'offline.html')) throw new Error(srcName + ': expected exactly one inline <script>, found ' + inline.length);
   if (name === 'app.html' && !src.includes('<script src="' + LIB + '"')) throw new Error('the chart library URL changed: update LIB in worker/security.mjs');
-  if (!src.includes('<head>')) throw new Error(srcName + ': the Worker adds the account to <head>, which is missing');
+  if (!src.includes('<head>')) throw new Error(srcName + ': the Worker adds its data to <head>, which is missing');
   writeFileSync(join(out, name), src);
   const h = await pageHeaders(src);
   rules.push('/' + name, ...Object.entries(h).map(([k, v]) => '  ' + k + ': ' + v), '');
-  console.log('built ' + join(out, name) + ' (' + src.length + ' bytes, ' + h['Content-Security-Policy'].match(/'sha256-[^']+'/)[0] + ')');
+  console.log('built ' + join(out, name) + ' (' + src.length + ' bytes)');
 }
+for (const f of FILES) cpSync(join(root, 'web', f), join(out, f));
+for (const d of DIRS) { rmSync(join(out, d), { recursive: true, force: true }); cpSync(join(root, 'web', d), join(out, d), { recursive: true }); }
+// the public files are served straight from the assets (wrangler.jsonc: the "!" patterns of run_worker_first),
+// so these headers are the ones they get
+rules.push('/img/*', '  Cache-Control: public, max-age=86400', '  X-Content-Type-Options: nosniff', '',
+  '/icons/*', '  Cache-Control: public, max-age=604800', '  X-Content-Type-Options: nosniff', '',
+  '/manifest.webmanifest', '  Content-Type: application/manifest+json', '  Cache-Control: no-cache', '',
+  '/sw.js', '  Cache-Control: no-cache', '  X-Content-Type-Options: nosniff', '');
 writeFileSync(join(out, '_headers'), rules.join('\n'));
+const engine = engineModule(readFileSync(join(root, 'web', 'xau-live.html'), 'utf8'));
+writeFileSync(join(root, 'worker', 'engine.gen.mjs'), engine);
+console.log('built worker/engine.gen.mjs (' + engine.length + ' bytes)');

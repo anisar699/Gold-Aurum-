@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Aurum XAU Live · Live gold chart and analysis</title>
+<meta name="description" content="Live XAU/USD chart with the analysis done for you: key levels, smart-money structure, liquidity and rule-based trade setups. On your phone or desktop.">
+<meta name="theme-color" content="#100f0c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<meta property="og:title" content="Aurum XAU Live">
+<meta property="og:description" content="Live gold chart with key levels, smart-money structure, liquidity and rule-based setups.">
+<meta property="og:image" content="/img/chart-desktop.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* The public landing page: what the chart does, real screenshots, the tracked performance, plans and how to get
+   access (WhatsApp, set by the admin). Visitors who are signed in get the chart at / instead. */
+:root {
+  --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
+  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --up: #26a69a; --down: #ef5350; --wa: #25d366;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 16px/1.6 var(--font-body); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+a { color: inherit; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 max(20px, env(safe-area-inset-left, 0px)) 0 max(20px, env(safe-area-inset-right, 0px)); }
+.au {
+  position: relative; flex: none; width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--gold-deep);
+  background: radial-gradient(120% 120% at 30% 20%, rgba(242,210,122,.22), rgba(212,175,55,.05) 60%, transparent);
+  display: grid; place-items: center;
+}
+.au b { font: 700 18px/1 var(--font-display); color: var(--gold); }
+nav.top { position: sticky; top: 0; z-index: 10; background: rgba(9,8,7,.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid rgba(42,38,31,.7); }
+nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 62px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.brand span { font: 700 20px/1 var(--font-display); letter-spacing: .06em; }
+nav.top .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; color: var(--sub); }
+nav.top .links a { text-decoration: none; }
+nav.top .links a:hover { color: var(--fg); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 12px 20px; font: 600 15px/1 var(--font-body);
+  text-decoration: none; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--fg); white-space: nowrap;
+}
+.btn:hover { border-color: #3a3428; }
+.btn.gold { color: #17130a; border-color: var(--gold); background: linear-gradient(180deg, var(--gold-soft), var(--gold)); box-shadow: 0 6px 24px -8px rgba(212,175,55,.5); }
+.btn.gold:hover { filter: brightness(1.05); }
+.btn.wa { color: #062a12; border-color: var(--wa); background: var(--wa); }
+.btn.sm { padding: 8px 14px; font-size: 14px; }
+.btn svg { width: 18px; height: 18px; }
+.hero { position: relative; padding: 72px 0 40px; background: radial-gradient(70% 55% at 50% 0%, rgba(212,175,55,.12), transparent 70%); }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--gold-soft); font: 600 12px/1 var(--font-body); letter-spacing: .14em; text-transform: uppercase;
+  border: 1px solid var(--gold-deep); border-radius: 999px; padding: 7px 12px; background: rgba(212,175,55,.06); }
+.eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--up); box-shadow: 0 0 0 3px rgba(38,166,154,.25); }
+h1 { font: 700 clamp(40px, 6.4vw, 72px)/1.02 var(--font-display); letter-spacing: .01em; margin: 18px 0 16px; max-width: 820px; }
+h1 em { font-style: normal; color: var(--gold); }
+.lead { color: var(--sub); font-size: clamp(16px, 2vw, 19px); max-width: 640px; margin: 0 0 28px; }
+.ctas { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.ticks { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 22px 0 0; padding: 0; list-style: none; color: var(--sub); font-size: 14px; }
+.ticks li::before { content: "✓"; color: var(--gold); margin-right: 8px; font-weight: 700; }
+.shot { position: relative; margin: 48px auto 0; max-width: 1080px; }
+.shot .frame { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 120px -40px rgba(0,0,0,.9), 0 0 0 1px rgba(212,175,55,.06); background: #0d0c0a; }
+.shot img { display: block; width: 100%; height: auto; }
+.shot .phone { position: absolute; right: -18px; bottom: -36px; width: 22%; min-width: 130px; border-radius: 22px; border: 6px solid #1b1915; overflow: hidden; box-shadow: 0 30px 80px -20px rgba(0,0,0,.9); }
+section { padding: 72px 0; }
+h2 { font: 700 clamp(30px, 4vw, 44px)/1.08 var(--font-display); letter-spacing: .02em; margin: 0 0 12px; }
+.sub { color: var(--sub); margin: 0 0 36px; max-width: 640px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.card { background: var(--frame); border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+.card h3 { margin: 12px 0 6px; font-size: 17px; }
+.card p { margin: 0; color: var(--sub); font-size: 14.5px; }
+.ic { width: 40px; height: 40px; border-radius: 9px; display: grid; place-items: center; background: rgba(212,175,55,.08); border: 1px solid var(--gold-deep); color: var(--gold-soft); }
+.ic svg { width: 20px; height: 20px; }
+.gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.gallery figure { margin: 0; }
+.gallery img { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line); }
+.gallery figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.band { background: linear-gradient(180deg, var(--frame), var(--bg)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 18px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.stat b { display: block; font: 600 30px/1.1 var(--font-mono); }
+.stat span { color: var(--muted); font-size: 13px; }
+.pos { color: var(--up); } .neg { color: var(--down); }
+.note { color: var(--muted); font-size: 13px; }
+.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.plan { display: flex; flex-direction: column; background: var(--frame); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+.plan.best { border-color: var(--gold-deep); box-shadow: 0 0 0 1px rgba(212,175,55,.25), 0 20px 60px -30px rgba(212,175,55,.4); }
+.plan .tag { align-self: flex-start; font: 600 11px/1 var(--font-body); letter-spacing: .12em; text-transform: uppercase; color: #17130a; background: var(--gold); padding: 5px 8px; border-radius: 5px; margin-bottom: 10px; }
+.plan h3 { margin: 0; font-size: 18px; }
+.plan .price { font: 700 40px/1.1 var(--font-display); margin: 10px 0 2px; }
+.plan .per { color: var(--muted); font-size: 14px; }
+.plan ul { list-style: none; padding: 0; margin: 18px 0 22px; color: var(--sub); font-size: 14.5px; flex: 1; }
+.plan li { padding: 5px 0; }
+.plan li::before { content: "✓"; color: var(--gold); margin-right: 8px; font-weight: 700; }
+.trial { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; background: radial-gradient(80% 140% at 0% 0%, rgba(212,175,55,.14), transparent 60%), var(--frame);
+  border: 1px solid var(--gold-deep); border-radius: 16px; padding: 32px; }
+.trial h2 { margin: 0 0 6px; }
+.trial p { margin: 0; color: var(--sub); }
+details { background: var(--frame); border: 1px solid var(--line); border-radius: 10px; padding: 0 18px; margin-bottom: 10px; }
+summary { cursor: pointer; padding: 16px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; color: var(--gold); font-size: 20px; line-height: 1; }
+details[open] summary::after { content: "–"; }
+details p { margin: 0 0 16px; color: var(--sub); font-size: 15px; }
+footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 13px; }
+footer .wrap { display: grid; gap: 10px; }
+.install { display: inline-flex; }
+.ios { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(420px, calc(100vw - 24px)); background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 14px; z-index: 20; box-shadow: 0 20px 60px -20px #000; }
+.ios button { float: right; background: none; border: 0; color: var(--sub); font-size: 18px; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 900px) {
+  .grid3 { grid-template-columns: 1fr 1fr; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .shot .phone { right: 8px; bottom: -28px; width: 26%; }
+  nav.top .links .opt { display: none; }
+}
+@media (max-width: 600px) {
+  nav.top .wrap { gap: 12px; }
+  nav.top .links { gap: 14px; }
+  .grid3, .gallery { grid-template-columns: 1fr; }
+  .trial { grid-template-columns: 1fr; padding: 24px; }
+  section { padding: 56px 0; }
+  .hero { padding-top: 44px; }
+  .ctas .btn { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>AURUM XAU LIVE</span></a>
+    <div class="links">
+      <a class="opt" href="#features">Features</a>
+      <a href="/performance">Performance</a>
+      <a class="opt" href="#pricing">Pricing</a>
+    </div>
+    <a class="btn sm" href="/login">Sign in</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow"><i></i>Live XAU/USD</span>
+    <h1>Read gold like a <em>professional</em>.</h1>
+    <p class="lead">A live gold chart with the analysis done for you: key levels, smart-money structure, liquidity and rule-based trade setups with entry, stop and targets. On your phone or your desktop.</p>
+    <div class="ctas">
+      <a class="btn gold" data-wa="trial" href="#pricing">Start 1-day free trial</a>
+      <a class="btn" href="/login">Sign in</a>
+      <button class="btn install" id="install" type="button" hidden>Install the app</button>
+    </div>
+    <ul class="ticks">
+      <li>Live prices, tick by tick</li><li>7 timeframes</li><li>15+ indicators</li><li>Works on any phone</li>
+    </ul>
+    <div class="shot">
+      <div class="frame"><img src="/img/chart-desktop.jpg" width="1440" height="900" alt="The Aurum XAU Live chart on a desktop: gold candles with support and resistance zones, structure marks and the technical score panel"></div>
+      <div class="phone"><img src="/img/chart-phone.jpg" width="780" height="1688" alt="The chart on a phone" style="display:block;width:100%;height:auto"></div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Everything a gold trader looks at, on one screen</h2>
+    <p class="sub">No indicators to set up and no lines to draw: the chart marks what matters and updates with every price.</p>
+    <div class="grid3">
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/></svg></div><h3>Live chart, 7 timeframes</h3><p>1 minute to daily, updating tick by tick, with EMA, VWAP, RSI, MACD, Supertrend and more.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18M3 12h18M3 17h18"/></svg></div><h3>Key levels</h3><p>Support and resistance zones from every timeframe, pivots, previous day and week, and where several timeframes agree.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16l5-6 4 4 7-8"/><path d="M14 6h6v6"/></svg></div><h3>Smart-money structure</h3><p>Breaks of structure, changes of character, order blocks, fair value gaps and liquidity sweeps, marked on the chart.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M5 8h14M5 16h14"/></svg></div><h3>Liquidity map</h3><p>Buy-side and sell-side liquidity pools above and below price, and which ones were just swept.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg></div><h3>Setup analyzer</h3><p>Rule-based scalp and intraday setups with entry, stop, three targets, a grade and the lot size for your risk.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 004 0"/></svg></div><h3>Alerts and the app</h3><p>Price, level and setup alerts with sound. Install it on your phone's home screen like an app.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>See it in action</h2>
+    <p class="sub">Real screenshots of the live chart.</p>
+    <div class="gallery">
+      <figure><img src="/img/chart-levels.jpg" width="1440" height="900" loading="lazy" alt="Key levels table with support and resistance for every timeframe"><figcaption>Key levels, ladder and support/resistance for every timeframe</figcaption></figure>
+      <figure><img src="/img/chart-liquidity.jpg" width="1440" height="900" loading="lazy" alt="Liquidity view with buy-side and sell-side pools"><figcaption>Liquidity: where the stops are, and which were swept</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="performance">
+  <div class="wrap">
+    <h2>A public record, not promises</h2>
+    <p class="sub" id="perfSub">Every setup the analyzer publishes is recorded automatically with its result. Nothing is edited or removed.</p>
+    <div class="stats" id="perfStats" hidden>
+      <div class="stat"><b id="pN">–</b><span>Finished trades</span></div>
+      <div class="stat"><b id="pTp1">–</b><span>Reached the first target</span></div>
+      <div class="stat"><b id="pR">–</b><span>Total result (R)</span></div>
+      <div class="stat"><b id="pAvg">–</b><span>Average per trade (R)</span></div>
+    </div>
+    <p class="note" id="perfNote"></p>
+    <a class="btn" href="/performance">See the full record</a>
+  </div>
+</section>
+
+<section id="pricing" class="band">
+  <div class="wrap">
+    <h2>Plans</h2>
+    <p class="sub">One account, one device at a time. Message us on WhatsApp to get access; your account is ready in minutes.</p>
+    <div class="plans" id="plans"></div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="trial">
+      <div><h2>Try it free for 1 day</h2><p>Full access to the live chart and every feature for 24 hours. No payment needed.</p></div>
+      <a class="btn gold" data-wa="trial" href="/login">Start free trial</a>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap" style="max-width:820px">
+    <h2>Questions</h2>
+    <details><summary>How do I get access?</summary><p>Message us on WhatsApp. We create your account and send you the link, your username and password. Sign in on your phone or computer.</p></details>
+    <details><summary>Can I use it on my phone?</summary><p>Yes. It works in any modern browser, and you can install it on your home screen like an app.</p></details>
+    <details><summary>Can I use one account on two devices?</summary><p>One device at a time. Signing in on a new device signs the old one out automatically.</p></details>
+    <details><summary>Are these trading signals I should follow?</summary><p>No. Aurum XAU Live is an analysis tool. The setups are rule-based observations from price, not financial advice. Always decide your own trades and manage your risk.</p></details>
+    <details><summary>What prices does the chart use?</summary><p>Live spot gold (XAU/USD) mid prices. Your broker's prices and spread can differ slightly.</p></details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div><b style="color:var(--sub)">Aurum XAU Live</b> · <a href="/performance">Performance</a> · <a href="/login">Sign in</a></div>
+    <div>Aurum XAU Live is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss. Past results do not guarantee future results.</div>
+    <div>© <span id="year"></span> Aurum XAU Live</div>
+  </div>
+</footer>
+<div class="ios" id="ios" role="dialog" aria-label="Install on iPhone" hidden><button type="button" id="iosX" aria-label="Close">×</button>To install on iPhone: tap <b>Share</b> <span aria-hidden="true">⬆︎</span>, then <b>Add to Home Screen</b>.</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  $('year').textContent = new Date().getFullYear();
+  // the admin's settings (WhatsApp number and plans), added by the Worker
+  var site = { whatsapp: '', plans: [], trial: true };
+  try { var m = document.querySelector('meta[name="aurum-site"]'); if (m) site = JSON.parse(m.getAttribute('content')) || site; } catch (e) {}
+  function wa(text) { return site.whatsapp ? 'https://wa.me/' + site.whatsapp + '?text=' + encodeURIComponent(text) : null; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  // trial buttons: WhatsApp when a number is set (else they lead to sign-in)
+  var trialLink = wa('Assalam o Alaikum! I would like a 1-day free trial of Aurum XAU Live.');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-wa="trial"]'), function (a) {
+    if (!site.trial) { a.hidden = true; return; }
+    if (trialLink) { a.href = trialLink; a.target = '_blank'; a.rel = 'noopener'; }
+  });
+  if (!site.trial) document.querySelector('.trial').parentNode.parentNode.hidden = true;
+
+  // plans
+  var plans = $('plans');
+  if (site.plans && site.plans.length) {
+    site.plans.forEach(function (p) {
+      var c = el('div', 'plan' + (p.best ? ' best' : ''));
+      if (p.best) c.appendChild(el('span', 'tag', 'Most popular'));
+      c.appendChild(el('h3', null, p.name));
+      c.appendChild(el('div', 'price', p.price));
+      if (p.period) c.appendChild(el('div', 'per', p.period));
+      var ul = el('ul'); (p.features || []).forEach(function (f) { ul.appendChild(el('li', null, f)); }); c.appendChild(ul);
+      var link = wa('Assalam o Alaikum! I would like the ' + p.name + ' plan (' + p.price + (p.period ? ' ' + p.period : '') + ') of Aurum XAU Live.');
+      var b = el('a', 'btn ' + (p.best ? 'gold' : ''), link ? 'Get ' + p.name + ' on WhatsApp' : 'Get ' + p.name);
+      b.href = link || '/login'; if (link) { b.target = '_blank'; b.rel = 'noopener'; }
+      c.appendChild(b); plans.appendChild(c);
+    });
+  } else {
+    var c = el('div', 'plan');
+    c.appendChild(el('h3', null, 'Monthly and yearly plans'));
+    c.appendChild(el('p', 'note', 'Message us for current prices and offers.'));
+    var link = wa('Assalam o Alaikum! What are the plans and prices for Aurum XAU Live?');
+    var b = el('a', 'btn gold', link ? 'Ask on WhatsApp' : 'Sign in'); b.href = link || '/login'; b.style.marginTop = '16px';
+    if (link) { b.target = '_blank'; b.rel = 'noopener'; }
+    c.appendChild(b); plans.appendChild(c);
+  }
+
+  // the performance record
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function day(s) { var d = new Date(s * 1000); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
+  fetch('/api/public/perf', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j || !j.start) { $('perfNote').textContent = 'Tracking starts with the next market session.'; return; }
+    var a = j.all;
+    if (!a || !a.n) { $('perfNote').textContent = 'Tracking since ' + day(j.start) + '. Results appear here as setups finish.'; return; }
+    $('perfStats').hidden = false;
+    $('pN').textContent = a.n;
+    $('pTp1').textContent = Math.round(100 * a.tp1Rate) + '%';
+    $('pR').textContent = (a.totalR > 0 ? '+' : '') + a.totalR.toFixed(1); $('pR').className = a.totalR >= 0 ? 'pos' : 'neg';
+    $('pAvg').textContent = (a.avgR > 0 ? '+' : '') + a.avgR.toFixed(2); $('pAvg').className = a.avgR >= 0 ? 'pos' : 'neg';
+    $('perfNote').textContent = 'Since ' + day(j.start) + ', all setup types and both modes. R = result in multiples of the risk taken (1R = the stop distance).' +
+      (a.n < 30 ? ' Still a small sample.' : '');
+  }, function () { $('perfNote').textContent = ''; });
+
+  // install as an app
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
+  var promptEv = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); promptEv = e; $('install').hidden = false; });
+  $('install').addEventListener('click', function () { if (promptEv) { promptEv.prompt(); promptEv = null; $('install').hidden = true; } });
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
+  if (ios) { $('install').hidden = false; $('install').addEventListener('click', function () { $('ios').hidden = false; }); }
+  $('iosX').addEventListener('click', function () { $('ios').hidden = true; });
+})();
+</script>
+</body>
+</html>

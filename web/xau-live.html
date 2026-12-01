@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#100f0c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
 <!--ARTIFACT-START-->
 <title>Aurum XAU Live</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -288,6 +292,23 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
 .statusbar #acct b { color: var(--sub); font-weight: 600; }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--gold-soft); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .linkbtn:hover { color: var(--fg); }
+/* daily brief (admins): the image and the message */
+.brief { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.72); display: grid; place-items: center; padding: 16px; }
+.brief-box { width: min(980px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--frame); border: 1px solid var(--line); border-radius: 12px; }
+.brief-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--frame); }
+.brief-head b { font-size: 15px; }
+.brief-sub { color: var(--muted); font-size: 12px; }
+.brief-head .ghost { margin-left: auto; }
+.brief-body { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 18px; padding: 16px; }
+.brief-body canvas { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: #090807; }
+.brief-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.brief-side textarea { flex: 1; min-height: 260px; resize: vertical; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 12.5px/1.55 var(--font-mono); }
+.brief-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ghost.gold { color: #17130a; background: var(--gold); border-color: var(--gold); font-weight: 600; }
+.brief-note { color: var(--muted); font-size: 11.5px; margin: 0; }
+.ioshint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 61; width: min(420px, calc(100vw - 24px)); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+.ioshint button { float: right; border: 0; background: none; color: var(--sub); font-size: 18px; cursor: pointer; }
+@media (max-width: 700px) { .brief-body { grid-template-columns: minmax(0, 1fr); } .brief-body canvas { max-width: 360px; margin: 0 auto; } }
 
 /* ---------- full view: the chart alone fills the screen; tools slide in from the top ---------- */
 .ghost[aria-pressed="true"] { color: #17130a; background: var(--gold); border-color: var(--gold); }
@@ -637,12 +658,27 @@ details.sa-more summary:hover { color: var(--fg); }
   <footer class="statusbar">
     <span id="feedNote">Spot gold · mid prices · tick volume</span>
     <label>Times in <select id="tz" aria-label="Time zone for chart times"><option value="local" id="tzLocal">Local</option><option value="UTC">UTC</option><option value="Asia/Karachi">PKT</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
-    <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
+    <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><span id="briefWrap" hidden><button class="linkbtn" id="briefBtn" type="button">Daily brief</button> · </span><span id="installWrap" hidden><button class="linkbtn" id="installBtn" type="button">Install app</button> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
     <span class="end">Analysis aid, not financial advice · Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></span>
   </footer>
 </div>
 <div class="pop" id="pop" role="dialog" aria-modal="false" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="brief" id="brief" role="dialog" aria-modal="true" aria-labelledby="briefTitle" hidden>
+  <div class="brief-box">
+    <div class="brief-head"><b id="briefTitle">Daily brief</b><span class="brief-sub">An image and a message for WhatsApp, Facebook or Instagram</span><button class="ghost" id="briefClose" type="button">Close</button></div>
+    <div class="brief-body">
+      <canvas id="briefCanvas" width="1080" height="1350" aria-label="Daily brief image"></canvas>
+      <div class="brief-side">
+        <div class="seg" id="briefSize" role="group" aria-label="Image size"><button type="button" data-h="1350" aria-pressed="true">Post 4:5</button><button type="button" data-h="1920" aria-pressed="false">Status 9:16</button></div>
+        <textarea id="briefText" readonly aria-label="Message text"></textarea>
+        <div class="brief-btns"><button class="ghost gold" id="briefPng" type="button">Download image</button><button class="ghost" id="briefCopy" type="button">Copy message</button></div>
+        <p class="brief-note">Made from the chart's analysis right now (bias, nearest levels, daily pivots). Not financial advice.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="ioshint" id="iosHint" role="dialog" aria-label="Install on iPhone" hidden><button type="button" id="iosHintX" aria-label="Close">×</button>To install on iPhone: tap <b>Share</b>, then <b>Add to Home Screen</b>.</div>
 <div class="sr" id="srLive" aria-live="polite"></div>
 <button class="handle" id="handle" type="button" aria-label="Show chart tools"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>Tools</button>
 
@@ -3923,8 +3959,150 @@ details.sa-more summary:hover { color: var(--fg); }
     open();
   }
 
+  /* ================= installable app ================= */
+  // only on the site itself (the Worker's pages): the service worker keeps the offline page, nothing personal
+  function appStart() {
+    if (!ACCOUNT) return;
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
+    var ev = null, ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); ev = e; $('installWrap').hidden = false; });
+    window.addEventListener('appinstalled', function () { $('installWrap').hidden = true; });
+    if (ios) $('installWrap').hidden = false;
+    $('installBtn').addEventListener('click', function () {
+      if (ev) { ev.prompt(); ev = null; $('installWrap').hidden = true; } else if (ios) $('iosHint').hidden = false;
+    });
+    $('iosHintX').addEventListener('click', function () { $('iosHint').hidden = true; });
+  }
+
+  /* ================= daily brief (admins): an image and a message for social media ================= */
+  var BRIEF_TF = ['15m', '1H', '4H', '1D'];
+  function briefData() {
+    var A = S.A; if (!A) return null;
+    var p = A.price, now = Date.now() / 1000, bias = [], lv = [];
+    BRIEF_TF.forEach(function (k) {
+      var B = S.bars[k];
+      if (!B || B.length < 60) { bias.push({ tf: k, trend: '–', label: 'n/a' }); return; }
+      var M = tfSummary(k, B); bias.push({ tf: k, trend: M.tr[0], label: M.label });
+    });
+    // the nearest support and resistance of each timeframe, plus confluence; levels closer than a third of the
+    // 15m ATR are one level
+    ['15m', '1H', '4H', '1D'].forEach(function (k) { var sr = srNear(k, p, 2); sr.R.forEach(function (z) { lv.push({ p: z.mid, k: 'R' }); }); sr.S.forEach(function (z) { lv.push({ p: z.mid, k: 'S' }); }); });
+    (A.conf || []).forEach(function (o) { lv.push({ p: o.mid, k: o.mid > p ? 'R' : 'S' }); });
+    var gap = Math.max(0.5, (A.atr || 3) / 3);
+    function pick(kind, dir) {
+      var out = [];
+      lv.filter(function (l) { return l.k === kind && (l.p - p) * dir > 0; }).sort(function (a, b) { return (a.p - b.p) * dir; })
+        .forEach(function (l) { if (out.length < 3 && !out.some(function (q) { return Math.abs(q - l.p) < gap; })) out.push(l.p); });
+      return out;
+    }
+    var D = S.bars['1D'], piv = pivotsFromDaily(D, now, 900), datr = null;
+    if (D && D.length > 20) { var w = wilder(trueRange(D), 14); datr = w[w.length - 1]; }
+    var liq = null, out = SA.out && SA.out[SA.mode];
+    if (out && out.pools) {
+      var act = out.pools.filter(function (q) { return q.state === 'ACTIVE'; });
+      var up = act.filter(function (q) { return q.side === 'BSL' && q.price > p; }).sort(function (a, b) { return a.price - b.price; })[0];
+      var dn = act.filter(function (q) { return q.side === 'SSL' && q.price < p; }).sort(function (a, b) { return b.price - a.price; })[0];
+      liq = { up: up ? up.price : null, dn: dn ? dn.price : null };
+    }
+    return { at: now, price: p, pct: S.tick && isFinite(S.tick.pct) ? S.tick.pct : null, hi: S.tick && isFinite(S.tick.high) ? S.tick.high : null, lo: S.tick && isFinite(S.tick.low) ? S.tick.low : null,
+      bias: bias, res: pick('R', 1), sup: pick('S', -1), piv: piv && piv.mode === 'D' ? piv : null, datr: datr, liq: liq };
+  }
+  function briefDay(t) { return new Date(t * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
+  function briefTone(label) { return /Buy/.test(label) ? 'up' : /Sell/.test(label) ? 'down' : 'sub'; }
+  function briefText(d) {
+    var L = ['*Aurum XAU Live · Daily brief*', briefDay(d.at), '',
+      'Gold (XAU/USD): *' + fmt(d.price) + '*' + (d.pct != null ? ' (' + (d.pct >= 0 ? '+' : '') + d.pct.toFixed(2) + '% today)' : ''),
+      d.hi != null ? 'Day range: ' + fmt(d.lo) + ' – ' + fmt(d.hi) : null, '',
+      '*Bias*', d.bias.map(function (b) { return b.tf + ': ' + b.trend + ' (' + b.label + ')'; }).join('\n'), '',
+      '*Resistance*: ' + (d.res.length ? d.res.map(function (x) { return fmt(x); }).join(' · ') : '–'),
+      '*Support*: ' + (d.sup.length ? d.sup.map(function (x) { return fmt(x); }).join(' · ') : '–'),
+      d.piv ? '*Daily pivots*: S1 ' + fmt(d.piv.S1) + ' · P ' + fmt(d.piv.P) + ' · R1 ' + fmt(d.piv.R1) : null,
+      d.liq && (d.liq.up || d.liq.dn) ? '*Liquidity*: ' + (d.liq.up ? 'buy-side ' + fmt(d.liq.up) : '') + (d.liq.up && d.liq.dn ? ' · ' : '') + (d.liq.dn ? 'sell-side ' + fmt(d.liq.dn) : '') : null,
+      d.datr ? '*Daily ATR*: ' + fmt(d.datr, 1) : null, '',
+      'Live chart: ' + location.origin + '/', '_Analysis aid, not financial advice._'];
+    return L.filter(function (x) { return x != null; }).join('\n');
+  }
+  function briefDraw(cv, d) {
+    // laid out for 1080×1350; a taller canvas (9:16 status) keeps the header and footer at the edges and centres the rest
+    var W = cv.width, H = cv.height, x = cv.getContext('2d'), pad = 72, y, oy = Math.max(0, (H - 1350) / 2);
+    var col = { bg: '#090807', frame: '#100f0c', line: '#2a261f', fg: '#efebe2', sub: '#aaa497', muted: '#736d60', gold: '#d4af37', soft: '#f2d27a', up: '#26a69a', down: '#ef5350' };
+    var g = x.createRadialGradient(W / 2, 0, 0, W / 2, 0, H * 0.8); g.addColorStop(0, 'rgba(212,175,55,0.16)'); g.addColorStop(1, 'rgba(212,175,55,0)');
+    x.fillStyle = col.bg; x.fillRect(0, 0, W, H); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    function t(s, X, Y, font, c, align) { x.font = font; x.fillStyle = c; x.textAlign = align || 'left'; x.textBaseline = 'alphabetic'; x.fillText(s, X, Y); }
+    function box(X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
+    // header: the Au tile, the name, the date
+    box(pad, 64, 84, 84, 14); x.fillStyle = 'rgba(212,175,55,0.10)'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#8a6d1f'; x.stroke();
+    t('Au', pad + 42, 126, '700 46px ' + DISPLAY, col.gold, 'center');
+    t('AURUM XAU LIVE', pad + 110, 104, '700 44px ' + DISPLAY, col.fg); t('DAILY BRIEF · ' + briefDay(d.at).toUpperCase(), pad + 110, 142, '600 26px ' + MONO, col.soft);
+    y = 260 + oy;
+    t('GOLD · XAU/USD', pad, y, '600 26px ' + MONO, col.muted);
+    t(fmt(d.price), pad, y + 96, '700 120px ' + MONO, col.fg);
+    if (d.pct != null) t((d.pct >= 0 ? '+' : '') + d.pct.toFixed(2) + '% today', W - pad, y + 92, '600 40px ' + MONO, d.pct >= 0 ? col.up : col.down, 'right');
+    if (d.hi != null) t('Day range ' + fmt(d.lo) + ' – ' + fmt(d.hi), pad, y + 150, '500 28px ' + MONO, col.sub);
+    // bias boxes
+    y = 470 + oy; t('BIAS', pad, y, '600 26px ' + MONO, col.muted);
+    var bw = (W - 2 * pad - 3 * 20) / 4;
+    d.bias.forEach(function (b, i) {
+      var X = pad + i * (bw + 20), Y = y + 22, tone = briefTone(b.label);
+      box(X, Y, bw, 150, 14); x.fillStyle = col.frame; x.fill(); x.lineWidth = 2; x.strokeStyle = col.line; x.stroke();
+      t(b.tf, X + bw / 2, Y + 46, '600 30px ' + MONO, col.sub, 'center');
+      t(b.trend.toUpperCase(), X + bw / 2, Y + 96, '700 44px ' + DISPLAY, tone === 'up' ? col.up : tone === 'down' ? col.down : col.fg, 'center');
+      t(b.label, X + bw / 2, Y + 132, '500 24px ' + MONO, col.muted, 'center');
+    });
+    // key levels: resistance above, support below
+    y = 700 + oy; var cw = (W - 2 * pad - 30) / 2;
+    [['RESISTANCE', d.res, col.down, pad], ['SUPPORT', d.sup, col.up, pad + cw + 30]].forEach(function (c) {
+      t(c[0], c[3], y, '600 26px ' + MONO, col.muted);
+      box(c[3], y + 22, cw, 220, 14); x.fillStyle = col.frame; x.fill(); x.lineWidth = 2; x.strokeStyle = col.line; x.stroke();
+      (c[1].length ? c[1] : [null]).forEach(function (v, i) { t(v == null ? '–' : fmt(v), c[3] + 34, y + 92 + i * 62, '600 46px ' + MONO, c[2]); });
+    });
+    y = 990 + oy;
+    var facts = [];
+    if (d.piv) facts.push(['Daily pivots', 'S1 ' + fmt(d.piv.S1) + '   P ' + fmt(d.piv.P) + '   R1 ' + fmt(d.piv.R1)]);
+    if (d.liq && (d.liq.up || d.liq.dn)) facts.push(['Liquidity', (d.liq.up ? 'Buy-side ' + fmt(d.liq.up) : '') + (d.liq.up && d.liq.dn ? '   ' : '') + (d.liq.dn ? 'Sell-side ' + fmt(d.liq.dn) : '')]);
+    if (d.datr) facts.push(['Daily ATR', fmt(d.datr, 1) + ' (average daily range)']);
+    facts.forEach(function (f, i) { t(f[0].toUpperCase(), pad, y + i * 86, '600 24px ' + MONO, col.muted); t(f[1], pad, y + 38 + i * 86, '500 32px ' + MONO, col.fg); });
+    // footer
+    x.fillStyle = col.line; x.fillRect(pad, H - 132, W - 2 * pad, 2);
+    t(location.host, pad, H - 80, '600 30px ' + MONO, col.soft);
+    t('Analysis aid · not financial advice', W - pad, H - 80, '500 24px ' + MONO, col.muted, 'right');
+  }
+  function briefStart() {
+    if (!ACCOUNT || ACCOUNT.role !== 'admin') return;
+    $('briefWrap').hidden = false;
+    var cur = null;
+    function render() { var cv = $('briefCanvas'); briefDraw(cv, cur); $('briefText').value = briefText(cur); }
+    $('briefBtn').addEventListener('click', function () {
+      cur = briefData();
+      if (!cur) { toast('The chart is still loading. Try again in a moment.'); return; }
+      $('brief').hidden = false; render(); $('briefClose').focus();
+    });
+    $('briefClose').addEventListener('click', function () { $('brief').hidden = true; $('briefBtn').focus(); });
+    $('brief').addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); $('brief').hidden = true; } });
+    Array.prototype.forEach.call($('briefSize').children, function (b) {
+      b.addEventListener('click', function () {
+        Array.prototype.forEach.call($('briefSize').children, function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+        $('briefCanvas').height = +b.dataset.h; if (cur) render();
+      });
+    });
+    $('briefPng').addEventListener('click', function () {
+      $('briefCanvas').toBlob(function (blob) {
+        if (!blob) { toast('Could not make the image.'); return; }
+        var a = document.createElement('a'), u = URL.createObjectURL(blob);
+        a.href = u; a.download = 'aurum-brief-' + new Date().toISOString().slice(0, 10) + '.png'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+      }, 'image/png');
+    });
+    $('briefCopy').addEventListener('click', function () {
+      var t = $('briefText').value, ok = function () { toast('Message copied'); }, no = function () { $('briefText').select(); toast('Select the text and copy it'); };
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, no); else no(); } catch (e) { no(); }
+    });
+  }
+
   buildPanes();
   accountStart();
+  appStart();
+  briefStart();
   boot();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { chart.applyOptions({ layout: { fontFamily: MONO } }); overlay.refresh(); });
 })();

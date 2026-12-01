@@ -1,8 +1,11 @@
 // Cloudflare Workers Builds: the build command (node web/tools/build_site.mjs) writes dist/ (the live chart as
 // app.html, the sign-in page and the admin page) and `npx wrangler deploy` uploads it as static assets together
 // with worker/index.mjs. Every request runs the Worker first (run_worker_first), which checks the session before
-// serving a page or data; the assets are reached only through the ASSETS binding, by exact file name.
-// SessionHub (one Durable Object per user, SQLite-backed as the Free plan requires) signs out other devices.
+// serving a page or data; the assets are reached only through the ASSETS binding, by exact file name. The public
+// files (pictures, icons, app manifest, service worker, offline page) are the exception: served directly as static
+// assets, free and unlimited, with the headers in dist/_headers.
+// SessionHub (one Durable Object per user, SQLite-backed as the Free plan requires) signs out other devices;
+// PerfHub runs the chart's setup analyzer on the stored candles after each cron run (the performance record).
 // The first admin is created at /setup with the SETUP_TOKEN secret (set it in the dashboard or via the API).
 // workers_dev keeps the *.workers.dev address switched on. "name" must match the Worker's name in the dashboard.
 {
@@ -11,12 +14,13 @@
   "compatibility_date": "2026-11-28",
   "workers_dev": true,
   "preview_urls": false,
-  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "none" },
+  "assets": { "directory": "./dist", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none",
+    "run_worker_first": ["/*", "!/img/*", "!/icons/*", "!/manifest.webmanifest", "!/sw.js", "!/offline.html"] },
   "d1_databases": [
     { "binding": "DB", "database_name": "aurum-history", "database_id": "60a62377-b8b1-4d05-8aa8-f822988fdf09" }
   ],
-  "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "SessionHub" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionHub"] }],
+  "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "SessionHub" }, { "name": "PERF", "class_name": "PerfHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionHub"] }, { "tag": "v2", "new_sqlite_classes": ["PerfHub"] }],
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }
 }

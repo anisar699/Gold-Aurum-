@@ -109,23 +109,94 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
   if (sqlite) {
     const db = new sqlite.DatabaseSync(':memory:'), now = 1800000000, cut = now - 30 * 86400;
     Au.SQL.schema.forEach(q => db.exec(q));
-    const add = (u, exp, extra = {}) => db.prepare(Au.SQL.create).run(u, 'x', extra.role || 'user', exp, extra.note || '', now);
-    add('boss', null, { role: 'admin' }); add('ali', now + 86400 * 30, { note: 'Ali 0300' }); add('sara', now + 3 * 86400); add('old', now - 10); add('off', null);
+    const add = (u, exp, extra = {}) => db.prepare(Au.SQL.create).run(u, 'x', extra.role || 'user', exp, extra.note || '', now, extra.trial ? 1 : 0);
+    add('boss', null, { role: 'admin' }); add('ali', now + 86400 * 30, { note: 'Ali 0300' }); add('sara', now + 3 * 86400, { trial: true }); add('old', now - 10); add('off', null);
     db.prepare("UPDATE users SET disabled = 1 WHERE username = 'off'").run();
     db.prepare(Au.SQL.signIn).run(2, 'hash', now - 60, '1.2.3.4', 'ua');
     let dup = null; try { add('ALI', null); } catch (e) { dup = e.message; }
     ok('usernames are unique regardless of case', /UNIQUE/.test(dup || ''), dup);
     ok('sign-in looks up the name regardless of case', db.prepare(Au.SQL.byName).get('Ali').username === 'ali');
     const list = st => db.prepare(Au.SQL.list).all('', st, now, cut, 50, 0).map(r => r.username).join();
-    ok('the admin list filters: active, expiring in 7 days, expired, disabled', list('all') === 'off,old,sara,ali,boss' && list('active') === 'sara,ali,boss' &&
-      list('expiring') === 'sara' && list('expired') === 'old' && list('disabled') === 'off', { all: list('all'), active: list('active') });
+    ok('the admin list filters: active, expiring in 7 days, expired, disabled, trials', list('all') === 'off,old,sara,ali,boss' && list('active') === 'sara,ali,boss' &&
+      list('expiring') === 'sara' && list('expired') === 'old' && list('disabled') === 'off' && list('trial') === 'sara', { all: list('all'), active: list('active') });
     ok('search covers the username and the note', db.prepare(Au.SQL.list).all(Au.likePattern('0300'), 'all', now, cut, 50, 0).map(r => r.username).join() === 'ali' &&
       db.prepare(Au.SQL.count).get(Au.likePattern('a'), 'all', now).n === 2);
     const st = { ...db.prepare(Au.SQL.stats).get(now, cut) };
-    ok('stats: total, active, expiring, expired, disabled, signed in', st.total === 5 && st.active === 3 && st.expiring === 1 && st.expired === 1 && st.disabled === 1 && st.signed_in === 1, st);
+    ok('stats: total, active, expiring, expired, disabled, running trials, signed in', st.total === 5 && st.active === 3 && st.expiring === 1 && st.expired === 1 && st.disabled === 1 &&
+      st.trials === 1 && st.signed_in === 1, st);
+    // an older users table (before trials) gains the column, keeping its rows
+    const old = new sqlite.DatabaseSync(':memory:');
+    old.exec(Au.SQL.schema[0].replace(/,\s*trial INTEGER NOT NULL DEFAULT 0\)$/, ')'));
+    old.exec("INSERT INTO users (username, pass, created) VALUES ('x', 'p', 1)");
+    Au.SQL.migrate.forEach(q => old.exec(q));
+    let again = null; try { Au.SQL.migrate.forEach(q => old.exec(q)); } catch (e) { again = e.message; }
+    ok('the trial column is added to an existing users table; running it again reports a duplicate column', old.prepare('SELECT trial FROM users').get().trial === 0 && /duplicate column/i.test(again || ''), again);
     db.prepare(Au.SQL.logLogin).run(2, now, 'ip', 'ua', 1, null);
     Au.SQL.remove.forEach(q => db.prepare(q).run(2));
     ok('deleting an account removes its sign-in records', db.prepare('SELECT COUNT(*) AS n FROM logins').get().n === 0 && !db.prepare(Au.SQL.byId).get(2));
+  }
+
+  // ---- the server's copy of the analysis engine, the performance record and the landing settings ----
+  {
+    const os = require('node:os');
+    const { engineModule } = await import(path.resolve(__dirname, '../tools/engine.mjs'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-engine-')), file = path.join(tmp, 'engine.gen.mjs');
+    fs.writeFileSync(file, engineModule(fs.readFileSync(env.html, 'utf8')));
+    const E = await import(file), Lp = require('./audit/load.js')(env.html);
+    const rows = k => Lp.norm(snap.candles[k].map(Lp.bqRow)).filter(b => !b.open);
+    const set = Object.assign(Lp.saDefaults(), { types: { A: true, B: true, C: true, D: false }, minGrade: 'C' });
+    const inp = L => { const m = L.saMode('scalp'); return { m, B: rows('5m'), L: rows('15m'), X: rows('1H'), H1: rows('1H'), H4: rows('4H'), D: Lp.mergeSundays(rows('1D')), set, zc: {} }; };
+    const a = E.saRun(inp(E)), b = Lp.saRun(inp(Lp));
+    ok('the Worker\'s engine (generated from the page) gives exactly the page\'s setups and pools', JSON.stringify(a.setups) === JSON.stringify(b.setups) &&
+      JSON.stringify(a.pools.map(p => [p.price, p.state])) === JSON.stringify(b.pools.map(p => [p.price, p.state])), { setups: a.setups.length, pools: a.pools.length });
+    fs.rmSync(tmp, { recursive: true, force: true });
+
+    const Pf = await import(path.resolve(__dirname, '../../worker/perf.mjs'));
+    if (sqlite) {
+      // a D1-shaped wrapper over node:sqlite, enough for the tracker
+      const db = new sqlite.DatabaseSync(':memory:');
+      const st = (sql, args = []) => ({
+        bind: (...x) => st(sql, x),
+        first: async col => { const r = db.prepare(sql).get(...args); return col ? (r ? r[col] : null) : r || null; },
+        all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }),
+        run: async () => db.prepare(sql).run(...args), sql
+      });
+      const D1 = { prepare: sql => st(sql), batch: async list => Promise.all(list.map(x => /^\s*SELECT/i.test(x.sql) ? x.all() : x.run())) };
+      db.exec(H.SQL.snapSchema); Pf.SQL.schema.forEach(q => db.exec(q));
+      for (const [tf, k] of [['5m', '5m'], ['15m', '15m'], ['1h', '1H'], ['4h', '4H'], ['1d', '1D']]) db.prepare(H.SQL.snapPut).run(tf, 1, JSON.stringify({ bars: snap.candles[k] }));
+      const now = Math.floor(Date.now() / 1000);
+      db.prepare(Pf.SQL.putSetting).run('perf_start', '0');
+      const r1 = await Pf.trackMode(D1, E, 'scalp', {}, now), n1 = db.prepare('SELECT COUNT(*) AS n FROM perf').get().n;
+      const r2 = await Pf.trackMode(D1, E, 'scalp', {}, now + 60);
+      ok('the tracker records the setups after the start, with their outcome; a second run changes nothing',
+        r1.recorded > 0 && r1.changed === r1.recorded && n1 === r1.recorded && r2.changed === 0, { r1, r2 });
+      const one = db.prepare('SELECT id, rec FROM perf LIMIT 1').get(), rec = JSON.parse(one.rec);
+      db.prepare('UPDATE perf SET rec = ?2, status = ?3, done = 1 WHERE id = ?1').run(one.id, JSON.stringify({ ...rec, done: true, status: 'TP3', R: 1.7 }), 'TP3');
+      await Pf.trackMode(D1, E, 'scalp', {}, now + 120);
+      ok('a finished trade in the record is final (later runs do not rewrite it)', JSON.parse(db.prepare('SELECT rec FROM perf WHERE id = ?1').get(one.id).rec).status === 'TP3');
+      db.exec('DELETE FROM perf'); db.prepare(Pf.SQL.putSetting).run('perf_start', String(now));
+      ok('setups decided before tracking began are not recorded', (await Pf.trackMode(D1, E, 'scalp', {}, now)).recorded === 0 && db.prepare('SELECT COUNT(*) AS n FROM perf').get().n === 0);
+      db.exec("DELETE FROM settings WHERE k = 'perf_start'");
+      ok('the first run sets the tracking start to now', (await Pf.perfStart(D1, 12345)) === 12345 && (await Pf.perfStart(D1, 99999)) === 12345);
+    }
+    const rowsP = [
+      { mode: 'scalp', type: 'A', d: 1, tf: '5m', sig: 30, entry: 1, sl: 0, tp1: 2, grade: 'B', status: 'TP2', r: 1.4, done: 1, filled: 1, exit_t: 40 },
+      { mode: 'scalp', type: 'A', d: -1, tf: '5m', sig: 20, entry: 1, sl: 2, tp1: 0, grade: 'B', status: 'SL', r: -1, done: 1, filled: 1, exit_t: 25 },
+      { mode: 'intraday', type: 'B', d: 1, tf: '15m', sig: 10, entry: 1, sl: 0, tp1: 2, grade: 'A', status: 'BE', r: 0.5, done: 1, filled: 1, exit_t: 15 },
+      { mode: 'scalp', type: 'C', d: 1, tf: '5m', sig: 50, entry: 1, sl: 0, tp1: 2, grade: 'B', status: 'EXPIRED', r: 0, done: 1, filled: 0, exit_t: 55 },
+      { mode: 'scalp', type: 'B', d: 1, tf: '5m', sig: 60, entry: 1, sl: 0, tp1: 2, grade: 'B', status: 'ACTIVE', r: 0, done: 0, filled: 1, exit_t: null }];
+    const sm = Pf.summary(rowsP, 1, 100);
+    ok('the public summary counts finished, filled trades only: TP1 share, total and average R, profit factor; open setups are not listed',
+      sm.all.n === 3 && sm.all.tp1 === 2 && Math.abs(sm.all.totalR - 0.9) < 1e-9 && sm.all.pf === 1.9 && sm.modes.scalp.n === 2 && sm.modes.scalp.types.A.n === 2 &&
+      sm.modes.scalp.open === 1 && sm.recent.length === 3 && !sm.recent.some(r => r.status === 'ACTIVE' || r.status === 'EXPIRED'), sm.all);
+
+    const Si = await import(path.resolve(__dirname, '../../worker/site.mjs'));
+    const good = Si.cleanSite({ whatsapp: '+92 300-1234567', trial: true, plans: [{ name: 'Monthly', price: 'Rs 3,000', period: 'per month', features: 'Live chart\n\nAlerts', best: true }] });
+    ok('landing settings: the WhatsApp number is cleaned to digits; plans keep name, price, period and features', good.value && good.value.whatsapp === '923001234567' &&
+      good.value.plans[0].features.join() === 'Live chart,Alerts' && good.value.plans[0].best === true, good);
+    ok('landing settings: a bad number, a plan without a price, or more than 4 plans are refused', !!Si.cleanSite({ whatsapp: '12ab' }).error &&
+      !!Si.cleanSite({ plans: [{ name: 'X' }] }).error && !!Si.cleanSite({ plans: [1, 2, 3, 4, 5].map(n => ({ name: 'P' + n, price: '1' })) }).error);
+    ok('landing settings: stored text that is broken falls back to the defaults', Si.parseSite('nope').whatsapp === '' && Si.parseSite(null).plans.length === 0);
   }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -124,7 +124,8 @@ const LIST_WHERE = `WHERE (?1 = '' OR username LIKE ?1 ESCAPE '\\' OR note LIKE 
       OR (?2 = 'active' AND disabled = 0 AND (expires IS NULL OR expires > ?3))
       OR (?2 = 'expiring' AND disabled = 0 AND expires > ?3 AND expires <= ?3 + 604800)
       OR (?2 = 'expired' AND disabled = 0 AND expires <= ?3)
-      OR (?2 = 'disabled' AND disabled = 1))`;
+      OR (?2 = 'disabled' AND disabled = 1)
+      OR (?2 = 'trial' AND trial = 1))`;
 export const SQL = {
   schema: [
     `CREATE TABLE IF NOT EXISTS users (
@@ -138,16 +139,19 @@ export const SQL = {
       created INTEGER NOT NULL,
       sid TEXT, sid_at INTEGER,
       last_login INTEGER, last_ip TEXT, last_ua TEXT,
-      fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER)`,
+      fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER,
+      trial INTEGER NOT NULL DEFAULT 0)`,
     `CREATE TABLE IF NOT EXISTS logins (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, t INTEGER NOT NULL,
       ip TEXT, ua TEXT, ok INTEGER NOT NULL, why TEXT)`,
     'CREATE INDEX IF NOT EXISTS logins_user_t ON logins (user_id, t)'
   ],
+  // columns added after the first release: run once on an older table (a "duplicate column" error means done)
+  migrate: ['ALTER TABLE users ADD COLUMN trial INTEGER NOT NULL DEFAULT 0'],
   byId: 'SELECT id, username, role, expires, disabled, sid, sid_at FROM users WHERE id = ?1',
   byName: 'SELECT id, username, pass, role, expires, disabled, fails, locked_until FROM users WHERE username = ?1',
   admins: "SELECT COUNT(*) AS n FROM users WHERE role = 'admin'",
-  create: 'INSERT INTO users (username, pass, role, expires, note, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+  create: 'INSERT INTO users (username, pass, role, expires, note, created, trial) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',
   signIn: 'UPDATE users SET sid = ?2, sid_at = ?3, last_login = ?3, last_ip = ?4, last_ua = ?5, fails = 0, locked_until = NULL WHERE id = ?1',
   failed: 'UPDATE users SET fails = ?2, locked_until = ?3 WHERE id = ?1',
   signOut: 'UPDATE users SET sid = NULL WHERE id = ?1',
@@ -157,7 +161,7 @@ export const SQL = {
   trimLogins: 'DELETE FROM logins WHERE t < ?1',
   remove: ['DELETE FROM logins WHERE user_id = ?1', 'DELETE FROM users WHERE id = ?1'],
   // the admin list: ?1 search pattern ('' = all), ?2 status, ?3 now, ?4 signed-in cutoff, ?5 limit, ?6 offset
-  list: `SELECT id, username, role, expires, disabled, note, created, last_login, last_ip, last_ua, locked_until,
+  list: `SELECT id, username, role, expires, disabled, note, created, last_login, last_ip, last_ua, locked_until, trial,
       (sid IS NOT NULL AND sid_at > ?4) AS signed_in FROM users ${LIST_WHERE} ORDER BY id DESC LIMIT ?5 OFFSET ?6`,
   count: `SELECT COUNT(*) AS n FROM users ${LIST_WHERE}`,
   stats: `SELECT COUNT(*) AS total,
@@ -165,6 +169,7 @@ export const SQL = {
       COALESCE(SUM(disabled = 0 AND expires > ?1 AND expires <= ?1 + 604800), 0) AS expiring,
       COALESCE(SUM(disabled = 0 AND expires <= ?1), 0) AS expired,
       COALESCE(SUM(disabled = 1), 0) AS disabled,
+      COALESCE(SUM(trial = 1 AND disabled = 0 AND (expires IS NULL OR expires > ?1)), 0) AS trials,
       COALESCE(SUM(sid IS NOT NULL AND sid_at > ?2), 0) AS signed_in FROM users`
 };
 // a search box's text -> a LIKE pattern that matches it literally anywhere

@@ -26,6 +26,8 @@ export function csp(hashes, ws) {
     'font-src https://fonts.gstatic.com',
     `connect-src 'self'${ws ? ' ' + ws : ''} https://biquote.io wss://biquote.io`,
     "img-src 'self' data: blob:",
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

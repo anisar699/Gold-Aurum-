@@ -1,16 +1,19 @@
 // Aurum XAU Live on Cloudflare. Every request reaches this Worker first (assets.run_worker_first), so nothing
 // is served without a valid session:
 //
-//   pages   GET /         the live chart (signed-in users; else a redirect to /login)
-//           GET /login    sign-in page;  GET /admin  the admin page (role admin);  GET /setup  first admin
+//   pages   GET /         the live chart for signed-in users; the public landing page for everyone else
+//           GET /performance  the public performance record;  GET /login  sign-in;  GET /admin  admin page
+//           GET /setup    first admin;  /manifest.webmanifest, /sw.js, /icons/*, /img/*, /offline.html  public files
 //   auth    POST /api/login, POST /api/logout, GET /api/session, GET /api/session/ws (the page's session socket)
 //           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
-//   admin   /api/admin/stats, /api/admin/users[...]  (see admin() below)
+//   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings  (see admin() below)
+//   public  GET /api/public/perf   the performance summary (finished trades only)
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
 //           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
 //           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed.
+//           After each run the PerfHub Durable Object runs the chart's setup analyzer per mode (perf.mjs).
 //
 // One device per account: each login stores a new session hash in users.sid, so the older device's cookie stops
 // matching at once, and its open page is signed out through the user's SessionHub (session-hub.mjs).
@@ -20,7 +23,10 @@
 import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, toBiquote, readQuery, mergeSnapshot } from './history.mjs';
 import * as A from './auth.mjs';
 import { pageHeaders } from './security.mjs';
+import * as P from './perf.mjs';
+import { cleanSite, parseSite } from './site.mjs';
 export { SessionHub } from './session-hub.mjs';
+export { PerfHub } from './perf-hub.mjs';
 
 const FETCH_MS = 8000;        // a stalled biquote answer must not hold the run (or a visitor's backfill) open
 const BACKFILL_MS = 300000;   // an empty timeframe is backfilled at most once per 5 minutes per isolate
@@ -34,7 +40,9 @@ const now = () => Math.floor(Date.now() / 1000);
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema].map(s => env.DB.prepare(s)));
+  // columns added after the first release (an existing table keeps its rows)
+  for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   schemaReady = true;
 }
 
@@ -104,7 +112,7 @@ function sameOrigin(request, url) {
 
 // pages come from the static assets; their security headers are worked out from the page itself (cached per isolate)
 const pages = new Map();
-async function page(env, request, url, file, account) {
+async function page(env, request, url, file, metas) {
   const key = file + '|' + url.host;
   let p = pages.get(key);
   if (!p) {
@@ -115,8 +123,9 @@ async function page(env, request, url, file, account) {
     pages.set(key, p);
   }
   let html = p.html;
-  // the signed-in account, for the page's own use (a meta tag: the inline script and its hash stay unchanged)
-  if (account) html = html.replace('<head>', '<head>\n<meta name="aurum-account" content="' + attr(JSON.stringify(account)) + '">');
+  // data for the page's own use (the signed-in account, the landing page's settings) as meta tags: the inline
+  // script and its hash stay unchanged
+  if (metas) html = html.replace('<head>', '<head>' + Object.entries(metas).map(([k, v]) => '\n<meta name="' + k + '" content="' + attr(JSON.stringify(v)) + '">').join(''));
   return new Response(request.method === 'HEAD' ? null : html,
     { headers: { 'content-type': 'text/html; charset=utf-8', ...NO_STORE, ...p.headers } });
 }
@@ -203,13 +212,14 @@ async function setup(request, env, url) {
   const name = A.cleanUsername(b.username);
   if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore');
   const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
-  await env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), 'admin', null, 'first admin', now()).run();
+  await env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), 'admin', null, 'first admin', now(), 0).run();
   return json({ ok: true });
 }
 
 // ---------------------------------------------------------------- admin ------------------------------------
 const ROLES = ['user', 'admin'];
-const STATUSES = ['all', 'active', 'expiring', 'expired', 'disabled'];
+const STATUSES = ['all', 'active', 'expiring', 'expired', 'disabled', 'trial'];
+const TRIAL_SECONDS = 86400;   // a trial account: 24 hours from its creation
 async function admin(request, env, url, me) {
   const path = url.pathname, m = request.method, t = now(), cut = t - A.SESSION_DAYS * 86400;
   if (m !== 'GET' && !sameOrigin(request, url)) return fail(403, 'Wrong origin');
@@ -220,16 +230,26 @@ async function admin(request, env, url, me) {
     const [list, count] = await env.DB.batch([env.DB.prepare(A.SQL.list).bind(q, st, t, cut, limit, offset), env.DB.prepare(A.SQL.count).bind(q, st, t)]);
     return json({ ok: true, now: t, users: list.results, total: count.results[0].n, limit, offset });
   }
+  if (path === '/api/admin/settings') {
+    if (m === 'GET') return json({ ok: true, site: await siteSettings(env, true) });
+    if (m !== 'POST') return fail(405, 'Method not allowed');
+    const c = cleanSite(await readJson(request, 16384)); if (c.error) return fail(400, c.error);
+    await env.DB.prepare(P.SQL.putSetting).bind('site', JSON.stringify(c.value)).run();
+    siteMem = null;
+    return json({ ok: true, site: c.value });
+  }
   if (path === '/api/admin/users' && m === 'POST') {
     const b = await readJson(request);
-    const name = A.cleanUsername(b.username);
+    const trial = b.trial === true;
+    // a trial: 24 hours, a user, and a generated name unless one is given
+    const name = A.cleanUsername(trial && !b.username ? 'trial-' + String(Math.floor(1000 + Math.random() * 9000)) : b.username);
     if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore');
     const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
-    const ex = A.cleanExpiry(b.expires, t); if (!ex.ok) return fail(400, 'Bad expiry date');
-    const role = ROLES.includes(b.role) ? b.role : 'user', note = String(b.note || '').slice(0, 200);
+    const ex = trial ? { ok: true, value: t + TRIAL_SECONDS } : A.cleanExpiry(b.expires, t); if (!ex.ok) return fail(400, 'Bad expiry date');
+    const role = !trial && ROLES.includes(b.role) ? b.role : 'user', note = String(b.note || (trial ? '1-day trial' : '')).slice(0, 200);
     if (await env.DB.prepare('SELECT id FROM users WHERE username = ?1').bind(name).first()) return fail(409, 'That username is taken');
-    const r = await env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), role, ex.value, note, t).run();
-    return json({ ok: true, id: r.meta && r.meta.last_row_id });
+    const r = await env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), role, ex.value, note, t, trial ? 1 : 0).run();
+    return json({ ok: true, id: r.meta && r.meta.last_row_id, username: name, expires: ex.value, trial });
   }
   const mm = /^\/api\/admin\/users\/(\d{1,9})(\/logins|\/logout)?$/.exec(path);
   if (!mm) return fail(404, 'Not found');
@@ -265,6 +285,7 @@ async function admin(request, env, url, me) {
     if (d) { reason = 'disabled'; signOut = true; }
   }
   if ('note' in b) { set.push('note'); vals.push(String(b.note || '').slice(0, 200)); }
+  if ('trial' in b) { set.push('trial'); vals.push(b.trial === true ? 1 : 0); }
   if ('role' in b) {
     if (!ROLES.includes(b.role)) return fail(400, 'Bad role');
     if (self && b.role !== 'admin') return fail(400, 'You cannot remove your own admin role');
@@ -320,6 +341,37 @@ async function historyStatus(env) {
   return json(out);
 }
 
+// ---------------------------------------------------------------- public ------------------------------------
+// the landing page's settings (admin page), cached a minute per isolate
+let siteMem = null;
+async function siteSettings(env, fresh) {
+  if (!fresh && siteMem && Date.now() - siteMem.at < 60000) return siteMem.v;
+  const v = parseSite(await env.DB.prepare(P.SQL.getSetting).bind('site').first('v'));
+  siteMem = { at: Date.now(), v };
+  return v;
+}
+// the performance summary, cached two minutes per isolate
+let perfMem = null;
+async function perfSummary(env) {
+  if (perfMem && Date.now() - perfMem.at < 120000) return perfMem.body;
+  const start = await env.DB.prepare(P.SQL.getSetting).bind('perf_start').first('v');
+  const rows = start == null ? [] : (await env.DB.prepare(P.SQL.list).bind(+start).all()).results;
+  const body = JSON.stringify(P.summary(rows, start == null ? null : +start, now()));
+  perfMem = { at: Date.now(), body };
+  return body;
+}
+// the installable app's files and the landing page's pictures: public, cached
+async function publicFile(env, url, path) {
+  const r = await env.ASSETS.fetch(new Request(new URL(path, url)));
+  if (!r.ok) return new Response('Not found', { status: 404, headers: NO_STORE });
+  const h = new Headers(r.headers);
+  h.set('cache-control', path === '/sw.js' || path === '/manifest.webmanifest' ? 'no-cache' : 'public, max-age=86400');
+  h.set('x-content-type-options', 'nosniff');
+  if (path === '/manifest.webmanifest') h.set('content-type', 'application/manifest+json');
+  if (path === '/sw.js') h.set('content-type', 'text/javascript; charset=utf-8');
+  return new Response(r.body, { status: 200, headers: h });
+}
+
 // ---------------------------------------------------------------- router -----------------------------------
 async function route(request, env, ctx) {
   const url = new URL(request.url), path = url.pathname, m = request.method, get = m === 'GET' || m === 'HEAD';
@@ -329,6 +381,7 @@ async function route(request, env, ctx) {
     if (path === '/api/logout' && m === 'POST') return logout(request, env, url);
     if (path === '/api/setup' && m === 'POST') return setup(request, env, url);
     if (path === '/api/session/ws' && m === 'GET') return sessionSocket(request, env, url);
+    if (path === '/api/public/perf' && m === 'GET') return json(await perfSummary(env), 200, { 'cache-control': 'public, max-age=120' });
     const w = await who(request, env);
     if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user) }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
@@ -339,11 +392,17 @@ async function route(request, env, ctx) {
     return fail(404, 'Not found');
   }
   if (!get) return new Response('Method not allowed', { status: 405, headers: NO_STORE });
+
   if (path === '/' || path === '/index.html') {
     const w = await who(request, env);
-    if (!w.user) return redirect('/login' + (w.reason !== 'logged-out' ? '?r=' + w.reason : ''));
-    return page(env, request, url, 'app.html', account(w.user));
+    if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user) });
+    // a session that just ended (another device, expiry…) is told why on the sign-in page; visitors get the landing page
+    if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
+    return page(env, request, url, 'home.html', { 'aurum-site': await siteSettings(env) });
   }
+  if (path === '/performance') return page(env, request, url, 'perf.html', { 'aurum-site': await siteSettings(env) });
+  if (path === '/offline.html') return page(env, request, url, 'offline.html');
+  if (path === '/manifest.webmanifest' || path === '/sw.js' || /^\/icons\/[a-z0-9-]{1,40}\.png$/.test(path) || /^\/img\/[a-z0-9-]{1,40}\.(jpg|png|webp)$/.test(path)) return publicFile(env, url, path);
   if (path === '/login') {
     const w = await who(request, env);
     if (w.user) return redirect(url.searchParams.get('next') === '/admin' && w.user.role === 'admin' ? '/admin' : '/');
@@ -379,6 +438,11 @@ export default {
     ctx.waitUntil((async () => {
       const report = await collect(env, null, daily);
       if (daily) await env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400).run();
+      // the performance record, one mode per call (each call is its own invocation with its own CPU budget)
+      for (const mode of ['scalp', 'intraday']) {
+        try { report['perf-' + mode] = await env.PERF.get(env.PERF.idFromName('perf')).track(mode); }
+        catch (e) { report['perf-' + mode] = 'error: ' + (e && e.message); }
+      }
       console.log('history', JSON.stringify(report));
     })());
   }

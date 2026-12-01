@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Performance · Aurum XAU Live</title>
+<meta name="description" content="The public record of every setup the Aurum XAU Live analyzer has published, with its result.">
+<meta name="theme-color" content="#100f0c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* The public performance record: every setup the server-side analyzer published since tracking began, with its
+   result. Finished trades only (open setups are for signed-in users). Data: /api/public/perf. */
+:root {
+  --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --line: #2a261f; --line-soft: #1e1c17;
+  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --up: #26a69a; --down: #ef5350;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font-body); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 0 max(20px, env(safe-area-inset-left, 0px)) 0 max(20px, env(safe-area-inset-right, 0px)); }
+nav { border-bottom: 1px solid var(--line); }
+nav .wrap { display: flex; align-items: center; gap: 16px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.au { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--gold-deep); display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 30% 20%, rgba(242,210,122,.22), rgba(212,175,55,.05) 60%, transparent); }
+.au b { font: 700 17px/1 var(--font-display); color: var(--gold); }
+.brand span { font: 700 19px/1 var(--font-display); letter-spacing: .06em; }
+.btn { display: inline-flex; align-items: center; border-radius: 8px; padding: 9px 15px; font: 600 14px/1 var(--font-body); text-decoration: none; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.btn.gold { color: #17130a; border-color: var(--gold); background: linear-gradient(180deg, var(--gold-soft), var(--gold)); }
+nav .right { margin-left: auto; display: flex; gap: 10px; }
+h1 { font: 700 clamp(34px, 5vw, 52px)/1.05 var(--font-display); margin: 40px 0 8px; letter-spacing: .02em; }
+.lead { color: var(--sub); margin: 0 0 26px; max-width: 700px; }
+.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 26px; }
+.stat { background: var(--frame); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.stat b { display: block; font: 600 26px/1.15 var(--font-mono); }
+.stat span { color: var(--muted); font-size: 12.5px; }
+.pos { color: var(--up); } .neg { color: var(--down); }
+h2 { font: 600 13px/1.2 var(--font-body); color: var(--sub); text-transform: uppercase; letter-spacing: .1em; margin: 30px 0 12px; }
+.tbl { overflow-x: auto; background: var(--frame); border: 1px solid var(--line); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; padding: 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 10px 12px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-family: var(--font-mono); text-align: right; }
+th.num { text-align: right; }
+.dir { font-weight: 600; } .dir.L { color: var(--up); } .dir.S { color: var(--down); }
+.empty { color: var(--muted); padding: 22px; text-align: center; }
+.how { color: var(--sub); font-size: 14px; background: var(--frame); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-top: 28px; }
+.how p { margin: 0 0 8px; } .how p:last-child { margin: 0; }
+footer { color: var(--muted); font-size: 13px; padding: 30px 0 48px; }
+@media (max-width: 800px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<nav aria-label="Main"><div class="wrap">
+  <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>AURUM XAU LIVE</span></a>
+  <div class="right"><a class="btn" href="/">Home</a><a class="btn gold" href="/login">Sign in</a></div>
+</div></nav>
+<main class="wrap">
+  <h1>Performance record</h1>
+  <p class="lead" id="lead">Every setup the analyzer publishes is recorded automatically and followed to its result. Nothing is edited or removed.</p>
+  <div class="stats" id="stats" hidden>
+    <div class="stat"><b id="sN">–</b><span>Finished trades</span></div>
+    <div class="stat"><b id="sTp1">–</b><span>Reached TP1</span></div>
+    <div class="stat"><b id="sWL">–</b><span>Wins / losses</span></div>
+    <div class="stat"><b id="sR">–</b><span>Total (R)</span></div>
+    <div class="stat"><b id="sPf">–</b><span>Profit factor</span></div>
+  </div>
+  <h2>By mode and setup type</h2>
+  <div class="tbl"><table><thead><tr><th>Mode</th><th>Setup</th><th class="num">Trades</th><th class="num">TP1 reached</th><th class="num">Average R</th><th class="num">Total R</th><th class="num">Profit factor</th></tr></thead><tbody id="byType"></tbody></table></div>
+  <h2>Latest finished trades</h2>
+  <div class="tbl"><table><thead><tr><th>Signal (your time)</th><th>Mode</th><th>Setup</th><th>Side</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">TP1</th><th>Result</th><th class="num">R</th></tr></thead><tbody id="recent"></tbody></table></div>
+  <div class="how">
+    <p><b>How it is recorded.</b> The server runs the chart's own setup analyzer on closed candles every 15 minutes: Scalp on 5-minute candles, Intraday on 15-minute candles, setup types A (sweep reversal), B (break and retest) and C (higher-timeframe zone reclaim).</p>
+    <p>Each setup keeps the entry, stop and targets it was published with. Results use an assumed spread of $0.25, closing 50% at TP1, 30% at TP2 and 20% at TP3, with the stop moved to entry after TP1. <b>R</b> is the result in multiples of the risk (1R = the distance to the stop). Setups that expired before entry are not counted.</p>
+    <p>An analysis aid, not financial advice. Past results do not guarantee future results; a small number of trades says little.</p>
+  </div>
+</main>
+<footer><div class="wrap">© <span id="year"></span> Aurum XAU Live · <a href="/">Home</a></div></footer>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  $('year').textContent = new Date().getFullYear();
+  var TYPES = { A: 'Sweep reversal', B: 'Break & retest', C: 'Zone reclaim' }, MODES = { scalp: 'Scalp', intraday: 'Intraday' };
+  var RES = { TP1: 'TP1', TP2: 'TP2', TP3: 'TP3', SL: 'Stop', BE: 'Breakeven', TIMEOUT: 'Time exit', INVALIDATED: 'Invalidated', EXPIRED: 'Expired' };
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function day(s) { var d = new Date(s * 1000); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
+  function time(s) { var d = new Date(s * 1000); return d.getDate() + ' ' + MON[d.getMonth()] + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function td(text, cls) { var e = document.createElement('td'); e.textContent = text; if (cls) e.className = cls; return e; }
+  function rTxt(v) { return v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(2); }
+  function px(v) { return v == null ? '–' : Number(v).toFixed(2); }
+  function row(cells) { var tr = document.createElement('tr'); cells.forEach(function (c) { tr.appendChild(c); }); return tr; }
+  function empty(id, cols, text) { var c = td(text, 'empty'); c.colSpan = cols; $(id).replaceChildren(row([c])); }
+  fetch('/api/public/perf', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j || !j.start) { $('lead').textContent += ' Tracking starts with the next market session.'; empty('byType', 7, 'No trades yet.'); empty('recent', 9, 'No trades yet.'); return; }
+    $('lead').textContent = 'Every setup the analyzer has published since ' + day(j.start) + ' is recorded automatically and followed to its result. Nothing is edited or removed.';
+    var a = j.all;
+    if (a && a.n) {
+      $('stats').hidden = false;
+      $('sN').textContent = a.n; $('sTp1').textContent = Math.round(100 * a.tp1Rate) + '%';
+      $('sWL').textContent = a.wins + ' / ' + a.losses;
+      $('sR').textContent = rTxt(a.totalR); $('sR').className = a.totalR >= 0 ? 'pos' : 'neg';
+      $('sPf').textContent = a.pf == null ? (a.wins ? '∞' : '–') : a.pf.toFixed(2);
+    }
+    var rows = [];
+    ['scalp', 'intraday'].forEach(function (m) {
+      var M = j.modes[m]; if (!M) return;
+      Object.keys(TYPES).forEach(function (t) {
+        var s = M.types[t]; if (!s || !s.n) return;
+        rows.push(row([td(MODES[m]), td(TYPES[t]), td(String(s.n), 'num'), td(Math.round(100 * s.tp1Rate) + '%', 'num'),
+          td(rTxt(s.avgR), 'num ' + (s.avgR >= 0 ? 'pos' : 'neg')), td(rTxt(s.totalR), 'num ' + (s.totalR >= 0 ? 'pos' : 'neg')),
+          td(s.pf == null ? (s.wins ? '∞' : '–') : s.pf.toFixed(2), 'num')]));
+      });
+    });
+    if (rows.length) $('byType').replaceChildren.apply($('byType'), rows); else empty('byType', 7, 'No finished trades yet. Results appear as setups finish.');
+    var rec = (j.recent || []).map(function (t) {
+      var side = td(t.d > 0 ? 'Long' : 'Short', 'dir ' + (t.d > 0 ? 'L' : 'S'));
+      return row([td(time(t.sig)), td(MODES[t.mode] || t.mode), td((TYPES[t.type] || t.type) + ' (' + t.grade + ')'), side, td(px(t.entry), 'num'), td(px(t.sl), 'num'),
+        td(px(t.tp1), 'num'), td(RES[t.status] || t.status), td(rTxt(t.r), 'num ' + (t.r >= 0 ? 'pos' : 'neg'))]);
+    });
+    if (rec.length) $('recent').replaceChildren.apply($('recent'), rec); else empty('recent', 9, 'No finished trades yet.');
+  }, function () { empty('byType', 7, 'Could not load the record. Try again later.'); empty('recent', 9, ''); });
+})();
+</script>
+</body>
+</html>

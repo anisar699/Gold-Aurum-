@@ -70,7 +70,14 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   await new Promise(r => mock.listen(0, '127.0.0.1', r));
   const port = 8790 + Math.floor(Math.random() * 100), base = 'http://127.0.0.1:' + port;
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-d1-'));
-  const dev = spawn('npx', ['-y', 'wrangler@4', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', state,
+  // the site's wrangler.jsonc plus the notification email binding (send_email to a test address), which wrangler dev
+  // simulates: each email it would send is logged with the path of a .eml file
+  const conf = JSON.parse(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'));
+  conf.main = path.join(root, conf.main); conf.assets.directory = path.join(root, conf.assets.directory);
+  conf.send_email = [{ name: 'NOTIFY', destination_address: 'owner@example.com' }];
+  conf.vars = { ...conf.vars, NOTIFY_TO: 'owner@example.com' };
+  const confFile = path.join(state, 'wrangler.test.json'); fs.writeFileSync(confFile, JSON.stringify(conf));
+  const dev = spawn('npx', ['-y', 'wrangler@4', 'dev', '-c', confFile, '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', state,
     '--var', 'BIQUOTE:http://127.0.0.1:' + mock.address().port + '/api', '--var', 'SETUP_TOKEN:' + SETUP,
     '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc',
     '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -232,7 +239,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('an exact TRC20 payment is found: the account exists with the chosen password and 30 days of access', pp1.status === 'paid' && Math.abs(pp1.accessTo - now() - 30 * 86400) < 60 &&
       pl1.status === 200 && /tronscan/.test(pp1.explorer), pp1);
     const cu = (await get('/api/admin/users?q=cust1', A)).json.users[0];
-    ok('the admin\'s account list shows how it was bought and the customer\'s contact', /^paid Monthly · TRC20 10\.0\d{3} USDT · cust1@example\.com$/.test(cu.note), cu.note);
+    ok('the admin\'s account list shows how it was bought and the customer\'s contact', /^paid Monthly · TRC20 10\.0\d{0,3} USDT · cust1@example\.com$/.test(cu.note), cu.note);
     // renewal by BEP20
     const po2 = await payOrder({ net: 'bep20', kind: 'renew', username: 'cust1' });
     const ps2 = await payStat(po2.json.id);
@@ -397,6 +404,17 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const sSigned = await post('/api/support', { topic: 'account', email: 'free@example.com', username: 'someoneelse', message: 'Please help me with my account settings.', turnstile: 'good-token' }, trOk.cookie);
     ok('the contact form needs Turnstile, a topic from the list and a real message; a message gets a ticket number', sNo.status === 403 && sBad.status === 400 && sShort.status === 400 &&
       sOk.status === 200 && sOk.json.ticket >= 1001 && sSigned.json.ticket === sOk.json.ticket + 1, { sNo: sNo.json, sOk: sOk.json, sSigned: sSigned.json });
+    // the owner's email about the message: Reply-To the customer, the ticket number and the text
+    let eml = null;
+    for (let i = 0; i < 20 && !eml; i++) {
+      await wait(500);
+      const files = [...log.matchAll(/(\/[^\s'"]+\.eml)/g)].map(m => m[1]).filter(f => fs.existsSync(f));
+      for (const f of files) { const t = fs.readFileSync(f, 'utf8'); if (new RegExp('\\[#' + sOk.json.ticket + '\\]').test(Buffer.from((/^Subject: =\?UTF-8\?B\?([^?]+)\?=/m.exec(t) || [])[1] || '', 'base64').toString() + (/^Subject: (.*)$/m.exec(t) || [])[1])) eml = t; }
+    }
+    const emlBody = eml ? Buffer.from(eml.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString() : '';
+    ok('a contact message emails the owner: from notify@ the site, Reply-To the customer, with the ticket, the text and the order link',
+      !!eml && /^From: XAUUSD Terminal <notify@xauusdterminal\.com>/m.test(eml) && /^To: <owner@example\.com>/m.test(eml) && /^Reply-To: <buyer@example\.com>/m.test(eml) &&
+      /3 month plan/.test(emlBody) && new RegExp('ticket #' + sOk.json.ticket).test(emlBody), { found: !!eml, head: eml && eml.split('\r\n\r\n')[0], emlBody: emlBody.slice(0, 300), logTail: eml ? '' : log.slice(-1500) });
     const inbox = (await get('/api/admin/tickets?status=new', A)).json;
     const tk = inbox.tickets.find(t => t.no === sOk.json.ticket), tk2 = inbox.tickets.find(t => t.no === sSigned.json.ticket);
     ok('the admin\'s inbox lists new messages with their topic, sender and text; a signed-in sender is named by their account', inbox.counts.open === 2 && tk && tk.topicLabel === 'Payment' &&

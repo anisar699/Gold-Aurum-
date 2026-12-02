@@ -34,6 +34,8 @@ import * as Pay from './pay.mjs';
 import * as Ex from './export.mjs';
 import * as Tr from './trial.mjs';
 import * as Sup from './support.mjs';
+import * as Mail from './mail.mjs';
+import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
 export { PerfHub } from './perf-hub.mjs';
 
@@ -150,6 +152,25 @@ async function page(env, request, url, file, metas) {
 }
 const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
+// ---------------------------------------------------------------- notifications ----------------------------
+// An email to the owner (NOTIFY_TO, a verified Email Routing address) through the send_email binding NOTIFY, from
+// notify@<main domain>. Without the binding (before the address was verified, or in a test) nothing is sent. A failed
+// send is logged and never fails the request that caused it.
+async function notify(env, msg) {
+  if (!env.NOTIFY || !env.NOTIFY_TO) return false;
+  try {
+    const from = 'notify@' + (env.CANONICAL_HOST || 'xauusdterminal.com');
+    await env.NOTIFY.send(new EmailMessage(from, env.NOTIFY_TO, Mail.buildMime({ from, fromName: 'XAUUSD Terminal', to: env.NOTIFY_TO, ...msg })));
+    return true;
+  } catch (e) { console.log('notify failed', e && e.message); return false; }
+}
+const siteUrl = env => 'https://' + (env.CANONICAL_HOST || 'xauusdterminal.com');
+// a payment applied or sent to the admin: one email (run after the response, with waitUntil)
+const onPayment = (env, ctx) => (o, r) => {
+  if (r.status !== 'paid' && r.status !== 'review') return;
+  ctx.waitUntil(notify(env, Mail.paymentNotice(o, r, siteUrl(env), Pay.NETS[o.net] && Pay.NETS[o.net].explorer)));
+};
+
 // ---------------------------------------------------------------- sessions ---------------------------------
 const hub = (env, id) => env.SESSIONS.get(env.SESSIONS.idFromName('u' + id));
 async function kick(env, id, keep, reason) { try { return await hub(env, id).kick(keep, reason); } catch { return 0; } }
@@ -216,7 +237,7 @@ async function startSession(env, ctx, id, request, url, why) {
 
 // ---------------------------------------------------------------- help and support ---------------------------
 // the contact form: a ticket for the admin's Support inbox
-async function supportMessage(request, env, url) {
+async function supportMessage(request, env, ctx, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
   const b = await readJson(request, 12288), { ip, ua } = client(request), t = now(), site = await siteSettings(env);
   const mail = site.support ? ' You can also email ' + site.support + '.' : '';
@@ -226,7 +247,9 @@ async function supportMessage(request, env, url) {
   if (!(await turnstileOk(env, b.turnstile, ip, url.hostname, 'support'))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
   const w = await who(request, env), v = c.value;
   const r = await env.DB.prepare(Sup.SQL.add).bind(t, v.topic, v.email, w.user ? w.user.username : v.username, v.order, v.message, w.user ? w.user.id : null, ip, ua).run();
-  return json({ ok: true, ticket: Sup.ticketNo(r.meta && r.meta.last_row_id) });
+  const no = Sup.ticketNo(r.meta && r.meta.last_row_id);
+  ctx.waitUntil(notify(env, Mail.supportNotice({ no, topicLabel: Sup.TOPICS[v.topic], email: v.email, username: w.user ? w.user.username : v.username, order: v.order, message: v.message }, siteUrl(env))));
+  return json({ ok: true, ticket: no });
 }
 // how fresh the stored prices are (the newest 1-minute candle), cached a minute per isolate
 let statusMem = null;
@@ -570,17 +593,17 @@ async function payCreate(request, env, url) {
     site.pay[net], amount, block, t, ip).run();
   return json({ ok: true, id });
 }
-async function scanNet(env, net) {
+async function scanNet(env, ctx, net) {
   if (Date.now() - (lastScan.get(net) || 0) < SCAN_MS) return;
   lastScan.set(net, Date.now());
-  try { await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now()); } catch (e) { console.log('pay scan', net, e && e.message); }
+  try { await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now(), onPayment(env, ctx)); } catch (e) { console.log('pay scan', net, e && e.message); }
 }
-async function payStatus(env, id) {
+async function payStatus(env, ctx, id) {
   let o = await env.DB.prepare(Pay.SQL.get).bind(id).first();
   if (!o) return fail(404, 'No such order');
   const t = now();
   if (o.status === 'pending') {
-    await scanNet(env, o.net);
+    await scanNet(env, ctx, o.net);
     o = await env.DB.prepare(Pay.SQL.get).bind(id).first();
     if (o.status === 'pending' && t - o.created > (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60) {
       await env.DB.prepare("UPDATE orders SET status = 'expired' WHERE id = ?1 AND status = 'pending'").bind(id).run();
@@ -589,7 +612,7 @@ async function payStatus(env, id) {
   }
   return json({ ok: true, order: Pay.publicOrder(o, t) });
 }
-async function payTxid(request, env, url, id) {
+async function payTxid(request, env, ctx, url, id) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
   const b = await readJson(request, 1024), t = now();
   const o = await env.DB.prepare(Pay.SQL.get).bind(id).first();
@@ -604,7 +627,9 @@ async function payTxid(request, env, url, id) {
     if (holder.status !== 'review') return fail(409, 'That transaction was already used for an order');
     // another order claims the same transfer and waits for the admin's check: this order joins that check, so the
     // admin sees both claims (the transfer is public on the chain; only the admin can tell whose it is)
-    await env.DB.prepare(Pay.SQL.dispute).bind(o.id, `claims the same transaction as order ${holder.id} (${norm}): check which customer paid`).run();
+    const note = `claims the same transaction as order ${holder.id} (${norm}): check which customer paid`;
+    await env.DB.prepare(Pay.SQL.dispute).bind(o.id, note).run();
+    onPayment(env, ctx)(o, { status: 'review', note, txid: norm });
     return json({ ok: true, order: await current() });
   }
   let p;
@@ -619,14 +644,14 @@ async function payTxid(request, env, url, id) {
   if (p.units !== Pay.toUnits(o.amount, Pay.NETS[o.net].decimals)) {
     const owner = Pay.exactOwner((await env.DB.prepare(Pay.SQL.others).bind(o.net, o.address, o.id, t - 25 * 3600).all()).results, p);
     if (owner) {
-      const r = await Pay.fulfil(env.DB, A, owner, { txid: norm, units: p.units }, t);
+      const r = await Pay.fulfil(env.DB, A, owner, { txid: norm, units: p.units }, t, { onResult: onPayment(env, ctx) });
       const mine = owner.username.toLowerCase() === o.username.toLowerCase() && r.status === 'paid';
       return fail(409, mine ? 'That payment matches your earlier order for ' + owner.username + ' exactly, so it was applied there: that order is now paid.'
         : 'That payment matches another order\'s amount exactly, so it belongs to that order. Check the transaction ID.');
     }
   }
   // the exact amount pays the order; any other amount goes to the admin's check (Pay.fulfil)
-  const r = await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t);
+  const r = await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t, { onResult: onPayment(env, ctx) });
   if (r.status === 'txid_used') return fail(409, 'That transaction was already used for an order');
   return json({ ok: true, order: await current() });
 }
@@ -676,11 +701,11 @@ async function route(request, env, ctx) {
     if (path === '/api/public/perf' && m === 'GET') return json(await perfSummary(env), 200, { 'cache-control': 'public, max-age=120' });
     if (path === '/api/pay/order' && m === 'POST') return payCreate(request, env, url);
     if (path === '/api/trial' && m === 'POST') return trialStart(request, env, ctx, url);
-    if (path === '/api/support' && m === 'POST') return supportMessage(request, env, url);
+    if (path === '/api/support' && m === 'POST') return supportMessage(request, env, ctx, url);
     if (path === '/api/public/status' && m === 'GET') return json(await publicStatus(env), 200, { 'cache-control': 'public, max-age=60' });
     const po = /^\/api\/pay\/order\/([A-Za-z0-9_-]{22})(\/txid)?$/.exec(path);
-    if (po && !po[2] && m === 'GET') return payStatus(env, po[1]);
-    if (po && po[2] && m === 'POST') return payTxid(request, env, url, po[1]);
+    if (po && !po[2] && m === 'GET') return payStatus(env, ctx, po[1]);
+    if (po && po[2] && m === 'POST') return payTxid(request, env, ctx, url, po[1]);
     const w = await who(request, env);
     if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user), now: now() }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
@@ -775,7 +800,7 @@ export default {
       }
       // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
       for (const net of ['trc20', 'bep20']) {
-        try { report['pay-' + net] = await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now()); }
+        try { report['pay-' + net] = await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now(), onPayment(env, ctx)); }
         catch (e) { report['pay-' + net] = 'error: ' + (e && e.message); }
       }
       await env.DB.prepare(Pay.SQL.expire).bind(now() - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).run();

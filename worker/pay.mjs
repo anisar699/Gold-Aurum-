@@ -229,7 +229,8 @@ export function publicOrder(o, now) {
 // apply a payment to its order: a new account (with the password the customer chose) or a renewal. Returns the
 // order's final status: 'paid', 'review', 'taken' (someone else applied the order first) or 'txid_used' (the
 // transaction already belongs to another order). `A` is the accounts module (worker/auth.mjs).
-// opts.approved: the admin checked the payment, so any amount is accepted.
+// opts.approved: the admin checked the payment, so any amount is accepted. opts.onResult(order, result) hears of a
+// payment that was applied ('paid') or sent to the admin ('review'), with the amount received and the transaction.
 export async function fulfil(db, A, o, tx, now, opts = {}) {
   const n = NETS[o.net], received = fromUnits(tx.units, n.decimals);
   let c;
@@ -238,8 +239,12 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
   if (!(c.meta && c.meta.changes === 1)) return { status: 'taken' };   // someone else applied it already
   const finish = (status, userId, accessTo, note) => db.prepare(SQL.done).bind(o.id, status, userId, accessTo, note).run().then(() => ({ status, userId, accessTo, note }));
   // a failure half-way (e.g. the database briefly unreachable) leaves the order to the admin, never stuck as 'paying'
-  try { return await apply(db, A, o, tx, now, opts, n, received, finish); }
-  catch (e) { return finish('review', null, null, 'interrupted: ' + String(e && e.message).slice(0, 80)); }
+  let res;
+  try { res = await apply(db, A, o, tx, now, opts, n, received, finish); }
+  catch (e) { res = await finish('review', null, null, 'interrupted: ' + String(e && e.message).slice(0, 80)); }
+  res.received = received; res.txid = tx.txid || null;
+  if (opts.onResult) { try { opts.onResult(o, res); } catch {} }
+  return res;
 }
 async function apply(db, A, o, tx, now, opts, n, received, finish) {
   // only the order's exact amount pays it by itself; any other amount waits for the admin
@@ -273,7 +278,7 @@ async function apply(db, A, o, tx, now, opts, n, received, finish) {
 
 // one network: find payments for its open orders (per receiving address, in case the admin changed it), apply
 // them; returns how many orders were paid
-export async function scan(db, A, cfg, net, now) {
+export async function scan(db, A, cfg, net, now, onResult) {
   const since = now - (ORDER_MINUTES + GRACE_MINUTES) * 60;
   const open = (await db.prepare(SQL.open).bind(net, since).all()).results;
   if (!open.length) return 0;
@@ -288,7 +293,7 @@ export async function scan(db, A, cfg, net, now) {
     // each order on its own: one that fails (e.g. its transaction was just claimed by a pasted ID) does not stop the rest
     for (const { order, tx } of matchOrders(orders, transfers, used)) {
       used.push(tx.txid);
-      try { if ((await fulfil(db, A, order, tx, now)).status === 'paid') paid++; }
+      try { if ((await fulfil(db, A, order, tx, now, { onResult })).status === 'paid') paid++; }
       catch (e) { console.log('pay apply', order.id, e && e.message); }
     }
   }

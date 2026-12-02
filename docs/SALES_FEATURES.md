@@ -15,7 +15,8 @@ aata hai (pehle seedha login khulta tha). Is mein ye hain:
 Sign-in kiya hua user `/` par seedha chart dekhta hai.
 
 **Landing page settings:** `/admin` mein neeche **Landing page** wala hissa hai:
-- **Customer support email** (abhi `xauusdterminal.support@gmail.com`): customer se har rabta isi email par hota hai.
+- **Customer support email** (abhi `support@xauusdterminal.com`, jo Cloudflare Email Routing se aap ki Gmail
+  `xauusdterminal.support@gmail.com` par forward hota hai): customer se har rabta isi email par hota hai.
   - Plan wale "Or email us" buttons customer ka email app is address par kholte hain, aur subject aur message pehle
     se likhe hote hain.
   - Home page ke footer aur FAQ ("How do I contact you?") mein ye address likha bhi nazar aata hai, taake jis phone
@@ -144,8 +145,25 @@ no signed-in content stays on a shared device. The CSP allows `worker-src 'self'
   - **Order page:** agar order ID diya ho;
   - **Delete.**
 - Filters: New / Done / All.
-- Abhi naye message ki khabar email par nahi aati (wo teesre marhale mein, `support@xauusdterminal.com` ke saath).
-  Is liye admin page rozana dekhein.
+- Har naye message ki email aap ki Gmail par aati hai (neeche dekhein).
+
+## Support email aur notifications
+
+- **`support@xauusdterminal.com`**: site par har jagah yahi address dikhta hai. Cloudflare Email Routing is par aayi
+  har email aap ki Gmail `xauusdterminal.support@gmail.com` par forward karta hai (mufat). Domain ke kisi aur address
+  par aayi email gira di jati hai.
+- Jawab Gmail se dene par customer ko aap ka Gmail address nazar aata hai. `support@` se jawab bhejne ke liye email
+  ka bhejne wala server chahiye, jo abhi nahi.
+- **Notification emails** `notify@xauusdterminal.com` se aap ki Gmail par aati hain:
+  - **Contact form ka naya message** (subject `[#1042] Payment · customer@…`). Isi email par **Reply** dabane se
+    jawab seedha customer ko jata hai. Phir admin page ke Support inbox mein use **Done** kar dein.
+  - **Nayi sale** ("New sale: 3 Months · 27.0347 USDT · username"): kis ne kya khareeda, raqam, access kab tak aur
+    transaction ka link.
+  - **Payment to check**: jab payment "To check" mein jaye (amount alag, username pehle se liya hua, ya do log ek
+    hi transaction ka dawa karein). Wallet mein dekh kar admin page par Approve ya Cancel karein.
+- Ye emails Cloudflare ke `send_email` se jati hain. Verified Gmail par bhejna Free plan par bhi mufat hai.
+- Pehli emails Gmail ke spam mein ja sakti hain. Ek email ko "Not spam" kar dein, aur `notify@xauusdterminal.com` ko
+  contacts mein daal lein.
 
 **Legal page `/legal`:**
 - Chaar hisse: Terms of Service, Privacy Policy, Refund Policy, Risk Disclaimer.

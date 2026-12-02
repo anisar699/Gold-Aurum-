@@ -219,15 +219,15 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       good.value.plans[0].features.join() === 'Live chart,Alerts' && good.value.plans[0].best === true, good);
     ok('landing settings: a plan without a price, or more than 4 plans are refused', 
       !!Si.cleanSite({ plans: [{ name: 'X' }] }).error && !!Si.cleanSite({ plans: [1, 2, 3, 4, 5].map(n => ({ name: 'P' + n, price: '1' })) }).error);
-    ok('landing settings: stored text that is broken falls back to the defaults', Si.parseSite('nope').support === 'xauusdterminal.support@gmail.com' && Si.parseSite(null).plans.length === 0);
+    ok('landing settings: stored text that is broken falls back to the defaults', Si.parseSite('nope').support === 'support@xauusdterminal.com' && Si.parseSite(null).plans.length === 0);
     const px = v => Si.cleanSite({ plans: [{ name: 'Pro', price: v }] }).value.plans[0].price;
     ok('prices written "10$" or "10 USD" read "$10"; other currencies are kept as written', px('10$') === '$10' && px('12.5 usd') === '$12.5' && px('$10') === '$10' &&
       px('Rs 3,000') === 'Rs 3,000' && px('10 EUR') === '10 EUR' && Si.parseSite(JSON.stringify({ plans: [{ name: 'Pro', price: '10$' }] })).plans[0].price === '$10');
     ok('the support email: settings saved before it existed get the default; it can be changed or emptied; a bad address is refused; the public view has it',
-      Si.parseSite(JSON.stringify({ whatsapp: '923001234567' })).support === 'xauusdterminal.support@gmail.com' && Si.parseSite(null).support === 'xauusdterminal.support@gmail.com' &&
+      Si.parseSite(JSON.stringify({ whatsapp: '923001234567' })).support === 'support@xauusdterminal.com' && Si.parseSite(null).support === 'support@xauusdterminal.com' &&
       Si.cleanSite({ support: ' Help@Example.com ' }).value.support === 'help@example.com' && Si.cleanSite({ support: '' }).value.support === '' &&
       !!Si.cleanSite({ support: 'not an email' }).error && !!Si.cleanSite({ support: 'a@b.com"><script>' }).error &&
-      Si.publicSite(Si.parseSite(null)).support === 'xauusdterminal.support@gmail.com');
+      Si.publicSite(Si.parseSite(null)).support === 'support@xauusdterminal.com');
   }
 
   // ---- the visitor's own free trial (worker/trial.mjs) ----
@@ -269,6 +269,27 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         sdb.prepare(Sup.SQL.byIp).get('1.2.3.4', t0 - 3600).n === 3 && Number(sdb.prepare(Sup.SQL.reopen).run(1).changes) === 1 && list('new') === '3,2,1' &&
         Number(sdb.prepare(Sup.SQL.remove).run(2).changes) === 1 && list('all') === '3,1');
     }
+  }
+
+  // ---- the owner's notification emails (worker/mail.mjs) ----
+  {
+    const M = await import(path.resolve(__dirname, '../../worker/mail.mjs'));
+    const raw = M.buildMime({ from: 'notify@xauusdterminal.com', fromName: 'XAUUSD Terminal', to: 'owner@example.com', replyTo: 'buyer@example.com', subject: '[#1042] Payment · ünï', text: 'Line 1\nLine 2 ✓', id: 'abc', date: new Date(Date.UTC(2026, 11, 2, 20, 0)) });
+    const [head, body] = raw.split('\r\n\r\n'), H = head.split('\r\n');
+    const evil = M.buildMime({ from: 'notify@xauusdterminal.com', to: 'owner@example.com', replyTo: 'x@y.com\r\nBcc: evil@z.com', subject: 'Hi\r\nBcc: evil@z.com', text: 't' });
+    ok('notification email: proper headers (Reply-To the customer, encoded subject, date, id), a base64 UTF-8 body with CRLF lines',
+      H[0] === 'From: XAUUSD Terminal <notify@xauusdterminal.com>' && H[1] === 'To: <owner@example.com>' && H[2] === 'Reply-To: <buyer@example.com>' &&
+      /^Subject: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/.test(H[3]) && H[4] === 'Date: Wed, 02 Dec 2026 20:00:00 +0000' && H[5] === 'Message-ID: <abc@xauusdterminal.com>' &&
+      Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString() === 'Line 1\r\nLine 2 ✓', H);
+    ok('notification email: customer text cannot add headers (a line break in Reply-To drops it; in the subject it becomes a space)',
+      !/\r\nBcc:/i.test(evil.split('\r\n\r\n')[0]) && !/Reply-To/.test(evil) && /^Subject: Hi Bcc: evil@z.com$/m.test(evil));
+    const sn = M.supportNotice({ no: 1042, topicLabel: 'Payment', email: 'buyer@example.com', username: 'cust1', order: 'A'.repeat(22), message: 'Where is my account?' }, 'https://xauusdterminal.com');
+    const pn = M.paymentNotice({ kind: 'new', username: 'cust1', plan: '3 Months', days: 90, net: 'trc20', amount: '27.0347', contact: 'c@x.com' }, { status: 'paid', received: '27.0347', accessTo: 1800000000, txid: 'ff' }, 'https://xauusdterminal.com', 'https://tronscan.org/#/transaction/');
+    const pr = M.paymentNotice({ kind: 'renew', username: 'cust2', plan: 'Monthly', days: 30, net: 'bep20', amount: '10.0100' }, { status: 'review', received: '9.5', note: 'received 9.5 USDT, expected 10.0100' }, 'https://xauusdterminal.com');
+    ok('notices: a support message (reply goes to the customer), a sale and a payment to check, each with the links the owner needs',
+      sn.replyTo === 'buyer@example.com' && sn.subject === '[#1042] Payment · buyer@example.com' && /Order: https:\/\/xauusdterminal\.com\/pay\/A{22}/.test(sn.text) && /Where is my account\?/.test(sn.text) &&
+      pn.subject === 'New sale: 3 Months · 27.0347 USDT (TRC20) · cust1' && /tronscan\.org\/#\/transaction\/ff/.test(pn.text) && /new account cust1/.test(pn.text) &&
+      pr.subject === 'Payment to check: cust2 · Monthly (BEP20)' && /received 9\.5 USDT/.test(pr.text) && /Approve or Cancel/.test(pr.text), { sn, pn, pr });
   }
 
   // ---- the admin's backup (worker/export.mjs) ----
@@ -352,6 +373,12 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       ok('the new account\'s note says how it was bought and the customer\'s contact', u1.note === 'paid Pro · TRC20 10.0347 USDT · tg @buyer1', u1.note);
       const again = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('n1'), { txid: 't1b', units: units('10.0347') }, now);
       ok('a paid order is applied once (a second payment does not touch it)', again.status === 'taken' && db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 1);
+      const heard = [];
+      await Pay.fulfil(D1, Au2, order('hk1', 'new', 'hookuser', '10.0991'), { txid: 'thk1', units: units('10.0991') }, now, { onResult: (o, r) => heard.push(o.id + ':' + r.status + ':' + r.received + ':' + r.txid) });
+      await Pay.fulfil(D1, Au2, order('hk2', 'new', 'hookuser2', '10.0992'), { txid: 'thk2', units: units('9') }, now, { onResult: (o, r) => heard.push(o.id + ':' + r.status + ':' + r.received) });
+      await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('hk1'), { txid: 'thk3', units: units('10.0991') }, now, { onResult: (o, r) => heard.push('again') });
+      ok('a payment applied or sent to review is reported to the notification hook (with the amount and transaction); a payment applied before is not',
+        heard.join() === 'hk1:paid:10.0991:thk1,hk2:review:9', heard);
       // renewals
       db.prepare("UPDATE users SET trial = 1, expires = ?2 WHERE username = ?1").run('buyer1', now + 5 * 86400);
       await Pay.fulfil(D1, Au2, order('r1', 'renew', 'buyer1', '10.0411', { contact: 'tg @buyer1' }), { txid: 't2', units: units('10.0411') }, now);

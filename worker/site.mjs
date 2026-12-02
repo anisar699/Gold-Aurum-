@@ -5,7 +5,8 @@
 // is ignored and dropped at the next save.)
 import { validAddress } from './pay.mjs';
 
-export const SUPPORT_EMAIL = 'xauusdterminal.support@gmail.com';
+// the public support address: Cloudflare Email Routing forwards it to the owner's Gmail
+export const SUPPORT_EMAIL = 'support@xauusdterminal.com';
 export const DEFAULT_SITE = { plans: [], trial: true, pay: { enabled: false, trc20: '', bep20: '' }, support: SUPPORT_EMAIL };
 export const validEmail = e => typeof e === 'string' && e.length <= 120 && EMAIL.test(e);
 const EMAIL = /^[^\s@<>"'(),;:\\]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;

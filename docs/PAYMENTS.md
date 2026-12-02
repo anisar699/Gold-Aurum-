@@ -42,6 +42,9 @@ paste karta hai.
 - Agar do orders ek hi transaction ka dawa karein, to dono "To check" mein nazar aate hain; note mein likha hota hai
   "claims the same transaction as order …". Jo customer sahi saabit ho, usay Approve karein aur doosre ko Cancel.
 
+**Email:** har nayi sale ("New sale") aur har "To check" wali payment ("Payment to check") ki email aap ki Gmail par
+aati hai, raqam, username aur transaction ke link ke saath.
+
 **USDT orders list:** har order ka waqt, username (naya ya renewal), plan, amount, network, status (Waiting, Paid,
 To check, Expired) aur "Transaction" ka link (Tronscan/BscScan) yahan nazar aata hai. Approve tabhi karein jab wallet
 mein payment pakki nazar aa rahi ho.

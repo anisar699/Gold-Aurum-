@@ -26,6 +26,9 @@
   // in the dashboard: Settings, Domains & Routes).
   // TURNSTILE_SITEKEY: the checkout's Cloudflare Turnstile widget (public); its secret is the Worker secret
   // TURNSTILE_SECRET. Without the secret the checkout works without the check.
-  "vars": { "CANONICAL_HOST": "xauusdterminal.com", "TURNSTILE_SITEKEY": "0x4AAAAAAGcPyg2SobGYJUYj" },
+  // NOTIFY_TO + the send_email binding NOTIFY: the owner's emails about new support messages, sales and payments to
+  // check, sent from notify@xauusdterminal.com to this verified Email Routing address (free on every plan).
+  "vars": { "CANONICAL_HOST": "xauusdterminal.com", "TURNSTILE_SITEKEY": "0x4AAAAAAGcPyg2SobGYJUYj", "NOTIFY_TO": "xauusdterminal.support@gmail.com" },
+  "send_email": [{ "name": "NOTIFY", "destination_address": "xauusdterminal.support@gmail.com" }],
   "observability": { "enabled": true }
 }

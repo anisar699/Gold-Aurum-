@@ -49,7 +49,7 @@ history mein "changed the password" likha aata hai.
 
 **Password bhool gaya (support email):** sign-in page par **"Forgot your password?"** aur chart ke Password box mein
 link customer ka email app khol deta hai. Email support address par jati hai (admin page → Landing page → *Customer
-support email*; abhi `xauusdterminal.support@gmail.com`), aur us mein username pehle se likha hota hai.
+support email*; abhi `support@xauusdterminal.com`, jo aap ki Gmail par forward hota hai), aur us mein username pehle se likha hota hai.
 1. Pehle tasalli karein ke email karne wala hi account ka malik hai. Accounts list mein us account ka note dekhein
    (khareedte waqt diya gaya email ya contact wahan hota hai), ya us se payment ki transaction ID maangein aur
    USDT orders mein milayein. Sirf username par kabhi naya password na dein.
@@ -114,7 +114,7 @@ ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
 - **Own password.** `POST /api/account/password {current, password}` (signed in, same origin, JSON). The current
   password is verified, and wrong ones count towards the same 5-try lock as sign-in. The session stays signed in.
   Both outcomes go into the sign-in history.
-- **Support email.** Stored with the landing settings (`support`, default `xauusdterminal.support@gmail.com`, empty
+- **Support email.** Stored with the landing settings (`support`, default `support@xauusdterminal.com`, empty
   turns the links off). The Worker adds it as `<meta name="aurum-site">` to the sign-in page and the chart. There is no
   automatic reset: accounts have no verified email, so the admin checks ownership and sets a new password.
 - **Renewal reminder.** The chart shows a notice from 3 days before `exp` (hours for the last day, trial wording for a

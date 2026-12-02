@@ -36,7 +36,10 @@ const frame = m => JSON.stringify(m) + '\x1e';
     if (files[u]) { r.setHeader('content-type', files[u][1]); return r.end(fs.readFileSync(path.join(out, files[u][0]))); }
     if (/^\/img\/[a-z-]+\.jpg$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'image/jpeg'); return r.end(fs.readFileSync(path.join(out, u))); }
     Object.entries(pg ? blocks['/' + pg] : headers).forEach(([k, v]) => r.setHeader(k, v)); r.setHeader('content-type', 'text/html');
-    r.end(pg ? fs.readFileSync(path.join(out, pg), 'utf8') : html);
+    let body = pg ? fs.readFileSync(path.join(out, pg), 'utf8') : html;
+    // the Worker adds the support email to the sign-in page (here: when asked with ?sup=1)
+    if (pg === 'login.html' && /[?&]sup=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="{&quot;support&quot;:&quot;help@example.com&quot;}">');
+    r.end(body);
   });
   await new Promise(r => app.listen(0, '127.0.0.1', r));
   const url = 'http://127.0.0.1:' + app.address().port + '/';
@@ -82,7 +85,20 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('the sign-in page runs under its CSP, says why the user was signed out, and posts the credentials as JSON',
     /another device/.test(lg.msg) && lg.focus === 'user' && sent && /application\/json/.test(sent.type) && JSON.parse(sent.body).username === 'sara' &&
     L.log.violations.length === 0 && L.log.errors.length === 0, { lg, sent, log: L.log });
+  const noForgot = await (async () => { const p2 = await open('login'); await p2.p.waitForTimeout(300); const v = await p2.p.evaluate(() => document.getElementById('forgotWrap').hidden); await p2.p.close(); return v; })();
   await L.p.close();
+  // "Forgot your password?": an email to support with the username (not sent anywhere by the page itself)
+  const F = await open('login?sup=1');
+  await F.p.evaluate(() => document.addEventListener('click', e => { if (e.target.closest('#forgot')) e.preventDefault(); }));
+  await F.p.click('#forgot');
+  const f1 = await F.p.evaluate(() => ({ msg: document.getElementById('forgotMsg').textContent, focus: document.activeElement.id }));
+  await F.p.fill('#user', 'sara'); await F.p.click('#forgot');
+  const f2 = await F.p.evaluate(() => ({ href: document.getElementById('forgot').href, msg: document.getElementById('forgotMsg').textContent }));
+  const body = decodeURIComponent((/[?&]body=([^&]*)/.exec(f2.href) || [])[1] || '');
+  ok('"Forgot your password?" asks for the username first, then opens an email to support with it and says what to include; hidden without a support email',
+    noForgot && /Type your username/.test(f1.msg) && f1.focus === 'user' && /^mailto:help@example\.com\?subject=Password%20reset%20for%20sara/.test(f2.href) &&
+    /Username: sara/.test(body) && /transaction ID/.test(f2.msg) && F.log.violations.length === 0 && F.log.errors.length === 0, { noForgot, f1, f2, body, log: F.log });
+  await F.p.close();
   // the admin page under its CSP (signed out here: it goes to the sign-in page)
   const D = await open('admin');
   await D.p.waitForURL(/\/login\?next=\/admin/, { timeout: 5000 }).catch(() => {});

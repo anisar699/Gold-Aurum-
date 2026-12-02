@@ -200,6 +200,33 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     const px = v => Si.cleanSite({ plans: [{ name: 'Pro', price: v }] }).value.plans[0].price;
     ok('prices written "10$" or "10 USD" read "$10"; other currencies are kept as written', px('10$') === '$10' && px('12.5 usd') === '$12.5' && px('$10') === '$10' &&
       px('Rs 3,000') === 'Rs 3,000' && px('10 EUR') === '10 EUR' && Si.parseSite(JSON.stringify({ plans: [{ name: 'Pro', price: '10$' }] })).plans[0].price === '$10');
+    ok('the support email: settings saved before it existed get the default; it can be changed or emptied; a bad address is refused; the public view has it',
+      Si.parseSite(JSON.stringify({ whatsapp: '923001234567' })).support === 'xauusdterminal.support@gmail.com' && Si.parseSite(null).support === 'xauusdterminal.support@gmail.com' &&
+      Si.cleanSite({ support: ' Help@Example.com ' }).value.support === 'help@example.com' && Si.cleanSite({ support: '' }).value.support === '' &&
+      !!Si.cleanSite({ support: 'not an email' }).error && !!Si.cleanSite({ support: 'a@b.com"><script>' }).error &&
+      Si.publicSite(Si.parseSite(null)).support === 'xauusdterminal.support@gmail.com');
+  }
+
+  // ---- the admin's backup (worker/export.mjs) ----
+  {
+    const Ex = await import(path.resolve(__dirname, '../../worker/export.mjs'));
+    const c = Ex.csv(['a', 'b'], [['=HYPERLINK("x")', 'x,"y"'], ['+92 300', '@me'], [null, 'line\nbreak']]);
+    ok('CSV: UTF-8 mark, quotes and commas escaped, and a cell a spreadsheet would run as a formula starts with an apostrophe',
+      c === '\uFEFFa,b\r\n"\'=HYPERLINK(""x"")","x,""y"""\r\n\'+92 300,\'@me\r\n,"line\nbreak"\r\n', JSON.stringify(c));
+    const now = 1800000000;
+    const users = Ex.usersCsv([{ id: 1, username: 'boss', role: 'admin', expires: null, disabled: 0, trial: 0, note: 'first admin', created: 1700000000, last_login: 1799990000, last_ip: '1.2.3.4' },
+      { id: 2, username: 'sara', role: 'user', expires: now - 60, disabled: 0, trial: 0, note: 'paid Pro', created: 1790000000, last_login: null, last_ip: null },
+      { id: 3, username: 'trial-1234', role: 'user', expires: now + 3600, disabled: 0, trial: 1, note: '', created: 1799990000, last_login: null, last_ip: null },
+      { id: 4, username: 'gone', role: 'user', expires: now + 86400, disabled: 1, trial: 0, note: '', created: 1790000000, last_login: null, last_ip: null }], now).split('\r\n');
+    ok('accounts CSV: a header, one row per account with its status (active, expired, trial, disabled) and dates in UTC; no password column',
+      users[0] === '\uFEFFid,username,role,status,access_until,trial,note,created,last_sign_in,last_ip' && users[1] === '1,boss,admin,active,no expiry,no,first admin,2023-11-14 22:13 UTC,2027-01-15 05:13 UTC,1.2.3.4' &&
+      /^2,sara,user,expired,2027-01-15 07:59 UTC,/.test(users[2]) && /^3,trial-1234,user,trial,/.test(users[3]) && /^4,gone,user,disabled,/.test(users[4]) && !/pass|pbkdf2|sid/.test(users.join()), users);
+    const orders = Ex.ordersCsv([{ id: 'abc', created: now, kind: 'new', username: 'cust1', contact: '+1 555', plan: 'Pro', usd: 10, days: 30, net: 'trc20', amount: '10.0347',
+      received: '10.0347', status: 'paid', txid: 'ff', paid_at: now + 60, access_to: now + 30 * 86400, note: '', ip: '5.6.7.8' }]).split('\r\n');
+    ok('orders CSV: every order with network, amounts, status, transaction and dates; a contact starting with + is kept as text',
+      /^\uFEFFcreated,order_id,kind,username,contact,plan,usd,days,network,amount,received,status,transaction,paid_at,access_until,note,ip$/.test(orders[0]) &&
+      orders[1] === "2027-01-15 08:00 UTC,abc,new,cust1,'+1 555,Pro,10,30,TRC20,10.0347,10.0347,paid,ff,2027-01-15 08:01 UTC,2027-02-14 08:00 UTC,,5.6.7.8", orders);
+    ok('the export queries leave out password hashes and sessions', !/\bpass\b|\bsid\b/.test(Ex.SQL.users + Ex.SQL.orders));
   }
 
   // ---- USDT payments (worker/pay.mjs) ----

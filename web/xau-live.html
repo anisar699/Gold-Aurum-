@@ -195,6 +195,11 @@ a { color: var(--gold-soft); }
 .notice .go { margin-left: auto; text-decoration: none; color: #17130a; background: var(--gold); padding: 4px 10px; border-radius: 5px; font-weight: 600; font-size: 12px; white-space: nowrap; }
 .notice .go:hover { background: var(--gold-soft); }
 .notice .x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+/* the notices sit in one always-present box, so the frame's grid rows stay in place (the status bar keeps its row) */
+.notices { min-width: 0; }
+.notice.renew { border-bottom-color: rgba(212,175,55,.3); background: rgba(212,175,55,.07); }
+.notice.renew .ic { background: var(--gold); }
+.notice.renew b { color: var(--gold-soft); }
 
 /* ---------- workspace ---------- */
 .work { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; }
@@ -309,6 +314,15 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
 .ioshint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 61; width: min(420px, calc(100vw - 24px)); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
 .ioshint button { float: right; border: 0; background: none; color: var(--sub); font-size: 18px; cursor: pointer; }
 @media (max-width: 700px) { .brief-body { grid-template-columns: minmax(0, 1fr); } .brief-body canvas { max-width: 360px; margin: 0 auto; } }
+/* the customer's own password */
+.pw-box { width: min(400px, 100%); }
+.pw-form { display: grid; gap: 12px; padding: 16px; }
+.pw-form label { display: grid; gap: 5px; font-size: 12.5px; color: var(--sub); }
+.pw-form input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: var(--fg); font: inherit; font-size: 14px; }
+.pw-form input:focus { outline: none; border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(212,175,55,.12); }
+.pw-msg { margin: 0; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; border: 1px solid rgba(239,83,80,.35); color: #ffb3b1; background: rgba(239,83,80,.08); }
+.pw-msg.ok { border-color: rgba(38,166,154,.35); color: #9be0d8; background: rgba(38,166,154,.08); }
+.pw-note { margin: 0; color: var(--muted); font-size: 11.5px; }
 
 /* ---------- full view: the chart alone fills the screen; tools slide in from the top ---------- */
 .ghost[aria-pressed="true"] { color: #17130a; background: var(--gold); border-color: var(--gold); }
@@ -535,7 +549,10 @@ details.sa-more summary:hover { color: var(--fg); }
     <button class="ghost icon" id="fit" type="button" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg><span class="sr">Reset view</span></button>
   </nav>
 
-  <div class="notice" id="banner" role="status" hidden></div>
+  <div class="notices">
+    <div class="notice" id="banner" role="status" hidden></div>
+    <div class="notice renew" id="renewBanner" role="status" hidden><span class="ic"></span><span id="renewText"></span><a class="go" id="renewGo" href="/pay?renew=1">Renew now</a><button class="x" id="renewX" type="button" aria-label="Remind me tomorrow" title="Remind me tomorrow">×</button></div>
+  </div>
 
   <main class="work">
     <section class="chart-wrap" aria-label="XAU/USD chart. Arrow keys pan, plus and minus zoom, Shift with an arrow steps through candles, Escape clears." tabindex="0">
@@ -658,7 +675,7 @@ details.sa-more summary:hover { color: var(--fg); }
   <footer class="statusbar">
     <span id="feedNote">Spot gold · mid prices · tick volume</span>
     <label>Times in <select id="tz" aria-label="Time zone for chart times"><option value="local" id="tzLocal">Local</option><option value="UTC">UTC</option><option value="Asia/Karachi">PKT</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
-    <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><span id="renewWrap" hidden><a href="/pay?renew=1" id="renewLink">Renew</a> · </span><span id="briefWrap" hidden><button class="linkbtn" id="briefBtn" type="button">Daily brief</button> · </span><span id="installWrap" hidden><button class="linkbtn" id="installBtn" type="button">Install app</button> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
+    <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><span id="renewWrap" hidden><a href="/pay?renew=1" id="renewLink">Renew</a> · </span><span id="briefWrap" hidden><button class="linkbtn" id="briefBtn" type="button">Daily brief</button> · </span><button class="linkbtn" id="pwBtn" type="button">Password</button> · <span id="installWrap" hidden><button class="linkbtn" id="installBtn" type="button">Install app</button> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
     <span class="end">Analysis aid, not financial advice · Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></span>
   </footer>
 </div>
@@ -676,6 +693,19 @@ details.sa-more summary:hover { color: var(--fg); }
         <p class="brief-note">Made from the chart's analysis right now (bias, nearest levels, daily pivots). Not financial advice.</p>
       </div>
     </div>
+  </div>
+</div>
+<div class="brief" id="pwDlg" role="dialog" aria-modal="true" aria-labelledby="pwTitle" hidden>
+  <div class="brief-box pw-box">
+    <div class="brief-head"><b id="pwTitle">Change your password</b><button class="ghost" id="pwClose" type="button">Close</button></div>
+    <form class="pw-form" id="pwForm" novalidate>
+      <p class="pw-msg" id="pwMsg" role="alert" hidden></p>
+      <label>Current password<input id="pwCur" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <label>New password (at least 8 characters)<input id="pwNew" type="password" autocomplete="new-password" maxlength="128" required></label>
+      <label>Repeat the new password<input id="pwNew2" type="password" autocomplete="new-password" maxlength="128" required></label>
+      <div class="brief-btns"><button class="ghost gold" id="pwSave" type="submit">Save new password</button></div>
+      <p class="pw-note" id="pwForgot" hidden></p>
+    </form>
   </div>
 </div>
 <div class="ioshint" id="iosHint" role="dialog" aria-label="Install on iPhone" hidden><button type="button" id="iosHintX" aria-label="Close">×</button>To install on iPhone: tap <b>Share</b>, then <b>Add to Home Screen</b>.</div>
@@ -707,7 +737,7 @@ details.sa-more summary:hover { color: var(--fg); }
   var ACCOUNT = (function () {
     var m = document.querySelector('meta[name="aurum-account"]'), a = null;
     try { a = m && JSON.parse(m.getAttribute('content')); } catch (e) { a = null; }
-    return a && typeof a.u === 'string' ? { u: a.u, role: a.role === 'admin' ? 'admin' : 'user', exp: typeof a.exp === 'number' ? a.exp : null } : null;
+    return a && typeof a.u === 'string' ? { u: a.u, role: a.role === 'admin' ? 'admin' : 'user', exp: typeof a.exp === 'number' ? a.exp : null, trial: !!a.trial } : null;
   })();
   var HIST = window.AURUM_HIST || (ACCOUNT || /\.workers\.dev$/.test(location.hostname) ? '/api/history' : null);
   var TF = {
@@ -3670,7 +3700,7 @@ details.sa-more summary:hover { color: var(--fg); }
       document.body.classList.add('idle');
     }, 2500);
   }
-  var COVERED = ['.hdr', '#banner', '.side', '.statusbar'], focusBack = null;
+  var COVERED = ['.hdr', '.notices', '.side', '.statusbar'], focusBack = null;
   function setInert(on) { COVERED.forEach(function (sel) { var el = document.querySelector(sel); if (!el) return; el.inert = on; if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert'); }); }
   function setFull(on) {
     if (on === isFull()) return;
@@ -3958,7 +3988,7 @@ details.sa-more summary:hover { color: var(--fg); }
       fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         var a = j && j.ok && j.account;
         if (a && (a.exp == null || a.exp * 1000 > Date.now())) {
-          ACCOUNT.exp = a.exp; showExp();
+          ACCOUNT.exp = a.exp; ACCOUNT.trial = !!a.trial; showExp(); renewCheck();
           if (a.exp == null) { $('acctExp').textContent = ''; $('renewWrap').hidden = true; } else arm();
         } else end((j && j.reason) || 'expired');
       }, function () { end('expired'); });
@@ -3966,6 +3996,72 @@ details.sa-more summary:hover { color: var(--fg); }
     // back from sleep or a hidden tab: a socket that died meanwhile is noticed at once
     document.addEventListener('visibilitychange', function () { if (!document.hidden && !ended && (!ws || ws.readyState > 1)) { tries = 0; open(); } });
     open();
+
+    // ---- the access ends soon: a reminder with the way to renew, from 3 days before ("×" hides it until tomorrow) ----
+    var RENEW_DAYS = 3, HIDE_KEY = 'xauusd.renewHide';
+    function today() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+    function renewCheck() {
+      var bn = $('renewBanner'), left = ACCOUNT.exp ? ACCOUNT.exp - Date.now() / 1000 : -1, hid = null;
+      try { hid = localStorage.getItem(HIDE_KEY); } catch (e) {}
+      if (!ACCOUNT.exp || left <= 0 || left > RENEW_DAYS * 86400 || hid === ACCOUNT.exp + '|' + today()) { bn.hidden = true; return; }
+      var hrs = Math.max(1, Math.round(left / 3600)), days = Math.max(1, Math.round(left / 86400));
+      var when = left < 86400 ? (hrs === 1 ? '1 hour' : hrs + ' hours') : (days === 1 ? '1 day' : days + ' days');
+      var on = new Date(ACCOUNT.exp * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      var t = $('renewText'), b = document.createElement('b');
+      if (ACCOUNT.trial) {
+        b.textContent = 'Your free trial ends in ' + when + '.';
+        t.replaceChildren(b, ' Get full access to keep using the terminal.');
+        $('renewGo').textContent = 'Get full access';
+      } else {
+        b.textContent = 'Your access ends in ' + when + ' (' + on + ').';
+        t.replaceChildren(b, ' Renew now so the terminal keeps working without a break.');
+        $('renewGo').textContent = 'Renew now';
+      }
+      bn.hidden = false;
+    }
+    $('renewX').addEventListener('click', function () {
+      try { localStorage.setItem(HIDE_KEY, ACCOUNT.exp + '|' + today()); } catch (e) {}
+      $('renewBanner').hidden = true;
+    });
+    renewCheck(); setInterval(renewCheck, 600000);
+
+    // ---- the customer's own password ----
+    var SITE = (function () { try { var m = document.querySelector('meta[name="aurum-site"]'); return (m && JSON.parse(m.getAttribute('content'))) || {}; } catch (e) { return {}; } })();
+    function pwSay(t, good) { var m = $('pwMsg'); m.textContent = t || ''; m.className = 'pw-msg' + (good ? ' ok' : ''); m.hidden = !t; }
+    function pwClose() { $('pwDlg').hidden = true; $('pwBtn').focus(); }
+    if (SITE.support) {
+      // forgot the current one: an email to support (the admin checks it is the owner and sets a new one)
+      var fa = document.createElement('a');
+      fa.href = 'mailto:' + SITE.support + '?subject=' + encodeURIComponent('Password reset for ' + ACCOUNT.u + ' · XAUUSD Terminal') +
+        '&body=' + encodeURIComponent('Hello,\n\nI forgot my password for XAUUSD Terminal.\n\nUsername: ' + ACCOUNT.u + '\n\nThank you.');
+      fa.textContent = SITE.support;
+      $('pwForgot').replaceChildren('Forgot your current password? Email ', fa, ' with your username.');
+      $('pwForgot').hidden = false;
+    }
+    $('pwBtn').addEventListener('click', function () { $('pwForm').reset(); pwSay(''); $('pwSave').disabled = false; $('pwDlg').hidden = false; $('pwCur').focus(); });
+    $('pwClose').addEventListener('click', pwClose);
+    $('pwDlg').addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); pwClose(); } });
+    $('pwDlg').addEventListener('click', function (e) { if (e.target === $('pwDlg')) pwClose(); });
+    $('pwForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var cur = $('pwCur').value, nw = $('pwNew').value;
+      if (!cur) { pwSay('Enter your current password.'); $('pwCur').focus(); return; }
+      if (nw.length < 8) { pwSay('The new password needs at least 8 characters.'); $('pwNew').focus(); return; }
+      if (nw !== $('pwNew2').value) { pwSay('The two new passwords differ.'); $('pwNew2').focus(); return; }
+      if (nw === cur) { pwSay('Choose a password different from the current one.'); $('pwNew').focus(); return; }
+      $('pwSave').disabled = true; pwSay('');
+      fetch('/api/account/password', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ current: cur, password: nw }) })
+        .then(function (r) {
+          return r.json().then(function (j) { j.httpStatus = r.status; return j; }, function () { return { ok: false, error: 'The server answered ' + r.status + '. Try again.' }; });
+        }, function () { return { ok: false, error: 'No connection. Check the internet and try again.' }; })
+        .then(function (j) {
+          $('pwSave').disabled = false;
+          if (j && j.ok) { $('pwForm').reset(); pwSay('Your password is changed. Use the new one the next time you sign in.', true); $('pwClose').focus(); return; }
+          if (j && j.httpStatus === 401) { end(j.reason); return; }
+          pwSay((j && j.error) || 'Could not change the password.');
+          $('pwCur').focus();
+        });
+    });
   }
 
   /* ================= installable app ================= */

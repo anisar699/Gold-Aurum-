@@ -43,12 +43,34 @@ to khuli hui site band nahi hoti, nayi date dikha deti hai.
 **Galat password:** 5 dafa ghalat password par account 15 minute ke liye lock ho jata hai. Admin naya password
 laga de to lock foran khul jata hai.
 
+**Customer khud password badle:** chart ke neeche status bar mein **Password** dabata hai, purana password aur naya
+password (do dafa) likhta hai. Purana ghalat ho to wo bhi 5 ghalat koshishon wale lock mein ginta hai. Sign-in
+history mein "changed the password" likha aata hai.
+
+**Password bhool gaya (support email):** sign-in page par **"Forgot your password?"** aur chart ke Password box mein
+link customer ka email app khol deta hai. Email support address par jati hai (admin page → Landing page → *Customer
+support email*; abhi `xauusdterminal.support@gmail.com`), aur us mein username pehle se likha hota hai.
+1. Pehle tasalli karein ke email karne wala hi account ka malik hai. Accounts list mein us account ka note dekhein
+   (khareedte waqt diya gaya email/Telegram/WhatsApp wahan hota hai), ya us se payment ki transaction ID maangein aur
+   USDT orders mein milayein. Sirf username par kabhi naya password na dein.
+2. Phir *Manage* → *New password* → *Set*, aur naya password usi email par jawab mein bhej dein.
+
+**Renewal yaad-dihani:** access khatam hone se 3 din pehle chart ke upar sunehri patti aati hai: "Your access ends in
+2 days … Renew now" (trial par: "Your free trial ends in 5 hours … Get full access"). Button USDT checkout par le jata
+hai. "×" dabane se wo agle din tak chhup jati hai.
+
+**Backup:** admin page ke neeche **Backup** → *Download accounts (CSV)* aur *Download USDT orders (CSV)*. Ye Excel ya
+Google Sheets mein khulti hain. Hafte mein ek dafa download kar ke sambhal lein. In mein passwords nahi hote. Kabhi
+database ka masla ho to in se har customer ka naam, end date aur contact mil jata hai. (Poora database Cloudflare D1
+ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
+
 ## How it works
 
 | Part | Where |
 |---|---|
 | Router, sign-in, admin API, page serving, candle history | `worker/index.mjs` |
 | Passwords, session cookie, validation, account SQL | `worker/auth.mjs` |
+| The admin's CSV backup (accounts, USDT orders) | `worker/export.mjs` |
 | One Durable Object per user, holding its open pages | `worker/session-hub.mjs` (`SessionHub`) |
 | Security headers (CSP from each page's inline script hash) | `worker/security.mjs` (also used by the build) |
 | Pages | `web/xau-live.html` → `dist/app.html`, `web/login.html`, `web/admin.html` (`node web/tools/build_site.mjs`) |
@@ -76,6 +98,18 @@ laga de to lock foran khul jata hai.
 - **Forgery.** POST, DELETE and the socket must come from the site's own origin, and posts must be JSON (no
   cross-site form can send that). Together with SameSite=Lax cookies this closes cross-site request forgery. Pages
   send `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+- **Own password.** `POST /api/account/password {current, password}` (signed in, same origin, JSON). The current
+  password is verified, and wrong ones count towards the same 5-try lock as sign-in. The session stays signed in.
+  Both outcomes go into the sign-in history.
+- **Support email.** Stored with the landing settings (`support`, default `xauusdterminal.support@gmail.com`, empty
+  turns the links off). The Worker adds it as `<meta name="aurum-site">` to the sign-in page and the chart. There is no
+  automatic reset: accounts have no verified email, so the admin checks ownership and sets a new password.
+- **Renewal reminder.** The chart shows a notice from 3 days before `exp` (hours for the last day, trial wording for a
+  trial account). Dismissal is kept per day in `localStorage`. The two notices (offline/snapshot and renewal) sit in
+  one always-present `.notices` box, so the frame's grid keeps the status bar in its own row.
+- **Backup.** `GET /api/admin/export/users.csv` and `/api/admin/export/orders.csv` (admin only). UTF-8 with a byte
+  order mark, dates in UTC. There are no password hashes or sessions in the files. A cell that a spreadsheet would read
+  as a formula gets a leading apostrophe.
 - **First admin.** `/setup` works only while no admin exists, and only with the Worker secret `SETUP_TOKEN`. Set the
   secret in the Cloudflare dashboard (Worker → Settings → Variables and Secrets) or with the API. Once an admin
   exists, `/setup` redirects to `/login`. The secret can be deleted afterwards.
@@ -115,10 +149,16 @@ If the site outgrows the Free plan (well over 1,000 daily users opening the char
 - `web/tests/worker.test.js`: password hashing and verification, the cookie, the session rules (other device,
   expired, disabled, 30 days), username and password rules, and the account SQL on SQLite (list filters, search,
   stats, unique names, delete). Also the history snapshot merge.
-- `web/tests/browser/account.js`: the chart page's account bar. It checks the logout message, a refused socket, an
-  expiry in the past (and one renewed meanwhile, which keeps the page open with the new date), Sign out, and no
-  account at all.
-- `web/tests/browser/site.js`: the three pages under their own CSP, and the sign-in page's messages and request.
+- `web/tests/browser/account.js`: the chart page's account bar. It checks:
+  - the logout message and a refused socket;
+  - an expiry in the past (and one renewed meanwhile, which keeps the page open with the new date);
+  - the status bar staying inside the window;
+  - the renewal reminder (with a dismissal that lasts the day) and a trial's version of it;
+  - the Password box with its support link;
+  - Sign out, and no account at all.
+- `web/tests/browser/site.js`: the pages under their own CSP, the sign-in page's messages and request, and
+  "Forgot your password?" (username first, then an email to support).
 - `npm run worker-dev`: the real Worker under `wrangler dev` with local D1 and Durable Objects. It covers setup,
   sign-in, lockout, history from the snapshot, the admin API, the one-device rule over the session socket and in a
-  browser, expiry, disable, and cross-site refusal.
+  browser, expiry, disable, and cross-site refusal; a customer changing their own password; the support email on
+  the sign-in and chart pages; and the CSV backup (admin only, no password hashes).

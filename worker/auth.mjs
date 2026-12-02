@@ -150,7 +150,10 @@ export const SQL = {
   ],
   // columns added after the first release: run once on an older table (a "duplicate column" error means done)
   migrate: ['ALTER TABLE users ADD COLUMN trial INTEGER NOT NULL DEFAULT 0'],
-  byId: 'SELECT id, username, role, expires, disabled, sid, sid_at FROM users WHERE id = ?1',
+  byId: 'SELECT id, username, role, expires, disabled, sid, sid_at, trial FROM users WHERE id = ?1',
+  // the signed-in customer changes their own password (after checking the current one, with the same lock as sign-in)
+  passCheck: 'SELECT pass, fails, locked_until FROM users WHERE id = ?1',
+  setPassword: 'UPDATE users SET pass = ?2, fails = 0, locked_until = NULL WHERE id = ?1',
   byName: 'SELECT id, username, pass, role, expires, disabled, fails, locked_until FROM users WHERE username = ?1',
   admins: "SELECT COUNT(*) AS n FROM users WHERE role = 'admin'",
   create: 'INSERT INTO users (username, pass, role, expires, note, created, trial) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',

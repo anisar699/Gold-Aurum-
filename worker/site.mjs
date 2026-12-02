@@ -1,9 +1,12 @@
 // What the public pages show that the admin sets (no code change needed): the WhatsApp number that the "Start
 // free trial" and "Buy" buttons open, up to four plans, and USDT payments (the receiving addresses; each plan's
-// price in USDT and its days of access). Stored in D1 settings under "site".
+// price in USDT and its days of access), and the customer support email (the sign-in page's "Forgot password?" and
+// the chart's password box write to it). Stored in D1 settings under "site".
 import { validAddress } from './pay.mjs';
 
-export const DEFAULT_SITE = { whatsapp: '', plans: [], trial: true, pay: { enabled: false, trc20: '', bep20: '' } };
+export const SUPPORT_EMAIL = 'xauusdterminal.support@gmail.com';
+export const DEFAULT_SITE = { whatsapp: '', plans: [], trial: true, pay: { enabled: false, trc20: '', bep20: '' }, support: SUPPORT_EMAIL };
+const EMAIL = /^[^\s@<>"'(),;:\\]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 
 const num = (v, lo, hi) => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 
@@ -34,7 +37,10 @@ export function cleanSite(b) {
   if (pay.bep20 && !validAddress('bep20', pay.bep20)) return { error: 'BEP20 address: starts with 0x and has 42 characters' };
   if (pay.enabled && !pay.trc20 && !pay.bep20) return { error: 'Add at least one receiving address before turning payments on' };
   if (pay.enabled && !clean.some(p => p.usd)) return { error: 'Give at least one plan a USDT price and days before turning payments on' };
-  return { value: { whatsapp: wa, plans: clean, trial: b.trial !== false, pay } };
+  // settings saved before the support email existed get the default; an empty one turns the links off
+  const support = b.support === undefined ? SUPPORT_EMAIL : String(b.support == null ? '' : b.support).trim().toLowerCase();
+  if (support && !(support.length <= 120 && EMAIL.test(support))) return { error: 'Support email: an address like name@example.com' };
+  return { value: { whatsapp: wa, plans: clean, trial: b.trial !== false, pay, support } };
 }
 
 export function parseSite(text) {
@@ -44,5 +50,5 @@ export function parseSite(text) {
 // what the public pages get: everything but the receiving addresses (the checkout shows the one an order uses)
 export function publicSite(s) {
   const nets = s.pay && s.pay.enabled ? ['trc20', 'bep20'].filter(n => s.pay[n]) : [];
-  return { whatsapp: s.whatsapp, plans: s.plans, trial: s.trial, pay: { enabled: nets.length > 0, nets } };
+  return { whatsapp: s.whatsapp, plans: s.plans, trial: s.trial, pay: { enabled: nets.length > 0, nets }, support: s.support || '' };
 }

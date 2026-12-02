@@ -72,6 +72,8 @@ input[aria-invalid="true"] { border-color: rgba(239,83,80,.6); }
 .msg.info { color: var(--gold-soft); background: rgba(212,175,55,.07); border-color: rgba(212,175,55,.3); }
 .msg.ok { color: #9be0d8; background: rgba(38,166,154,.08); border-color: rgba(38,166,154,.35); }
 .foot { margin: 16px 2px 0; color: var(--muted); font-size: 12px; text-align: center; }
+.forgot { display: block; margin: 12px 0 0; text-align: center; font-size: 12.5px; color: var(--sub); }
+.forgot a { color: var(--gold-soft); }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 input:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -91,6 +93,8 @@ input:focus-visible { outline: none; }
     <label><span>Username</span><input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required></label>
     <label><span>Password</span><span class="field"><input id="pass" name="password" type="password" autocomplete="current-password" maxlength="128" required><button class="show" type="button" data-for="pass" aria-pressed="false">Show</button></span></label>
     <button class="primary" id="go" type="submit">Sign in</button>
+    <p class="forgot" id="forgotWrap" hidden><a href="#" id="forgot">Forgot your password?</a></p>
+    <p class="msg info" id="forgotMsg" role="status" hidden style="margin:12px 0 0"></p>
   </form>
 
   <form class="card" id="setup" novalidate hidden>
@@ -111,6 +115,8 @@ input:focus-visible { outline: none; }
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var q = new URLSearchParams(location.search);
+  // the support email (admin page settings), added by the Worker
+  var site = {}; try { var sm = document.querySelector('meta[name="aurum-site"]'); if (sm) site = JSON.parse(sm.getAttribute('content')) || {}; } catch (e) {}
   var REASONS = {
     'other-device': 'Your account was signed in on another device, so this one was signed out.',
     'expired': 'Your access has expired. Renew it to keep using the terminal.',
@@ -162,6 +168,20 @@ input:focus-visible { outline: none; }
       $('pass').value = ''; $('pass').focus();
     });
   });
+
+  // ---- forgot password: an email to support with the username; the admin checks it is the owner and sets a new one ----
+  if (site.support) {
+    $('forgotWrap').hidden = false;
+    $('forgot').addEventListener('click', function (e) {
+      var u = $('user').value.trim();
+      var body = 'Hello,\n\nI forgot my password for XAUUSD Terminal.\n\nUsername: ' + (u || '(your username)') +
+        '\nTo show it is my account: (the email, Telegram or WhatsApp you gave when buying, or the transaction ID of your payment)\n\nThank you.';
+      this.href = 'mailto:' + site.support + '?subject=' + encodeURIComponent('Password reset' + (u ? ' for ' + u : '') + ' · XAUUSD Terminal') + '&body=' + encodeURIComponent(body);
+      $('forgotMsg').textContent = 'Email ' + site.support + ' with your username and something that shows the account is yours (the contact you gave when buying, or your payment\'s transaction ID). We reply with a new password.';
+      $('forgotMsg').hidden = false;
+      if (e && !u) { e.preventDefault(); $('forgotMsg').textContent = 'Type your username above first, then tap "Forgot your password?" again. Or email ' + site.support + ' with your username.'; $('user').focus(); }
+    });
+  }
 
   // ---- /setup: the first admin ----
   if (location.pathname === '/setup') {

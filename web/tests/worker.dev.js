@@ -14,6 +14,7 @@
 //  - USDT payments against stand-in Tron and BNB Smart Chain APIs: a new account by an exact TRC20 payment, a
 //    renewal by an exact BEP20 payment, an underpaid transaction ID checked and approved by the admin, a used
 //    transaction refused, a payment found by the cron run, and the whole checkout in a browser
+//  - a customer changes their own password; the support email on the sign-in and chart pages; the admin's CSV backup
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -253,6 +254,35 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     let cronPaid = false;
     for (let i = 0; i < 30 && !cronPaid; i++) { await wait(1000); cronPaid = (await get('/api/admin/orders?status=paid', A)).json.orders.some(o => o.username === 'cust3'); }
     ok('the cron run applies a payment while nobody has the order page open', cronPaid);
+    // ---- the customer's own password, the support email, the backup ----
+    const pwu = await post('/api/admin/users', { username: 'pwuser', password: 'pwuser-pass-1', expires: now() + 86400 }, A);
+    const PW = (await post('/api/login', { username: 'pwuser', password: 'pwuser-pass-1' })).cookie;
+    const chart = (await get('/', PW)).text, loginPage = (await get('/login')).text;
+    ok('the chart and the sign-in page carry the support email (the default until the admin sets one)',
+      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;xauusdterminal\.support@gmail\.com&quot;\}">/.test(chart) &&
+      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;xauusdterminal\.support@gmail\.com&quot;\}">/.test(loginPage));
+    const pwWrong = await post('/api/account/password', { current: 'not-it-1234', password: 'pwuser-pass-2' }, PW);
+    const pwShort = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'short' }, PW);
+    const pwEvil = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'pwuser-pass-2' }, PW, { origin: 'https://evil.example' });
+    const pwAnon = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'pwuser-pass-2' });
+    const pwOk = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'pwuser-pass-2' }, PW);
+    ok('a customer changes their own password: the current one is checked; a short one, another site and no session are refused; the session stays signed in',
+      pwWrong.status === 403 && pwShort.status === 400 && pwEvil.status === 403 && pwAnon.status === 401 && pwOk.status === 200 && (await get('/api/session', PW)).status === 200,
+      { pwWrong: pwWrong.json, pwShort: pwShort.json, pwOk: pwOk.json });
+    ok('after the change only the new password signs in', (await post('/api/login', { username: 'pwuser', password: 'pwuser-pass-1' })).status === 401 &&
+      (await post('/api/login', { username: 'pwuser', password: 'pwuser-pass-2' })).status === 200);
+    const pwHist = (await get('/api/admin/users/' + pwu.json.id + '/logins', A)).json.logins.map(l => l.why || '');
+    ok('the admin sees the change and the wrong try in the sign-in history', pwHist.includes('changed the password') && pwHist.includes('wrong current password'), pwHist);
+    await get('/api/admin/users/' + pwu.json.id, A, { method: 'DELETE' });
+    const exU = await get('/api/admin/export/users.csv', A), exO = await get('/api/admin/export/orders.csv', A);
+    // (text() drops the UTF-8 mark that makes Excel read the file as UTF-8: the raw bytes have it)
+    const bom = [...new Uint8Array(await (await fetch(base + '/api/admin/export/users.csv', { headers: { cookie: A } })).arrayBuffer()).slice(0, 3)].join();
+    ok('the admin downloads the accounts and the USDT orders as CSV files, without password hashes',
+      exU.status === 200 && /text\/csv/.test(exU.headers.get('content-type')) && /attachment; filename="xauusd-terminal-accounts-\d{4}-\d\d-\d\d\.csv"/.test(exU.headers.get('content-disposition')) &&
+      bom === '239,187,191' && /^id,username,role,status/.test(exU.text) && /\r\n\d+,boss,admin,active,no expiry/.test(exU.text) && /,cust1,user,active,/.test(exU.text) && !/pbkdf2/.test(exU.text) &&
+      exO.status === 200 && /^created,order_id/.test(exO.text) && /,cust1,cust1@example\.com,Monthly,10,30,TRC20,/.test(exO.text) && !/pbkdf2/.test(exO.text),
+      { bom, u: exU.text.slice(0, 300), o: exO.text.slice(0, 300) });
+    ok('a user or a visitor cannot download the backup', (await get('/api/admin/export/users.csv', T1)).status === 403 && (await get('/api/admin/export/orders.csv')).status === 401);
     const stats = (await get('/api/admin/stats', A)).json.stats;
     ok('admin stats count the accounts (the four bought with USDT included)', stats.total === 7 && stats.active === 7, stats);
     ok('the admin cannot delete, disable or demote their own account', (await get('/api/admin/users/1', A, { method: 'DELETE' })).status === 400 &&

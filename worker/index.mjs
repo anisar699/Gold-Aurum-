@@ -5,8 +5,9 @@
 //           GET /performance  the public performance record;  GET /login  sign-in;  GET /admin  admin page
 //           GET /setup    first admin;  /manifest.webmanifest, /sw.js, /icons/*, /img/*, /offline.html  public files
 //   auth    POST /api/login, POST /api/logout, GET /api/session, GET /api/session/ws (the page's session socket)
+//           POST /api/account/password  the signed-in customer changes their own password
 //           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
-//   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings  (see admin() below)
+//   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv
 //   public  GET /api/public/perf   the performance summary (finished trades only)
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
@@ -26,6 +27,7 @@ import { pageHeaders, canonicalRedirect } from './security.mjs';
 import * as P from './perf.mjs';
 import { cleanSite, parseSite, publicSite } from './site.mjs';
 import * as Pay from './pay.mjs';
+import * as Ex from './export.mjs';
 export { SessionHub } from './session-hub.mjs';
 export { PerfHub } from './perf-hub.mjs';
 
@@ -146,7 +148,7 @@ async function who(request, env) {
   const reason = A.sessionProblem(row, hash, now());
   return reason ? { reason } : { user: row, hash };
 }
-const account = u => ({ u: u.username, role: u.role, exp: u.expires == null ? null : u.expires });
+const account = u => ({ u: u.username, role: u.role, exp: u.expires == null ? null : u.expires, ...(u.trial ? { trial: 1 } : {}) });
 
 // unknown usernames have no row to count failures on: a per-isolate count per address slows guessing down
 const ipFails = new Map();
@@ -195,6 +197,28 @@ async function logout(request, env, url) {
   return json({ ok: true }, 200, { 'set-cookie': A.clearCookie(url.protocol === 'https:') });
 }
 
+// the signed-in customer's own password: the current one is checked first (wrong tries count towards the same lock as
+// sign-in); the session stays signed in
+async function changePassword(request, env, url, me) {
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  const b = await readJson(request, 1024), { ip, ua } = client(request), t = now();
+  const row = await env.DB.prepare(A.SQL.passCheck).bind(me.id).first();
+  if (!row) return fail(401, A.REASONS['logged-out'], { reason: 'logged-out' });
+  if (row.locked_until && row.locked_until > t) return fail(429, `Too many wrong passwords. Try again in ${Math.ceil((row.locked_until - t) / 60)} min.`);
+  const cur = typeof b.current === 'string' ? b.current : '';
+  if (!cur || cur.length > 128 || !(await A.verifyPassword(cur, row.pass))) {
+    const fails = (row.fails || 0) + 1, lock = fails >= A.MAX_FAILS;
+    await env.DB.batch([env.DB.prepare(A.SQL.failed).bind(me.id, lock ? 0 : fails, lock ? t + A.LOCK_MINUTES * 60 : null),
+      env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 0, 'wrong current password')]);
+    return fail(lock ? 429 : 403, lock ? `Too many wrong passwords. Try again in ${A.LOCK_MINUTES} min.` : 'Your current password is not right');
+  }
+  const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
+  if (b.password === cur) return fail(400, 'Choose a password different from the current one');
+  await env.DB.batch([env.DB.prepare(A.SQL.setPassword).bind(me.id, await A.hashPassword(b.password)),
+    env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 1, 'changed the password')]);
+  return json({ ok: true });
+}
+
 async function sessionSocket(request, env, url) {
   if (request.headers.get('Upgrade') !== 'websocket') return fail(426, 'Expected a WebSocket');
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
@@ -231,6 +255,14 @@ async function admin(request, env, url, me) {
     const limit = Math.min(100, Math.max(1, +url.searchParams.get('limit') || 50)), offset = Math.max(0, Math.floor(+url.searchParams.get('offset') || 0));
     const [list, count] = await env.DB.batch([env.DB.prepare(A.SQL.list).bind(q, st, t, cut, limit, offset), env.DB.prepare(A.SQL.count).bind(q, st, t)]);
     return json({ ok: true, now: t, users: list.results, total: count.results[0].n, limit, offset });
+  }
+  // the backup: accounts and USDT orders as CSV (no password hashes, no sessions)
+  const ex = /^\/api\/admin\/export\/(users|orders)\.csv$/.exec(path);
+  if (ex && m === 'GET') {
+    const { results } = await env.DB.prepare(Ex.SQL[ex[1]]).all();
+    const day = new Date(t * 1000).toISOString().slice(0, 10), name = ex[1] === 'users' ? 'accounts' : 'usdt-orders';
+    return new Response(ex[1] === 'users' ? Ex.usersCsv(results, t) : Ex.ordersCsv(results), { headers: { 'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="xauusd-terminal-${name}-${day}.csv"`, ...NO_STORE } });
   }
   if (path === '/api/admin/settings') {
     if (m === 'GET') return json({ ok: true, site: await siteSettings(env, true) });
@@ -523,6 +555,7 @@ async function route(request, env, ctx) {
     if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user) }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (path === '/api/history' && m === 'GET') return history(url, env, ctx);
+    if (path === '/api/account/password' && m === 'POST') return changePassword(request, env, url, w.user);
     const isAdmin = w.user.role === 'admin';
     if (path === '/api/history/status' && m === 'GET') return isAdmin ? historyStatus(env) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/orders')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminOrders(request, env, url)) : fail(403, 'Admins only');
@@ -533,7 +566,7 @@ async function route(request, env, ctx) {
 
   if (path === '/' || path === '/index.html') {
     const w = await who(request, env);
-    if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user) });
+    if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user), 'aurum-site': { support: (await siteSettings(env)).support } });
     // a session that just ended (another device, expiry…) is told why on the sign-in page; visitors get the landing page
     if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
     return page(env, request, url, 'home.html', { 'aurum-site': publicSite(await siteSettings(env)) });
@@ -550,7 +583,8 @@ async function route(request, env, ctx) {
   if (path === '/login') {
     const w = await who(request, env);
     if (w.user) return redirect(url.searchParams.get('next') === '/admin' && w.user.role === 'admin' ? '/admin' : '/');
-    return page(env, request, url, 'login.html');
+    // the support email for "Forgot password?"
+    return page(env, request, url, 'login.html', { 'aurum-site': { support: (await siteSettings(env)).support } });
   }
   if (path === '/admin') {
     const w = await who(request, env);

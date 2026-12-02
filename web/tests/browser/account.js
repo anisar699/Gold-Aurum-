@@ -5,6 +5,9 @@
 //  - a socket the server refuses: the page asks /api/session why and follows that
 //  - an access date that has passed signs the page out, unless the server says the account was renewed meanwhile;
 //    Sign out calls /api/logout
+//  - the status bar (account, Renew, Password, Sign out) stays inside the frame when no notice is shown
+//  - 3 days before the access ends a reminder offers the renewal ("×" hides it until the next day); a trial says so
+//  - Password: the customer changes their own password (current one checked by the server), with a support link
 //  - without the <meta> (the Claude copy, a local file) there is no account bar and no session socket
 const fs = require('node:fs'), http = require('node:http');
 const { chromium } = require('playwright');
@@ -14,20 +17,21 @@ const KEYS = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '
 const frame = m => JSON.stringify(m) + '\x1e';
 (async () => {
   const src = fs.readFileSync(env.html, 'utf8');
-  let account = null;
+  let account = null, site = null;
   const app = http.createServer((q, r) => {
     const u = q.url.split('?')[0];
     if (u === '/api/history') { r.setHeader('content-type', 'application/json'); return r.end('{"bars":[]}'); }
     r.setHeader('content-type', 'text/html');
     if (u === '/login') return r.end('<!doctype html><title>login</title><p id="login">sign in</p>');
-    r.end(account ? src.replace('<head>', '<head>\n<meta name="aurum-account" content="' + JSON.stringify(account).replace(/"/g, '&quot;') + '">') : src);
+    const meta = (k, v) => '\n<meta name="' + k + '" content="' + JSON.stringify(v).replace(/"/g, '&quot;') + '">';
+    r.end(account ? src.replace('<head>', '<head>' + meta('aurum-account', account) + (site ? meta('aurum-site', site) : '')) : src);
   });
   await new Promise(r => app.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + app.address().port;
   const browser = await chromium.launch(), errors = [];
 
   async function open(acc, opts = {}) {
-    account = acc;
+    account = acc; site = opts.site || null;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'UTC' });
     const p = await ctx.newPage(), sockets = [], calls = [];
     p.on('pageerror', e => errors.push(e.message));
@@ -38,6 +42,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.routeWebSocket(/\/api\/session\/ws$/, ws => { sockets.push(ws); if (opts.refuse) ws.close({ code: 1006 }); else ws.onMessage(m => { if (m === 'ping') ws.send('pong'); }); });
     await p.route('**/api/session', r => { calls.push('session'); return r.fulfill({ status: opts.refuse ? 401 : 200, json: opts.refuse ? { ok: false, reason: opts.refuse } : opts.session || { ok: true } }); });
     await p.route('**/api/logout', r => { calls.push('logout:' + r.request().method()); return r.fulfill({ json: { ok: true } }); });
+    await p.route('**/api/account/password', r => { const b = JSON.parse(r.request().postData() || '{}'); calls.push('password:' + b.current + '>' + b.password);
+      return r.fulfill(b.current === 'right-pass' ? { json: { ok: true } } : { status: 403, json: { ok: false, error: 'Your current password is not right' } }); });
     await p.goto(base + '/');
     return { p, ctx, sockets, calls };
   }
@@ -51,6 +57,10 @@ const frame = m => JSON.stringify(m) + '\x1e';
     brief: !document.getElementById('briefWrap').hidden, install: !document.getElementById('installWrap').hidden }));
   ok('the status bar shows the account and its access date; no Admin link or Daily brief for a user; Install appears only when the browser offers it',
     /Signed in as sara · access until \d+ \w+ \d{4}/.test(bar.text) && !bar.admin && !bar.brief && !bar.install && U.sockets.length === 1, { bar, sockets: U.sockets.length });
+  const sb = await U.p.evaluate(() => { const r = document.querySelector('.statusbar').getBoundingClientRect(), a = document.getElementById('signOut').getBoundingClientRect();
+    return { top: Math.round(r.top), h: Math.round(r.height), bottom: Math.round(r.bottom), vh: innerHeight, signOut: Math.round(a.bottom), banner: !document.getElementById('renewBanner').hidden }; });
+  ok('the status bar (account, Renew, Password, Sign out) is fully inside the window when no notice is shown; no renewal reminder 40 days ahead',
+    sb.h >= 24 && sb.bottom <= sb.vh && sb.signOut <= sb.vh && !sb.banner, sb);
   U.sockets[0].send(JSON.stringify({ type: 'logout', reason: 'other-device' }));
   await U.p.waitForURL(/\/login\?r=other-device$/, { timeout: 5000 }).catch(() => {});
   ok('a logout message from the server sends the page to sign in, with the reason', /\/login\?r=other-device$/.test(U.p.url()), U.p.url());
@@ -102,6 +112,47 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const want = new Date(renewed * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   ok('a renewed account is not signed out at its old end date: the page shows the new date', rn.url === '/' && rn.text.includes('access until ' + want) && RN.calls.includes('session'), { rn, want });
   await RN.ctx.close();
+
+  // the access ends in 2 days: a reminder with the renewal; "×" hides it until tomorrow (also after a reload)
+  const soon = Math.floor(Date.now() / 1000) + 2 * 86400;
+  const W = await open({ u: 'sara', role: 'user', exp: soon }, { site: { support: 'help@example.com' } });
+  await W.p.waitForFunction(() => !document.getElementById('renewBanner').hidden, null, { timeout: 8000 }).catch(() => {});
+  const wb = await W.p.evaluate(() => ({ text: document.getElementById('renewBanner').innerText, href: document.getElementById('renewGo').getAttribute('href'),
+    sb: document.querySelector('.statusbar').getBoundingClientRect().bottom, vh: innerHeight }));
+  await W.p.click('#renewX');
+  const wHidden = await W.p.evaluate(() => document.getElementById('renewBanner').hidden);
+  await W.p.reload(); await W.p.waitForFunction(() => !document.getElementById('acct').hidden, null, { timeout: 15000 }); await W.p.waitForTimeout(300);
+  const wAfter = await W.p.evaluate(() => document.getElementById('renewBanner').hidden);
+  ok('3 days or less before the end: a reminder with the end date and a Renew button to the checkout; "×" hides it until tomorrow, also after a reload',
+    /Your access ends in 2 days \(\d+ \w+ \d{4}\)/.test(wb.text) && /Renew now/.test(wb.text) && wb.href === '/pay?renew=1' && wb.sb <= wb.vh && wHidden && wAfter, { wb, wHidden, wAfter });
+  // the customer's own password
+  await W.p.click('#pwBtn');
+  const pw0 = await W.p.evaluate(() => ({ open: !document.getElementById('pwDlg').hidden, focus: document.activeElement.id, forgot: document.getElementById('pwForgot').innerText,
+    mail: (document.querySelector('#pwForgot a') || {}).href || '' }));
+  await W.p.fill('#pwCur', 'wrong-pass'); await W.p.fill('#pwNew', 'brand-new-pass'); await W.p.fill('#pwNew2', 'brand-new-pas');
+  await W.p.click('#pwSave');
+  const pwMismatch = await W.p.evaluate(() => document.getElementById('pwMsg').textContent);
+  await W.p.fill('#pwNew2', 'brand-new-pass'); await W.p.click('#pwSave');
+  await W.p.waitForFunction(() => /not right/.test(document.getElementById('pwMsg').textContent), null, { timeout: 5000 }).catch(() => {});
+  const pwWrong = await W.p.evaluate(() => document.getElementById('pwMsg').textContent);
+  await W.p.fill('#pwCur', 'right-pass'); await W.p.click('#pwSave');
+  await W.p.waitForFunction(() => /is changed/.test(document.getElementById('pwMsg').textContent), null, { timeout: 5000 }).catch(() => {});
+  const pwDone = await W.p.evaluate(() => ({ msg: document.getElementById('pwMsg').textContent, cleared: document.getElementById('pwCur').value === '' }));
+  await W.p.keyboard.press('Escape');
+  const pwClosed = await W.p.evaluate(() => document.getElementById('pwDlg').hidden);
+  ok('Password: the box checks the new password twice, the server checks the current one, a success clears the form; Escape closes it',
+    pw0.open && pw0.focus === 'pwCur' && /differ/.test(pwMismatch) && /not right/.test(pwWrong) && /is changed/.test(pwDone.msg) && pwDone.cleared && pwClosed &&
+    W.calls.filter(c => c.startsWith('password:')).join() === 'password:wrong-pass>brand-new-pass,password:right-pass>brand-new-pass', { pw0, pwMismatch, pwWrong, pwDone, calls: W.calls });
+  ok('Password: a forgotten current password leads to an email to support with the username', /Forgot your current password\? Email help@example\.com/.test(pw0.forgot) &&
+    /^mailto:help@example\.com\?subject=Password%20reset%20for%20sara/.test(pw0.mail), pw0);
+  await W.ctx.close();
+  // a trial: hours left, and the button offers full access
+  const TR = await open({ u: 'trial-1234', role: 'user', exp: Math.floor(Date.now() / 1000) + 5 * 3600, trial: 1 });
+  await TR.p.waitForFunction(() => !document.getElementById('renewBanner').hidden, null, { timeout: 8000 }).catch(() => {});
+  const tb = await TR.p.evaluate(() => ({ text: document.getElementById('renewBanner').innerText, forgot: document.getElementById('pwForgot').hidden }));
+  ok('a trial account is told its free trial ends in hours, with "Get full access"; without a support email there is no support link',
+    /Your free trial ends in 5 hours\./.test(tb.text) && /Get full access/.test(tb.text) && tb.forgot, tb);
+  await TR.ctx.close();
 
   // no account (the Claude copy, a local file): nothing of the above
   const N = await open(null);

@@ -39,6 +39,9 @@ const frame = m => JSON.stringify(m) + '\x1e';
     let body = pg ? fs.readFileSync(path.join(out, pg), 'utf8') : html;
     // the Worker adds the support email to the sign-in page (here: when asked with ?sup=1)
     if (pg === 'login.html' && /[?&]sup=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="{&quot;support&quot;:&quot;help@example.com&quot;}">');
+    // the checkout with payments on and Turnstile (here: when asked with ?ts=1)
+    if (pg === 'pay.html' && /[?&]ts=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
+      pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key', support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
     r.end(body);
   });
   await new Promise(r => app.listen(0, '127.0.0.1', r));
@@ -99,6 +102,34 @@ const frame = m => JSON.stringify(m) + '\x1e';
     noForgot && /Type your username/.test(f1.msg) && f1.focus === 'user' && /^mailto:help@example\.com\?subject=Password%20reset%20for%20sara/.test(f2.href) &&
     /Username: sara/.test(body) && /transaction ID/.test(f2.msg) && F.log.violations.length === 0 && F.log.errors.length === 0, { noForgot, f1, f2, body, log: F.log });
   await F.p.close();
+  // Turnstile fails (Cloudflare cannot confirm the browser): the checkout says why and what to do, with a retry
+  async function tsFailPage(ctxOpts) {
+    const ctx = await browser.newContext(ctxOpts), p = await ctx.newPage(), log = { violations: [], errors: [] }, calls = [];
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/qrcode-generator/, r => r.abort());
+    await p.exposeFunction('tsCall', c => calls.push(c));
+    await p.route(/challenges\.cloudflare\.com\/turnstile/, r => r.fulfill({ contentType: 'application/javascript',
+      body: 'window.turnstile={render:function(el,o){window.tsCall("render:"+o.sitekey);setTimeout(function(){o["error-callback"]("600010")},50);return "w1"},reset:function(){window.tsCall("reset")}};window.onTurnstileReady&&window.onTurnstileReady();' }));
+    await p.goto(url + 'pay?ts=1');
+    await p.waitForFunction(() => !document.getElementById('tsMsg').hidden, null, { timeout: 5000 }).catch(() => {});
+    const before = await p.evaluate(() => document.getElementById('tsText').textContent);
+    await p.fill('#user', 'buyer.one'); await p.fill('#pass', 'buyer-pass-1'); await p.fill('#pass2', 'buyer-pass-1'); await p.click('#go');
+    const submit = await p.evaluate(() => document.getElementById('msg').textContent);
+    await p.click('#tsRetry');
+    const after = { hidden: await p.evaluate(() => document.getElementById('tsMsg').hidden), calls: calls.slice() };
+    await ctx.close();
+    return { before, submit, after, log };
+  }
+  const tsPc = await tsFailPage({ viewport: { width: 1280, height: 800 } });
+  const tsPhoneDesktop = await tsFailPage({ viewport: { width: 980, height: 1800 }, screen: { width: 393, height: 873 }, hasTouch: true, isMobile: false,
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' });
+  ok('a failed Turnstile check is explained (code, other browser, support email) with a Try again that resets it; the order is not sent',
+    /could not confirm this browser \(code 600010\)/.test(tsPc.before) && /help@example\.com/.test(tsPc.before) && /did not pass/.test(tsPc.submit) &&
+    tsPc.after.hidden && tsPc.after.calls.join() === 'render:test-site-key,reset' && tsPc.log.violations.length === 0 && tsPc.log.errors.length === 0, tsPc);
+  ok('a phone in "Desktop site" mode (a computer\'s user agent with a touch screen) is told to turn that mode off', /"Desktop site" mode: turn it off/.test(tsPhoneDesktop.before), tsPhoneDesktop.before);
   // the admin page under its CSP (signed out here: it goes to the sign-in page)
   const D = await open('admin');
   await D.p.waitForURL(/\/login\?next=\/admin/, { timeout: 5000 }).catch(() => {});

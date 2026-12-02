@@ -58,6 +58,10 @@ mein payment pakki nazar aa rahi ho.
 - Checkout par Cloudflare Turnstile (chhota sa "main insaan hoon" check, aksar khud ho jata hai) hai, taake koi script
   hazaron jaali orders bana kar checkout band na kar sake. Ek internet address se ek waqt mein 3 khule orders aur
   ghante mein 10 orders tak.
+  - Check fail ho jaye to page customer ko wajah aur hal batata hai, aur "Try again" button deta hai. Sab se aam wajah:
+    phone ke browser mein **"Desktop site"** mode on ho. Phone tab khud ko computer batata hai aur Cloudflare tasdeeq
+    nahi kar pata. Is mode ko band kar ke page reload karne se check foran pass ho jata hai. VPN ya ad blocker bhi ye
+    kar sakte hain.
 
 ## How it works
 
@@ -142,6 +146,8 @@ mein payment pakki nazar aa rahi ho.
     a second page;
   - a scan against a stand-in TronGrid, and the settings rules.
 - `browser/site.js`: the checkout under its CSP, with the QR library pinned; payments off.
+- `browser/site.js` also covers a failed Turnstile check: the explanation with its code and the support email, Try
+  again, no order sent, and the "Desktop site" hint for a phone that calls itself a computer.
 - `npm run worker-dev` also covers: Turnstile (no token or a failed one refused; a stand-in siteverify), one answer
   for every refused renewal, a second claim on a transaction under review, cancel of a paid order refused, 3 open
   orders per address, and each page's narrowed CSP.

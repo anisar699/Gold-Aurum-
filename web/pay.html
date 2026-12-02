@@ -100,6 +100,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
 @media (max-width: 520px) { .addr { grid-template-columns: 1fr; } .qr { margin: 0 auto; } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 .ts { margin: 0 0 12px; min-height: 65px; }
+#tsMsg { margin: -4px 0 12px; }
+#tsMsg .btn { margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -134,6 +136,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       <p class="note">Send USDT only, on the network you choose here. Coins sent on another network or another token are lost.</p>
     </div>
     <div id="ts" class="ts" hidden></div>
+    <div class="msg info" id="tsMsg" role="status" hidden><span id="tsText"></span> <button class="btn sm" type="button" id="tsRetry">Try again</button></div>
     <button class="btn gold block" id="go" type="submit">Continue to payment</button>
     <p class="note" id="resume" hidden></p>
   </form>
@@ -244,12 +247,23 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
   // Cloudflare Turnstile (when the site has it): a check that a person, not a script, makes the order
   var tsToken = null, tsId = null;
   function tsReset() { tsToken = null; try { if (window.turnstile && tsId != null) window.turnstile.reset(tsId); } catch (e) {} }
+  // the check failed: say why it may have and what to do. The common case is a phone in "Desktop site" mode, which
+  // calls itself a computer while it has a touch screen: Cloudflare then cannot confirm the browser.
+  function tsFail(code) {
+    var desktopMode = navigator.maxTouchPoints > 0 && /Windows NT|Macintosh|X11; Linux x86_64/.test(navigator.userAgent) && Math.min(screen.width, screen.height) < 600;
+    var t = desktopMode ? 'The security check could not confirm this browser. Your phone seems to be in "Desktop site" mode: turn it off in the browser menu, then reload this page.'
+      : 'The security check could not confirm this browser' + (code ? ' (code ' + code + ')' : '') + '. Tap Try again, or reload the page, or use another browser such as Chrome. A VPN or an ad blocker can also cause this.';
+    if (site.support) t += ' Still stuck? Email ' + site.support + '.';
+    $('tsText').textContent = t; $('tsMsg').hidden = false;
+  }
+  $('tsRetry').addEventListener('click', function () { $('tsMsg').hidden = true; tsReset(); });
   if (site.turnstile && site.pay && site.pay.enabled && !/^\/pay\/[A-Za-z0-9_-]{22}$/.test(location.pathname)) {
     $('ts').hidden = false;
     window.onTurnstileReady = function () {
       try {
         tsId = window.turnstile.render('#ts', { sitekey: site.turnstile, action: 'order', theme: 'dark',
-          callback: function (t) { tsToken = t; }, 'expired-callback': function () { tsToken = null; }, 'error-callback': function () { tsToken = null; } });
+          callback: function (t) { tsToken = t; $('tsMsg').hidden = true; }, 'expired-callback': function () { tsToken = null; },
+          'error-callback': function (code) { tsToken = null; tsFail(code); return true; }, 'unsupported-callback': function () { tsFail('unsupported'); } });
       } catch (e) {}
     };
     var tss = document.createElement('script');
@@ -269,7 +283,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       if ($('pass').value.length < 8) return say($('msg'), 'The password needs at least 8 characters.');
       if ($('pass').value !== $('pass2').value) return say($('msg'), 'The two passwords differ.');
     }
-    if (site.turnstile && !tsToken) return say($('msg'), window.turnstile ? 'Wait a moment for the security check above to finish.' : 'The security check could not load. Check the connection or any content blocker, then reload.');
+    if (site.turnstile && !tsToken) return say($('msg'), !window.turnstile ? 'The security check could not load. Check the connection or any content blocker, then reload.'
+      : !$('tsMsg').hidden ? 'The security check above did not pass: see the note under it.' : 'Wait a moment for the security check above to finish.');
     $('go').disabled = true; say($('msg'), '');
     api('POST', '/api/pay/order', { plan: +plan.value, net: net.value, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), turnstile: tsToken || undefined })
       .then(function (j) {

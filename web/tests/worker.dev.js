@@ -5,6 +5,7 @@
 //  - the first admin is created once with the setup code; sign-in, wrong passwords lock the account for a while
 //  - a scheduled run stores every timeframe; the API returns it newest first in biquote's shape, from the
 //    ready-made snapshot row; the next run writes the new candle, closes the one before, and picks up a late
+//  - the public demo: /demo (no provider address, same-origin framing) and /api/public/demo (recorded candles)
 //    correction 10 candles back (in the table and in the snapshot); status is for admins
 //  - accounts: created by the admin with an access date; one device at a time (the first device's session
 //    socket is told to sign out, its cookie stops working); expired and disabled accounts cannot sign in;
@@ -140,6 +141,13 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     await get('/__scheduled?cron=*/15+*+*+*+*');
     let h; for (let i = 0; i < 30; i++) { h = (await get('/api/history?tf=15m', A)).json; if (h && h.bars && h.bars.length) break; await wait(500); }
     ok('a scheduled run stores the 15m window, newest first (served from the snapshot row)', h.bars.length === snap.candles['15m'].length && Date.parse(h.bars[0].openTime) > Date.parse(h.bars[1].openTime), h.bars.length);
+    // the public demo: the real chart on recorded candles. /demo is a public page with no price-provider address;
+    // /api/public/demo serves the stored candles assembled from the snapshot rows.
+    const dpage = await get('/demo'), ddata = (await get('/api/public/demo')).json;
+    ok('the demo page is public (no session) and carries no price-provider address or account; its data has candles per timeframe and no live connection',
+      dpage.status === 200 && /text\/html/.test(dpage.headers.get('content-type') || '') && /<!--DEMOPAGE-->/.test(dpage.text) && !/biquote\.io|wss:/.test(dpage.text) &&
+      dpage.headers.get('x-frame-options') === 'SAMEORIGIN' && ddata && ddata.candles && Array.isArray(ddata.candles['15m']) && ddata.candles['15m'].length > 0 &&
+      ddata.quote && typeof ddata.quote.mid === 'number', { page: dpage.status, xfo: dpage.headers.get('x-frame-options'), tfs: ddata && ddata.candles && Object.keys(ddata.candles) });
     const st = (await get('/api/history/status', A)).json;
     ok('every timeframe is stored, status shows the range and the row count', ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].every(k => st[k] && st[k].first < st[k].last &&
       st[k].rows > 30 && st[k].open >= 0 && st[k].open <= 1), st);

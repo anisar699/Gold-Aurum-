@@ -25,3 +25,6 @@ mobile/dist/
 # Cloudflare Pages build output (node web/tools/build_site.mjs)
 dist/
 .wrangler/
+
+# root build deps
+/node_modules/

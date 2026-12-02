@@ -70,6 +70,10 @@ h1 em { font-style: normal; color: var(--gold); }
 .shot { position: relative; margin: 48px auto 0; max-width: 1080px; }
 .shot .frame { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 120px -40px rgba(0,0,0,.9), 0 0 0 1px rgba(212,175,55,.06); background: #0d0c0a; }
 .shot img { display: block; width: 100%; height: auto; }
+.demo-embed { position: relative; display: block; }
+.demo-embed iframe { display: block; width: 100%; aspect-ratio: 1440 / 900; border: 0; background: var(--frame); }
+.demo-badge { position: absolute; left: 14px; top: 14px; display: inline-flex; align-items: center; gap: 6px; background: rgba(9,8,7,.78); color: var(--gold-soft); border: 1px solid var(--gold-deep); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; backdrop-filter: blur(4px); }
+.demo-embed:hover .demo-badge { background: rgba(9,8,7,.9); }
 .shot .phone { position: absolute; right: -18px; bottom: -36px; width: 22%; min-width: 130px; border-radius: 22px; border: 6px solid #1b1915; overflow: hidden; box-shadow: 0 30px 80px -20px rgba(0,0,0,.9); }
 section { padding: 72px 0; }
 h2 { font: 700 clamp(30px, 4vw, 44px)/1.08 var(--font-display); letter-spacing: .02em; margin: 0 0 12px; }
@@ -152,14 +156,18 @@ footer .wrap { display: grid; gap: 10px; }
     <p class="lead">A live gold chart with the analysis done for you: key levels, smart-money structure, liquidity and rule-based trade setups with entry, stop and targets. On your phone or your desktop.</p>
     <div class="ctas">
       <a class="btn gold" data-trial href="/trial">Start 1-day free trial</a>
+      <a class="btn" href="/demo">View live demo</a>
       <a class="btn" href="/login">Sign in</a>
       <button class="btn install" id="install" type="button" hidden>Install the app</button>
     </div>
     <ul class="ticks">
       <li>Live prices, tick by tick</li><li>7 timeframes</li><li>15+ indicators</li><li>Works on any phone</li>
     </ul>
-    <div class="shot">
-      <div class="frame"><img src="/img/chart-desktop.jpg" width="1440" height="900" alt="The XAUUSD Terminal chart on a desktop: gold candles with support and resistance zones, structure marks and the technical score panel"></div>
+    <div class="shot" data-demo-embed>
+      <a class="frame demo-embed" id="demoEmbed" href="/demo" aria-label="Open the live demo chart">
+        <img src="/img/chart-desktop.jpg" width="1440" height="900" alt="The XAUUSD Terminal chart: gold candles with support and resistance zones, structure marks and the technical score panel">
+        <span class="demo-badge"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="14" height="14"><path d="M8 5v14l11-7z"/></svg>Live demo · recorded prices</span>
+      </a>
       <div class="phone"><img src="/img/chart-phone.jpg" width="780" height="1688" alt="The chart on a phone" style="display:block;width:100%;height:auto"></div>
     </div>
   </div>
@@ -212,6 +220,7 @@ footer .wrap { display: grid; gap: 10px; }
     <h2>Questions</h2>
     <details><summary>How do I get access?</summary><p id="faqAccess">Start a free 1-day trial in a minute: choose a username and password, and the chart opens at once, no payment needed. To keep using it, pay with USDT under Plans and your account is ready in minutes (or extended, if you had a trial). Sign in on your phone or computer.</p></details>
     <details><summary>How do I contact you?</summary><p>By email<span id="faqMail"></span>. We usually answer within a few hours.</p></details>
+    <details><summary>Can I try it before paying?</summary><p>Yes. <a href="/demo">View the live demo</a> to use the full chart on recorded prices, no sign-up needed, or <a href="/trial">start a free 1-day trial</a> for live prices.</p></details>
     <details><summary>Can I use it on my phone?</summary><p>Yes. It works in any modern browser, and you can install it on your home screen like an app.</p></details>
     <details><summary>Can I use one account on two devices?</summary><p>One device at a time. Signing in on a new device signs the old one out automatically.</p></details>
     <details><summary>Are these trading signals I should follow?</summary><p>No. XAUUSD Terminal is an analysis tool. The setups are rule-based observations from price, not financial advice. Always decide your own trades and manage your risk.</p></details>
@@ -286,6 +295,21 @@ footer .wrap { display: grid; gap: 10px; }
     var link = mail('Plans and prices · XAUUSD Terminal', 'What are the plans and prices for XAUUSD Terminal?');
     var b = el('a', 'btn gold', link ? 'Ask by email' : 'Sign in'); b.href = link || '/login'; b.style.marginTop = '16px';
     c.appendChild(b); plans.appendChild(c);
+  }
+
+  // the hero's live demo: on a wide screen, load the real demo chart in a frame when it scrolls into view; on a
+  // phone (or without a frame) the poster links to /demo full-page
+  var embed = $('demoEmbed');
+  if (embed) {
+    var loadDemo = function () {
+      if (embed.dataset.loaded) return; embed.dataset.loaded = '1';
+      var f = document.createElement('iframe');
+      f.src = '/demo'; f.title = 'Live demo chart'; f.loading = 'lazy'; f.setAttribute('scrolling', 'no');
+      embed.replaceChildren(f); embed.removeAttribute('href'); embed.style.cursor = 'default';
+    };
+    if (window.matchMedia && matchMedia('(min-width: 900px) and (pointer: fine)').matches && 'IntersectionObserver' in window) {
+      new IntersectionObserver(function (es, o) { if (es[0].isIntersecting) { loadDemo(); o.disconnect(); } }, { rootMargin: '300px' }).observe(embed);
+    }
   }
 
   // install as an app

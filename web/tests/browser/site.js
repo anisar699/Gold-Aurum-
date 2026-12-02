@@ -23,12 +23,13 @@ const frame = m => JSON.stringify(m) + '\x1e';
     !fs.existsSync(path.join(out, 'perf.html')) && ['/app.html', '/home.html', '/pay.html', '/login.html', '/admin.html', '/trial.html', '/help.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
       blocks[k]['X-Content-Type-Options'] === 'nosniff' && blocks[k]['X-Frame-Options'] === 'DENY') && !fs.existsSync(path.join(out, 'index.html')), Object.keys(blocks));
   let html = fs.readFileSync(path.join(out, 'app.html'), 'utf8');
-  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html' };
+  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html', '/demo': 'demo.html' };
   const files = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'], '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
   const app = http.createServer((q, r) => {
     const u = q.url.split('?')[0], pg = other[u];
     if (u === '/api/public/status') { const t = Math.floor(Date.now() / 1000); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ ok: true, now: t, last: t - 180 })); }
+    if (u === '/api/public/demo') { r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ fetchedAt: Date.now(), candles: snapshot.candles, quote: snapshot.quote })); }
     if (/^\/api\//.test(q.url)) { r.statusCode = 401; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"reason":"logged-out"}'); }
     if (files[u]) { r.setHeader('content-type', files[u][1]); return r.end(fs.readFileSync(path.join(out, files[u][0]))); }
     if (/^\/img\/[a-z-]+\.jpg$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'image/jpeg'); return r.end(fs.readFileSync(path.join(out, u))); }
@@ -74,7 +75,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('no CSP violations and no page errors', A.log.violations.length === 0 && A.log.errors.length === 0, A.log);
   await A.p.close();
 
-  html = html.replace("'use strict';", "'use strict'; /* changed after the build */");
+  html = html.replace('<script>', '<script> var __tampered__ = 1;', 1);   // change the inline script so its CSP hash no longer matches
   const B = await open();
   await B.p.waitForTimeout(2500);
   const blocked = await B.p.evaluate(() => ({ loading: !document.getElementById('loading').hidden, status: document.getElementById('statusText').textContent }));
@@ -187,6 +188,26 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('Help: the contact form (payment adds the order field) sends topic, email, message and the Turnstile token, and shows the ticket number; no CSP problems',
       orderShown && sent && sent.topic === 'payment' && sent.email === 'buyer@example.com' && /TRC20/.test(sent.message) && sent.turnstile === 'good-token' &&
       done.ticket === '#1042' && done.to === 'buyer@example.com' && log.violations.length === 0 && log.errors.length === 0, { sent, done, log });
+  }
+  // the public demo: built with no price-provider address and framable only by the site itself; the page renders the
+  // real chart on recorded candles with no account, no live feed and no request to the provider
+  {
+    const demoHtml = fs.readFileSync(path.join(out, 'demo.html'), 'utf8');
+    ok('the demo build carries no price-provider address and allows same-origin framing (only the demo page)',
+      !/biquote\.io|wss:/.test(demoHtml) && /<!--DEMOPAGE-->/.test(demoHtml) && (blocks['/demo.html'] || {})['X-Frame-Options'] === 'SAMEORIGIN' &&
+      /frame-ancestors 'self'/.test(blocks['/demo.html']['Content-Security-Policy']) && !/biquote|wss:/.test(blocks['/demo.html']['Content-Security-Policy']), Object.keys(blocks['/demo.html'] || {}));
+    const D2 = await open('demo'), forbidden = [];
+    await D2.p.route(/biquote\.io|\/api\/session|\/api\/history/, r => { forbidden.push(r.request().url()); return r.abort(); });
+    await D2.p.reload();
+    await D2.p.waitForFunction(() => document.getElementById('loading') && document.getElementById('loading').hidden && window.LightweightCharts, null, { timeout: 15000 }).catch(() => {});
+    await D2.p.waitForTimeout(1500);
+    const dv = await D2.p.evaluate(() => ({ canvases: document.querySelectorAll('#chart canvas').length, status: (document.getElementById('statusText') || {}).textContent,
+      banner: (document.getElementById('banner') && !document.getElementById('banner').hidden) ? document.getElementById('banner').innerText : '',
+      acctHidden: !document.getElementById('acct') || document.getElementById('acct').hidden, brief: document.getElementById('briefWrap') ? !document.getElementById('briefWrap').hidden : false }));
+    ok('the demo renders the chart on recorded candles, shows the demo banner with the trial and plans links, hides the account and the daily brief, and never calls the provider',
+      dv.canvases > 0 && dv.status === 'Snapshot' && /Demo · recorded prices/.test(dv.banner) && /Start free trial/.test(dv.banner) && dv.acctHidden && !dv.brief &&
+      forbidden.length === 0 && D2.log.violations.length === 0 && D2.log.errors.length === 0, { dv, forbidden, log: D2.log });
+    await D2.p.close();
   }
   // the legal page: four sections, no script, no CSP problems
   {

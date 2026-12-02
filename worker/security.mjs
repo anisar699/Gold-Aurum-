@@ -30,11 +30,14 @@ export async function sha256(text, encoding = 'base64') {
 export function needs(html) {
   html = String(html || '');
   return { lib: html.includes(LIB), qr: html.includes(QRLIB), turnstile: html.includes(TURNSTILE + '/turnstile/'),
-    feed: html.includes('https://biquote.io'), socket: html.includes('/api/session/ws') };
+    feed: html.includes('https://biquote.io'), socket: html.includes('/api/session/ws'),
+    // the landing page embeds the demo in a same-origin frame; the demo page allows being framed by the site itself
+    frames: html.includes('data-demo-embed'), demo: html.includes('<!--DEMOPAGE-->') };
 }
 // ws: the site's own socket origin (wss://host), allowed by name as well as by 'self' (older browsers), on the
 // pages that open the session socket
 export function csp(hashes, ws, need = { lib: true, qr: true, turnstile: false, feed: true, socket: true }) {
+  const frameSrc = [need.frames && "'self'", need.turnstile && TURNSTILE].filter(Boolean);
   const scripts = [...hashes.map(h => `'sha256-${h}'`), need.lib && LIB, need.qr && QRLIB, need.turnstile && TURNSTILE, INSIGHTS].filter(Boolean);
   const connect = ["'self'", need.socket && ws, ...(need.feed ? FEED : []), need.turnstile && TURNSTILE, 'https://cloudflareinsights.com'].filter(Boolean);
   return [
@@ -43,14 +46,14 @@ export function csp(hashes, ws, need = { lib: true, qr: true, turnstile: false, 
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     'font-src https://fonts.gstatic.com',
     `connect-src ${connect.join(' ')}`,
-    ...(need.turnstile ? [`frame-src ${TURNSTILE}`] : []),
+    ...(frameSrc.length ? [`frame-src ${frameSrc.join(' ')}`] : []),
     "img-src 'self' data: blob:",
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
-    "frame-ancestors 'none'"
+    `frame-ancestors ${need.demo ? "'self'" : "'none'"}`
   ].join('; ');
 }
 
@@ -72,5 +75,7 @@ export function canonicalRedirect(url, method, canonical) {
 
 export async function pageHeaders(html, ws) {
   const hashes = await Promise.all(inlineScripts(html).map(s => sha256(s)));
-  return { 'Content-Security-Policy': csp(hashes, ws, needs(html)), ...HARDENING };
+  const need = needs(html);
+  // the demo page may be framed by the site's own pages; every other page refuses all framing
+  return { 'Content-Security-Policy': csp(hashes, ws, need), ...HARDENING, 'X-Frame-Options': need.demo ? 'SAMEORIGIN' : 'DENY' };
 }

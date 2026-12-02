@@ -9,6 +9,7 @@
 //           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
 //           POST /api/account/password  the signed-in customer changes their own password
 //           POST /api/trial  a visitor starts their own 1-day trial (GET /trial is its page)
+//   demo    GET /demo (the real chart on recorded candles, no live feed/account), GET /api/public/demo (that data)
 //   help    GET /help (Help & Support), POST /api/support (its contact form), GET /api/public/status (price data age),
 //           GET /legal (terms, privacy, refunds, risk; /terms, /privacy, /refund, /risk lead there)
 //   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv,
@@ -286,6 +287,33 @@ async function supportMessage(request, env, ctx, url) {
   ctx.waitUntil(notify(env, Mail.supportNotice({ no, topicLabel: Sup.TOPICS[v.topic], email: v.email, username: w.user ? w.user.username : v.username, order: v.order, message: v.message }, siteUrl(env))));
   return json({ ok: true, ticket: no });
 }
+// the public demo's recorded candles: the stored snapshot rows (what the chart already serves per timeframe) in one
+// JSON the demo page reads, with a quote built from the newest candles. No live feed is involved. Cached an hour.
+const DEMO_TF = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1H': '1h', '4H': '4h', '1D': '1d' };
+const DEMO_N = 600;   // candles per timeframe (plenty for the chart, keeps the payload small)
+let demoMem = null;
+async function demoData(env) {
+  if (demoMem && Date.now() - demoMem.at < 3600000) return demoMem.body;
+  const rows = await env.DB.batch(TFS.map(tf => env.DB.prepare(SQL.snapGet).bind(tf)));
+  const bySnap = {}; TFS.forEach((tf, i) => { const r = rows[i].results[0]; if (r) { try { bySnap[tf] = JSON.parse(r.body).bars || []; } catch {} } });
+  const candles = {}; let newest = null;
+  for (const [key, tf] of Object.entries(DEMO_TF)) {
+    const bars = bySnap[tf]; if (!bars || !bars.length) continue;
+    candles[key] = bars.slice(0, DEMO_N);
+    if (key === '1m') newest = candles[key];
+  }
+  const day = candles['1D'] && candles['1D'][0], last = (newest && newest[0]) || (candles['1H'] && candles['1H'][0]) || day;
+  let quote = null;
+  if (last) {
+    const mid = +last.close, hi = day ? +day.high : mid, lo = day ? +day.low : mid, sp = 0.14;
+    const pct = day && +day.open ? (mid - +day.open) / +day.open * 100 : 0;
+    quote = { bid: +(mid - sp / 2).toFixed(3), ask: +(mid + sp / 2).toFixed(3), mid, high: hi, low: lo, dayDiffPercent: +pct.toFixed(3), spread: sp, marketState: 'closed' };
+  }
+  const body = JSON.stringify({ fetchedAt: now() * 1000, source: 'demo', candles, quote });
+  demoMem = { at: Date.now(), body };
+  return body;
+}
+
 // how fresh the stored prices are (the newest 1-minute candle), cached a minute per isolate
 let statusMem = null;
 async function publicStatus(env) {
@@ -738,6 +766,7 @@ async function route(request, env, ctx) {
     if (path === '/api/trial' && m === 'POST') return trialStart(request, env, ctx, url);
     if (path === '/api/support' && m === 'POST') return supportMessage(request, env, ctx, url);
     if (path === '/api/public/status' && m === 'GET') return json(await publicStatus(env), 200, { 'cache-control': 'public, max-age=60' });
+    if (path === '/api/public/demo' && m === 'GET') return json(await demoData(env), 200, { 'cache-control': 'public, max-age=1800' });
     const po = /^\/api\/pay\/order\/([A-Za-z0-9_-]{22})(\/txid)?$/.exec(path);
     if (po && !po[2] && m === 'GET') return payStatus(env, ctx, po[1]);
     if (po && po[2] && m === 'POST') return payTxid(request, env, ctx, url, po[1]);
@@ -777,6 +806,8 @@ async function route(request, env, ctx) {
     const site = await siteSettings(env);
     return page(env, request, url, 'trial.html', { 'aurum-site': { trial: site.trial, support: site.support, turnstile: turnstileKey(env) } });
   }
+  // the public demo: the real chart on recorded candles (no live feed, no account); the page fetches /api/public/demo
+  if (path === '/demo') return page(env, request, url, 'demo.html');
   // Help & Support (public; a signed-in customer's username is filled in for them)
   if (path === '/help') {
     const w = await who(request, env), site = await siteSettings(env);

@@ -729,16 +729,16 @@ details.sa-more summary:hover { color: var(--fg); }
 
   /* ================= config ================= */
   var LIVE_URL = 'https://xauusdterminal.com/';   // Cloudflare, deployed on every push
-  var SYMBOL = 'XAUUSD', BQ = 'https://biquote.io/api', HUB = 'wss://biquote.io/hubs/tick';
+  /*DEMO-CONSTS*/var SYMBOL = 'XAUUSD', BQ = 'https://biquote.io/api', HUB = 'wss://biquote.io/hubs/tick';/*/DEMO-CONSTS*/
   // the Cloudflare site keeps its own candle history (/api/history) that reaches further back than biquote;
   // anywhere else (Claude's viewer, local tests) there is none unless a test names one
   // the signed-in account: the Cloudflare Worker adds it to <head> when it serves this page to a signed-in user
   // (none in the Claude copy or a local file, where there is no account and no session to watch)
-  var ACCOUNT = (function () {
+  /*DEMO-ACCOUNT*/var ACCOUNT = (function () {
     var m = document.querySelector('meta[name="aurum-account"]'), a = null;
     try { a = m && JSON.parse(m.getAttribute('content')); } catch (e) { a = null; }
     return a && typeof a.u === 'string' ? { u: a.u, role: a.role === 'admin' ? 'admin' : 'user', exp: typeof a.exp === 'number' ? a.exp : null, trial: !!a.trial } : null;
-  })();
+  })();/*/DEMO-ACCOUNT*/
   var HIST = window.AURUM_HIST || (ACCOUNT || /\.workers\.dev$/.test(location.hostname) ? '/api/history' : null);
   var TF = {
     '1m':  { bq: '1m',  sec: 60 },
@@ -4221,10 +4221,10 @@ details.sa-more summary:hover { color: var(--fg); }
   }
 
   buildPanes();
-  accountStart();
+  /*DEMO-INIT*/accountStart();
   appStart();
   briefStart();
-  boot();
+  boot();/*/DEMO-INIT*/
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { chart.applyOptions({ layout: { fontFamily: MONO } }); overlay.refresh(); });
 })();
 </script>

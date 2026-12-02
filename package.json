@@ -1,0 +1,8 @@
+{
+  "name": "xauusd-terminal",
+  "private": true,
+  "description": "Build dependencies for the Cloudflare site (node web/tools/build_site.mjs).",
+  "devDependencies": {
+    "terser": "5.36.0"
+  }
+}

@@ -175,3 +175,25 @@ customers" mein aate hain.
 - Market ki chhutti (25 December, 1 January waghera) ke din ye email aa sakti hai; email mein yahi likha hota hai.
 - Code: `worker/watch.mjs` (market ke auqaat New York ke waqt se, daylight saving samet), haalat D1 settings ke
   `watchdog` mein; sales: `worker/sales.mjs`, `GET /api/admin/sales`.
+
+## Live demo (`/demo`) aur code ki hifazat
+
+**Demo:** `/demo` par asal chart recorded prices par chalta hai — bilkul wesa jaisa customer ko milta hai, lekin bina
+sign-in, bina live feed.
+- Landing page ke hero mein (bade screen par) yahi demo ek frame mein khud chal parta hai; phone par poster image hoti
+  hai jo `/demo` kholti hai. CTA mein aur Help FAQ mein **"View live demo"** link hai.
+- Demo mein **koi live connection nahi** jaati — data `/api/public/demo` se aata hai (jo site ke apne stored candles se
+  banta hai). Data provider ka naam demo ke code mein ya network requests mein kahin nahi aata.
+- Demo build se **live feed, account/session, password/renew, aur daily brief ka code nikal diya** jata hai
+  (`web/tools/build_site.mjs` markers se). Build check karta hai ke biquote ka address demo mein na reh jaye.
+- Demo page ko sirf **site ki apni** pages frame kar sakti hain (X-Frame-Options SAMEORIGIN), aur yahi ek page aisa hai.
+
+**Code ki hifazat (minify):** chart (`app.html`) aur demo (`demo.html`) ka JavaScript build ke waqt **minify + mangle**
+hota hai (terser se): variable names chhote, comments aur spaces hata diye jate hain, taake code parhna aur nakal karna
+mushkil ho aur file chhoti ho (chart ~297KB se ~197KB). CSP ka hash minified page se bante hain.
+- Ye asal "taala" nahi — jo chahe, browser mein phir bhi parh sakta hai. Site ki asal qeemat live data aur account hai.
+- terser ek build dependency hai (root `package.json`). Agar kabhi na mile to build phir bhi chalta hai, bas minify
+  nahi hota.
+
+**Demo ka data:** `/api/public/demo` stored snapshot rows se banta hai aur ek ghanta cache hota hai, is liye demo har
+cron update ke saath taaza rehta hai bina live connection ke.

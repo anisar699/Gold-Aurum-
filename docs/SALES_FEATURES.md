@@ -122,3 +122,35 @@ no signed-in content stays on a shared device. The CSP allows `worker-src 'self'
 - `npm run worker-dev`: landing at `/` for visitors, public files with their types, other files not reachable,
   trials (24 h, filter, count, sign-in, conversion), settings (and that users cannot change them), the record started
   by the cron run.
+
+## Help & Support (`/help`) aur legal page (`/legal`)
+
+**Customer ke liye `/help`** (har page ke footer mein "Help", chart ke status bar mein bhi):
+- **Search box:** "payment", "password" jaise lafz likhte hi neeche ke jawab filter ho jate hain.
+- **Quick links:** free trial, plan khareedna ya renew, "My USDT order" (isi device par chhoda hua order), forgot
+  password, contact.
+- **Live status:** market khula hai ya band (kitni der mein khulega ya band hoga), aur price data chal raha hai ya ruka.
+- **Gold market ke auqaat:** New York ke waqt ke saath customer ke apne waqt mein bhi.
+- **Sawal jawab:** shuru karna, USDT payments, account, chart ka istemal, aur aam masle.
+- **Contact form:** mozu (Payment / Account / Trial / Technical / Other), customer ki email, username (signed in ho to
+  khud), order ID (payment ke mozu par khud bhar jata hai) aur message, Turnstile ke saath. Bhejne par customer ko
+  **ticket number** milta hai (jaise #1042). Ek internet connection se ghante mein 5 messages tak.
+
+**Aap ke liye: admin page → Support inbox.**
+- Naye messages ki ginti sunehri nishan mein hoti hai.
+- Har message par:
+  - **Reply:** aap ki email app mein jawab khulta hai, customer ka message quote ho kar;
+  - **Done:** jawab de diya;
+  - **Order page:** agar order ID diya ho;
+  - **Delete.**
+- Filters: New / Done / All.
+- Abhi naye message ki khabar email par nahi aati (wo teesre marhale mein, `support@xauusdterminal.com` ke saath).
+  Is liye admin page rozana dekhein.
+
+**Legal page `/legal`:**
+- Chaar hisse: Terms of Service, Privacy Policy, Refund Policy, Risk Disclaimer.
+- `/terms`, `/privacy`, `/refund` aur `/risk` bhi wahin le jate hain.
+- Checkout par "By continuing you agree to the Terms and the Refund Policy", aur trial page par Terms aur Privacy ka
+  zikr hai.
+- **Zaroori:** ye aam istemal ke liye ek mazboot draft hai, wakeel ki likhi hui cheez nahi. Refund ke din (7) aur
+  shartein aap ka faisla hain. Kisi wakeel se ek nazar dekh lein, khaas taur par ye ke kis mulk ka qanoon lagega.

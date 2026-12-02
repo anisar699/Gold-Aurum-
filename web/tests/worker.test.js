@@ -247,6 +247,30 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     }
   }
 
+  // ---- Help & Support: the contact form's tickets (worker/support.mjs) ----
+  {
+    const Sup = await import(path.resolve(__dirname, '../../worker/support.mjs')), Si3 = await import(path.resolve(__dirname, '../../worker/site.mjs')), Au3 = await import(path.resolve(__dirname, '../../worker/auth.mjs'));
+    const clean = b => Sup.cleanTicket(b, Si3.validEmail, Au3.cleanUsername);
+    const good = clean({ topic: 'payment', email: ' Me@Example.com ', username: 'sara', order: 'A'.repeat(22), message: '  My payment\r\nis not shown yet.  ' });
+    ok('contact form: a topic from the list, a real email, a message of 10–3,000 characters; username and order ID kept only when valid',
+      good.value && good.value.email === 'me@example.com' && good.value.message === 'My payment\nis not shown yet.' && good.value.order === 'A'.repeat(22) && good.value.username === 'sara' &&
+      !!clean({ topic: 'x', email: 'a@b.co', message: 'long enough text' }).error && !!clean({ topic: 'other', email: 'nope', message: 'long enough text' }).error &&
+      !!clean({ topic: 'other', email: 'a@b.co', message: 'short' }).error && !!clean({ topic: 'other', email: 'a@b.co', message: 'x'.repeat(3001) }).error &&
+      clean({ topic: 'other', email: 'a@b.co', message: 'long enough text', order: 'bad id', username: 'a b' }).value.order === '' &&
+      clean({ topic: 'other', email: 'a@b.co', message: 'long enough text', username: 'a b' }).value.username === '', good);
+    if (sqlite) {
+      const sdb = new sqlite.DatabaseSync(':memory:'); Sup.SQL.schema.forEach(q => sdb.exec(q));
+      const t0 = 1800000000;
+      for (let i = 0; i < 3; i++) sdb.prepare(Sup.SQL.add).run(t0 + i, 'payment', 'a@b.co', '', '', 'message ' + i, null, '1.2.3.4', 'ua');
+      sdb.prepare(Sup.SQL.done).run(1, t0 + 10);
+      const list = st => sdb.prepare(Sup.SQL.list).all(st, 50, 0).map(r => r.id).join();
+      ok('tickets: numbered from #1001; new, done and all lists newest first; counts of open ones; per-address count for the hour',
+        Sup.ticketNo(1) === 1001 && list('new') === '3,2' && list('done') === '1' && list('all') === '3,2,1' && sdb.prepare(Sup.SQL.counts).get().open === 2 &&
+        sdb.prepare(Sup.SQL.byIp).get('1.2.3.4', t0 - 3600).n === 3 && Number(sdb.prepare(Sup.SQL.reopen).run(1).changes) === 1 && list('new') === '3,2,1' &&
+        Number(sdb.prepare(Sup.SQL.remove).run(2).changes) === 1 && list('all') === '3,1');
+    }
+  }
+
   // ---- the admin's backup (worker/export.mjs) ----
   {
     const Ex = await import(path.resolve(__dirname, '../../worker/export.mjs'));

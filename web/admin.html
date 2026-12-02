@@ -103,7 +103,15 @@ td .note, td .sub { color: var(--muted); font-size: 12px; margin-top: 2px; overf
 .planed .row input { min-width: 0; }
 .planed textarea { min-height: 70px; }
 .paybox { border-top: 1px solid var(--line); margin: 6px 0 14px; padding-top: 14px; }
-#ordersCard, #backupCard { margin-top: 18px; }
+#ordersCard, #backupCard, #inboxCard { margin-top: 18px; }
+.badge { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--gold); color: #17130a; font: 700 12px/18px var(--font-body); text-align: center; vertical-align: 3px; margin-left: 6px; }
+.ticket { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0 0 10px; background: var(--panel); }
+.ticket.done { opacity: .7; }
+.ticket .th { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.ticket .no { font-weight: 700; color: var(--gold-soft); }
+.ticket .from { color: var(--sub); font-size: 13px; }
+.ticket .body { white-space: pre-wrap; margin: 8px 0 10px; font-size: 14px; overflow-wrap: anywhere; }
+.ticket .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 #oFilter { align-items: center; }
 .st.pending { color: var(--gold-soft); border-color: var(--gold-deep); background: rgba(212,175,55,.08); }
 .st.paid { color: #9be0d8; border-color: rgba(38,166,154,.45); background: rgba(38,166,154,.08); }
@@ -241,6 +249,20 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
         <button class="btn sm" id="planAdd" type="button">Add a plan</button>
       </div>
     </div>
+  </section>
+
+  <section class="card" id="inboxCard">
+    <h2>Support inbox <span class="badge" id="tNew" hidden></span></h2>
+    <p class="hint" style="margin:0 0 12px">Messages from the contact form on <a href="/help" target="_blank" rel="noopener">Help &amp; Support</a>. <b>Reply</b> opens an email to the customer with the message quoted; mark it <b>Done</b> when it is answered.</p>
+    <div class="chips" id="tFilter" role="group" aria-label="Show messages">
+      <button class="chip" type="button" data-t="new" aria-pressed="true">New</button>
+      <button class="chip" type="button" data-t="done" aria-pressed="false">Done</button>
+      <button class="chip" type="button" data-t="all" aria-pressed="false">All</button>
+      <button class="btn sm" id="tReload" type="button" style="margin-left:auto">Refresh</button>
+    </div>
+    <p class="msg" id="tmsg" role="alert" hidden></p>
+    <div id="tRows"></div>
+    <div class="pager"><span id="tRange"></span><span><button class="btn sm" id="tPrev" type="button">Previous</button> <button class="btn sm" id="tNext" type="button">Next</button></span></div>
   </section>
 
   <section class="card" id="ordersCard">
@@ -600,6 +622,56 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     });
   });
 
+  // ---- Support inbox ----
+  var TS = { status: 'new', offset: 0 };
+  function replyLink(t) {
+    var quoted = t.message.split('\n').map(function (l) { return '> ' + l; }).join('\n');
+    var body = 'Hello' + (t.username ? ' ' + t.username : '') + ',\n\n\n\n— XAUUSD Terminal support\n\nOn ' + fmtTime(t.created) + ' you wrote (ticket #' + t.no + '):\n' + quoted;
+    return 'mailto:' + t.email + '?subject=' + encodeURIComponent('Re: ' + t.topicLabel + ' · ticket #' + t.no + ' · XAUUSD Terminal') + '&body=' + encodeURIComponent(body);
+  }
+  function loadTickets() {
+    return api('GET', '/api/admin/tickets?status=' + TS.status + '&offset=' + TS.offset).then(function (j) {
+      if (!j || !j.ok) { $('tRows').replaceChildren(h('p', { cls: 'empty', text: (j && j.error) || 'Could not load messages.' })); return; }
+      $('tNew').hidden = !j.counts.open; $('tNew').textContent = j.counts.open;
+      var rows = j.tickets.map(function (t) {
+        var acts = [h('a', { cls: 'btn sm', href: replyLink(t), text: 'Reply' })];
+        acts.push(h('button', { cls: 'btn sm', type: 'button', 'data-tact': t.status === 'new' ? 'done' : 'reopen', 'data-id': t.id, text: t.status === 'new' ? 'Done' : 'Reopen' }));
+        if (t.order_id) acts.push(h('a', { cls: 'btn sm', href: '/pay/' + t.order_id, target: '_blank', rel: 'noopener', text: 'Order page' }));
+        acts.push(h('button', { cls: 'btn sm danger', type: 'button', 'data-tact': 'delete', 'data-id': t.id, text: 'Delete' }));
+        return h('div', { cls: 'ticket' + (t.status === 'done' ? ' done' : '') }, [
+          h('div', { cls: 'th' }, [h('span', { cls: 'no', text: '#' + t.no }), h('b', { text: t.topicLabel }), h('span', { cls: 'from', text: fmtTime(t.created) + ' · ' + ago(t.created) }),
+            t.status === 'done' ? h('span', { cls: 'st active', text: 'Done' }) : h('span', { cls: 'st pending', text: 'New' })]),
+          h('div', { cls: 'from', text: t.email + (t.username ? ' · user ' + t.username : '') + (t.order_id ? ' · order ' + t.order_id : '') }),
+          h('div', { cls: 'body', text: t.message }),
+          h('div', { cls: 'acts' }, acts)
+        ]);
+      });
+      if (!rows.length) rows = [h('p', { cls: 'empty', text: TS.status === 'new' ? 'No new messages.' : 'No messages.' })];
+      $('tRows').replaceChildren.apply($('tRows'), rows);
+      $('tRange').textContent = j.tickets.length ? (TS.offset + 1) + '–' + (TS.offset + j.tickets.length) : '';
+      $('tPrev').disabled = TS.offset <= 0; $('tNext').disabled = j.tickets.length < 50;
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#tFilter [data-t]'), function (b) {
+    b.addEventListener('click', function () {
+      TS.status = b.dataset.t; TS.offset = 0;
+      Array.prototype.forEach.call(document.querySelectorAll('#tFilter [data-t]'), function (c) { c.setAttribute('aria-pressed', String(c === b)); });
+      loadTickets();
+    });
+  });
+  $('tReload').addEventListener('click', loadTickets);
+  $('tPrev').addEventListener('click', function () { TS.offset = Math.max(0, TS.offset - 50); loadTickets(); });
+  $('tNext').addEventListener('click', function () { TS.offset += 50; loadTickets(); });
+  $('tRows').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-tact]'); if (!b) return;
+    if (b.dataset.tact === 'delete' && !confirm('Delete this message for good?')) return;
+    b.disabled = true;
+    api('POST', '/api/admin/tickets/' + b.dataset.id, { action: b.dataset.tact }).then(function (j) {
+      if (!j || !j.ok) { say($('tmsg'), (j && j.error) || 'Could not do that.'); b.disabled = false; return; }
+      say($('tmsg'), ''); loadTickets();
+    });
+  });
+
   // ---- USDT orders ----
   var OS = { status: 'all', offset: 0 }, OLBL = { pending: 'Waiting', paid: 'Paid', review: 'To check', expired: 'Expired', cancelled: 'Cancelled', paying: 'Processing' };
   function loadOrders() {
@@ -652,7 +724,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 
   period($('cPeriod').children[2]);
   $('cPass').value = gen();
-  loadStats(); load(); loadOrders();
+  loadStats(); load(); loadOrders(); loadTickets();
 })();
 </script>
 </body>

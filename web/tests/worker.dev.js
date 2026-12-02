@@ -16,6 +16,7 @@
 //    transaction refused, a payment found by the cron run, and the whole checkout in a browser
 //  - a customer changes their own password; the support email on the sign-in and chart pages; the admin's CSV backup
 //  - a visitor's own free trial: Turnstile, email, one per network a day, signed in at once
+//  - Help & Support: the page, the public status, the contact form, the admin's inbox, the legal page
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -382,6 +383,36 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       tr2.status === 429 && /network/.test(tr2.json.error) && trAgain.status === 302 && trAgain.headers.get('location') === '/', { tr2: tr2.json });
     const fu = (await get('/api/admin/users?q=freebie', A)).json.users[0];
     ok('the admin sees the trial among the accounts, with the visitor\'s email in its note', fu && fu.trial === 1 && /^free trial \(self-serve\) · free\.bie\+x@gmail\.com$/.test(fu.note), fu);
+    // ---- Help & Support, the contact form, the admin's inbox, the legal page ----
+    const hp = await get('/help'), hpSigned = await get('/help', trOk.cookie);
+    ok('the help page carries the support email, trial, payments and Turnstile key; signed in, the account too', hp.status === 200 &&
+      /&quot;support&quot;:&quot;help@example\.com&quot;/.test(hp.text) && /&quot;turnstile&quot;:&quot;0x4AAAAAAGcPyg2SobGYJUYj&quot;/.test(hp.text) && !/<meta name="aurum-account" content=/.test(hp.text) &&
+      /<meta name="aurum-account" content="\{&quot;u&quot;:&quot;freebie&quot;/.test(hpSigned.text) && /frame-src https:\/\/challenges/.test(hp.headers.get('content-security-policy') || ''),
+      { status: hp.status, metas: (hp.text.match(/<meta name="aurum-[^>]*>/g) || []), signed: (hpSigned.text.match(/<meta name="aurum-[^>]*>/g) || []), csp: hp.headers.get('content-security-policy') });
+    const pst = (await get('/api/public/status')).json;
+    ok('the public status tells when the newest stored minute candle was', pst.ok && typeof pst.last === 'number' && typeof pst.now === 'number' && pst.last <= pst.now, pst);
+    const msg = { topic: 'payment', email: 'buyer@example.com', username: 'cust1', message: 'My payment for the 3 month plan is not shown yet.' };
+    const sNo = await post('/api/support', msg), sBad = await post('/api/support', { ...msg, topic: 'nope', turnstile: 'good-token' }), sShort = await post('/api/support', { ...msg, message: 'hi', turnstile: 'good-token' });
+    const sOk = await post('/api/support', { ...msg, turnstile: 'good-token' });
+    const sSigned = await post('/api/support', { topic: 'account', email: 'free@example.com', username: 'someoneelse', message: 'Please help me with my account settings.', turnstile: 'good-token' }, trOk.cookie);
+    ok('the contact form needs Turnstile, a topic from the list and a real message; a message gets a ticket number', sNo.status === 403 && sBad.status === 400 && sShort.status === 400 &&
+      sOk.status === 200 && sOk.json.ticket >= 1001 && sSigned.json.ticket === sOk.json.ticket + 1, { sNo: sNo.json, sOk: sOk.json, sSigned: sSigned.json });
+    const inbox = (await get('/api/admin/tickets?status=new', A)).json;
+    const tk = inbox.tickets.find(t => t.no === sOk.json.ticket), tk2 = inbox.tickets.find(t => t.no === sSigned.json.ticket);
+    ok('the admin\'s inbox lists new messages with their topic, sender and text; a signed-in sender is named by their account', inbox.counts.open === 2 && tk && tk.topicLabel === 'Payment' &&
+      tk.email === 'buyer@example.com' && tk.username === 'cust1' && /3 month plan/.test(tk.message) && tk2 && tk2.username === 'freebie', inbox);
+    const dn = await post('/api/admin/tickets/' + tk.id, { action: 'done' }, A), afterDone = (await get('/api/admin/tickets?status=new', A)).json;
+    const rm = await post('/api/admin/tickets/' + tk2.id, { action: 'delete' }, A);
+    ok('the admin marks a message done (it leaves the New list) and deletes one; a user cannot see the inbox', dn.status === 200 && afterDone.counts.open === 1 &&
+      !afterDone.tickets.some(t => t.id === tk.id) && rm.status === 200 && (await get('/api/admin/tickets', trOk.cookie)).status === 403);
+    // (5 an hour: two were sent above, one of them deleted since, so three more fill the hour)
+    for (let i = 0; i < 4; i++) await post('/api/support', { ...msg, turnstile: 'good-token' });
+    const sLimit = await post('/api/support', { ...msg, turnstile: 'good-token' });
+    ok('one network sends at most 5 messages an hour', sLimit.status === 429, sLimit.json);
+    const lgl = await get('/legal'), rTerms = await get('/terms'), rRefund = await get('/refund');
+    ok('the legal page is public with no outside scripts; /terms and /refund lead to its sections', lgl.status === 200 && /id="terms"/.test(lgl.text) && /id="privacy"/.test(lgl.text) &&
+      /id="refunds"/.test(lgl.text) && /id="risk"/.test(lgl.text) && !/challenges|jsdelivr/.test(lgl.headers.get('content-security-policy') || '') &&
+      rTerms.status === 301 && rTerms.headers.get('location') === '/legal#terms' && rRefund.headers.get('location') === '/legal#refunds');
   } finally {
     if (browser) await browser.close().catch(() => {});
     try { process.kill(-dev.pid); } catch {}

@@ -20,7 +20,8 @@ import { engineModule, ENGINE_FUNCTIONS, ENGINE_CONSTS } from './engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
-const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'perf.html': 'perf.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html' };
+const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'perf.html': 'perf.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html', 'help.html': 'help.html', 'legal.html': 'legal.html' };
+const NO_SCRIPT = ['offline.html', 'legal.html'];   // plain pages: no inline script
 const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
 
 mkdirSync(out, { recursive: true });
@@ -29,7 +30,7 @@ const rules = [];
 for (const [name, srcName] of Object.entries(PAGES)) {
   const src = readFileSync(join(root, 'web', srcName), 'utf8');
   const inline = inlineScripts(src);
-  if (inline.length > 1 || (inline.length === 0 && name !== 'offline.html')) throw new Error(srcName + ': expected exactly one inline <script>, found ' + inline.length);
+  if (inline.length > 1 || (inline.length === 0 && !NO_SCRIPT.includes(name))) throw new Error(srcName + ': expected exactly one inline <script>, found ' + inline.length);
   if (name === 'app.html' && !src.includes('<script src="' + LIB + '"')) throw new Error('the chart library URL changed: update LIB in worker/security.mjs');
   if (!src.includes('<head>')) throw new Error(srcName + ': the Worker adds its data to <head>, which is missing');
   writeFileSync(join(out, name), src);

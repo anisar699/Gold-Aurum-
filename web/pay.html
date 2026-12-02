@@ -64,7 +64,7 @@ h1 { font: 700 clamp(30px, 6vw, 42px)/1.05 var(--font-display); letter-spacing: 
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
 label.f { display: block; margin: 0 0 14px; }
 label.f > span { display: block; margin: 0 0 6px; color: var(--sub); font-size: 13px; font-weight: 500; }
-input[type=text], input[type=password] { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 15px; outline: none; }
+input[type=text], input[type=password], input[type=email] { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 15px; outline: none; }
 input:focus { border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(212,175,55,.13); }
 input[readonly] { color: var(--sub); }
 .msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; font-size: 14px; border: 1px solid; }
@@ -107,7 +107,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
 <body>
 <nav><div class="wrap">
   <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>XAUUSD Terminal</span></a>
-  <div class="right"><a class="btn sm" href="/login">Sign in</a></div>
+  <div class="right"><a class="btn sm" href="/help">Help</a><a class="btn sm" href="/login">Sign in</a></div>
 </div></nav>
 
 <main class="wrap">
@@ -138,6 +138,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     <div id="ts" class="ts" hidden></div>
     <div class="msg info" id="tsMsg" role="status" hidden><span id="tsText"></span> <button class="btn sm" type="button" id="tsRetry">Try again</button></div>
     <button class="btn gold block" id="go" type="submit">Continue to payment</button>
+    <p class="note" style="text-align:center">By continuing you agree to the <a href="/legal#terms">Terms</a> and the <a href="/legal#refunds">Refund Policy</a>.</p>
     <p class="note" id="resume" hidden></p>
   </form>
 
@@ -180,7 +181,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     <p class="note" id="keep"></p>
   </section>
 </main>
-<footer><div class="wrap">Payments go straight to our wallet on the blockchain; we never ask for your keys or seed phrase. XAUUSD Terminal is an analysis tool, not financial advice.</div></footer>
+<footer><div class="wrap">Payments go straight to our wallet on the blockchain; we never ask for your keys or seed phrase. XAUUSD Terminal is an analysis tool, not financial advice.<div style="margin-top:6px"><a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a></div></div></footer>
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>

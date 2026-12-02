@@ -7,8 +7,11 @@
 //   auth    POST /api/login, POST /api/logout, GET /api/session, GET /api/session/ws (the page's session socket)
 //           POST /api/account/password  the signed-in customer changes their own password
 //           POST /api/trial  a visitor starts their own 1-day trial (GET /trial is its page)
+//   help    GET /help (Help & Support), POST /api/support (its contact form), GET /api/public/status (price data age),
+//           GET /legal (terms, privacy, refunds, risk; /terms, /privacy, /refund, /risk lead there)
 //           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
-//   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv
+//   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv,
+//           /api/admin/tickets[/<id>] (the support inbox)
 //   public  GET /api/public/perf   the performance summary (finished trades only)
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
@@ -30,6 +33,7 @@ import { cleanSite, parseSite, publicSite, validEmail } from './site.mjs';
 import * as Pay from './pay.mjs';
 import * as Ex from './export.mjs';
 import * as Tr from './trial.mjs';
+import * as Sup from './support.mjs';
 export { SessionHub } from './session-hub.mjs';
 export { PerfHub } from './perf-hub.mjs';
 
@@ -45,12 +49,12 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   try { if (+(await env.DB.prepare(P.SQL.getSetting).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   await env.DB.prepare(P.SQL.putSetting).bind('schema', String(SCHEMA_VERSION)).run();
@@ -208,6 +212,46 @@ async function startSession(env, ctx, id, request, url, why) {
   await env.DB.batch([env.DB.prepare(A.SQL.signIn).bind(id, hash, t, ip, ua), env.DB.prepare(A.SQL.logLogin).bind(id, t, ip, ua, 1, why)]);
   ctx.waitUntil(kick(env, id, hash, 'other-device'));
   return A.sessionCookie(id, token, url.protocol === 'https:');
+}
+
+// ---------------------------------------------------------------- help and support ---------------------------
+// the contact form: a ticket for the admin's Support inbox
+async function supportMessage(request, env, url) {
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  const b = await readJson(request, 12288), { ip, ua } = client(request), t = now(), site = await siteSettings(env);
+  const mail = site.support ? ' You can also email ' + site.support + '.' : '';
+  if ((await env.DB.prepare(Sup.SQL.byIp).bind(ip, t - 3600).first('n')) >= Sup.PER_IP_HOUR) return fail(429, 'You sent several messages in the last hour. We will answer them; please wait for our reply.' + mail);
+  if ((await env.DB.prepare(Sup.SQL.today).bind(t - 86400).first('n')) >= Sup.PER_DAY) return fail(503, 'Too many messages today. Please try again tomorrow.' + mail);
+  const c = Sup.cleanTicket(b, validEmail, A.cleanUsername); if (c.error) return fail(400, c.error);
+  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname, 'support'))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+  const w = await who(request, env), v = c.value;
+  const r = await env.DB.prepare(Sup.SQL.add).bind(t, v.topic, v.email, w.user ? w.user.username : v.username, v.order, v.message, w.user ? w.user.id : null, ip, ua).run();
+  return json({ ok: true, ticket: Sup.ticketNo(r.meta && r.meta.last_row_id) });
+}
+// how fresh the stored prices are (the newest 1-minute candle), cached a minute per isolate
+let statusMem = null;
+async function publicStatus(env) {
+  if (statusMem && Date.now() - statusMem.at < 60000) return statusMem.body;
+  const last = await env.DB.prepare("SELECT MAX(t) AS t FROM bars WHERE tf = '1m'").first('t');
+  statusMem = { at: Date.now(), body: JSON.stringify({ ok: true, now: now(), last: last == null ? null : last }) };
+  return statusMem.body;
+}
+async function adminTickets(request, env, url) {
+  const t = now(), m = request.method, path = url.pathname;
+  if (path === '/api/admin/tickets' && m === 'GET') {
+    const st = ['all', 'new', 'done'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'new';
+    const offset = Math.max(0, Math.floor(+url.searchParams.get('offset') || 0));
+    const [list, counts] = await env.DB.batch([env.DB.prepare(Sup.SQL.list).bind(st, 50, offset), env.DB.prepare(Sup.SQL.counts)]);
+    return json({ ok: true, now: t, counts: counts.results[0], tickets: list.results.map(x => ({ ...x, no: Sup.ticketNo(x.id), topicLabel: Sup.TOPICS[x.topic] || x.topic })) });
+  }
+  const mt = /^\/api\/admin\/tickets\/(\d{1,9})$/.exec(path);
+  if (!mt || m !== 'POST') return fail(404, 'Not found');
+  const b = await readJson(request, 256);
+  const q = b.action === 'done' ? env.DB.prepare(Sup.SQL.done).bind(+mt[1], t) : b.action === 'reopen' ? env.DB.prepare(Sup.SQL.reopen).bind(+mt[1])
+    : b.action === 'delete' ? env.DB.prepare(Sup.SQL.remove).bind(+mt[1]) : null;
+  if (!q) return fail(400, 'Unknown action');
+  const r = await q.run();
+  return r.meta && r.meta.changes === 1 ? json({ ok: true }) : fail(404, 'No such message');
 }
 
 // ---------------------------------------------------------------- the visitor's own free trial --------------
@@ -632,6 +676,8 @@ async function route(request, env, ctx) {
     if (path === '/api/public/perf' && m === 'GET') return json(await perfSummary(env), 200, { 'cache-control': 'public, max-age=120' });
     if (path === '/api/pay/order' && m === 'POST') return payCreate(request, env, url);
     if (path === '/api/trial' && m === 'POST') return trialStart(request, env, ctx, url);
+    if (path === '/api/support' && m === 'POST') return supportMessage(request, env, url);
+    if (path === '/api/public/status' && m === 'GET') return json(await publicStatus(env), 200, { 'cache-control': 'public, max-age=60' });
     const po = /^\/api\/pay\/order\/([A-Za-z0-9_-]{22})(\/txid)?$/.exec(path);
     if (po && !po[2] && m === 'GET') return payStatus(env, po[1]);
     if (po && po[2] && m === 'POST') return payTxid(request, env, url, po[1]);
@@ -642,6 +688,7 @@ async function route(request, env, ctx) {
     if (path === '/api/account/password' && m === 'POST') return changePassword(request, env, url, w.user);
     const isAdmin = w.user.role === 'admin';
     if (path === '/api/history/status' && m === 'GET') return isAdmin ? historyStatus(env) : fail(403, 'Admins only');
+    if (path.startsWith('/api/admin/tickets')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminTickets(request, env, url)) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/orders')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminOrders(request, env, url)) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, url, w.user) : fail(403, 'Admins only');
     return fail(404, 'Not found');
@@ -669,6 +716,17 @@ async function route(request, env, ctx) {
     const site = await siteSettings(env);
     return page(env, request, url, 'trial.html', { 'aurum-site': { trial: site.trial, support: site.support, turnstile: turnstileKey(env) } });
   }
+  // Help & Support (public; a signed-in customer's username is filled in for them)
+  if (path === '/help') {
+    const w = await who(request, env), site = await siteSettings(env);
+    const metas = { 'aurum-site': { support: site.support, trial: site.trial, pay: publicSite(site).pay, turnstile: turnstileKey(env) } };
+    if (w.user) metas['aurum-account'] = account(w.user);
+    return page(env, request, url, 'help.html', metas);
+  }
+  // terms, privacy, refunds and risk on one page
+  if (path === '/legal') return page(env, request, url, 'legal.html');
+  const lg = { '/terms': 'terms', '/privacy': 'privacy', '/refund': 'refunds', '/refunds': 'refunds', '/risk': 'risk' }[path];
+  if (lg) return new Response(null, { status: 301, headers: { location: '/legal#' + lg, 'cache-control': 'public, max-age=86400' } });
   if (path === '/offline.html') return page(env, request, url, 'offline.html');
   if (path === '/manifest.webmanifest' || path === '/sw.js' || /^\/icons\/[a-z0-9-]{1,40}\.png$/.test(path) || /^\/img\/[a-z0-9-]{1,40}\.(jpg|png|webp)$/.test(path)) return publicFile(env, url, path);
   if (path === '/login') {

@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Help &amp; Support · XAUUSD Terminal</title>
+<meta name="description" content="Answers about the free trial, USDT payments, your account and the XAUUSD Terminal chart, gold market hours, and a way to contact us.">
+<meta name="theme-color" content="#100f0c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+<style>
+/* Help & Support: search over the answers, quick links, the gold market's hours and live status, and the contact
+   form (POST /api/support, a ticket in the admin's Support inbox). Data from the Worker in <meta name="aurum-site">
+   (support email, trial, payments, Turnstile key) and, when signed in, <meta name="aurum-account">. */
+:root {
+  --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
+  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --up: #26a69a; --down: #ef5350; --warn: #ffa726;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+html { scroll-behavior: smooth; }
+body { background: radial-gradient(70% 40% at 50% 0%, rgba(212,175,55,.09), transparent 70%), var(--bg); color: var(--fg); font: 15px/1.6 var(--font-body); -webkit-font-smoothing: antialiased; min-height: 100vh; }
+a { color: var(--gold-soft); }
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 max(18px, env(safe-area-inset-left, 0px)) 0 max(18px, env(safe-area-inset-right, 0px)); }
+nav { border-bottom: 1px solid var(--line); }
+nav .wrap { max-width: 1100px; display: flex; align-items: center; gap: 14px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--fg); }
+.au { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--gold-deep); display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 30% 20%, rgba(242,210,122,.22), rgba(212,175,55,.05) 60%, transparent); }
+.au b { font: 700 17px/1 var(--font-display); color: var(--gold); }
+.brand span { font: 700 19px/1 var(--font-display); letter-spacing: .06em; }
+nav .right { margin-left: auto; display: flex; gap: 8px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 11px 18px; font: 600 15px/1 var(--font-body); text-decoration: none; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.btn:hover { border-color: #3a3428; }
+.btn.gold { color: #17130a; border-color: var(--gold); background: linear-gradient(180deg, var(--gold-soft), var(--gold)); }
+.btn.sm { padding: 8px 13px; font-size: 13.5px; }
+.btn:disabled { opacity: .6; cursor: progress; }
+h1 { font: 700 clamp(32px, 6vw, 46px)/1.05 var(--font-display); letter-spacing: .02em; margin: 34px 0 8px; }
+h2 { font: 700 26px/1.1 var(--font-display); letter-spacing: .03em; margin: 34px 0 12px; }
+h3 { font-size: 15px; margin: 22px 0 8px; color: var(--sub); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+.lead { color: var(--sub); margin: 0 0 20px; }
+.card { background: var(--frame); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+.search { position: relative; margin: 0 0 18px; }
+.search input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 14px 14px 42px; font-size: 16px; color: var(--fg); outline: none; }
+.search input:focus, .f input:focus, .f select:focus, .f textarea:focus { border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(212,175,55,.13); }
+.search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--muted); }
+.quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 0 0 6px; }
+.quick a { display: block; background: var(--frame); border: 1px solid var(--line); border-radius: 12px; padding: 14px; text-decoration: none; color: var(--fg); }
+.quick a:hover { border-color: var(--gold-deep); }
+.quick b { display: block; font-size: 14.5px; }
+.quick small { color: var(--muted); font-size: 12.5px; }
+.status { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.stat { display: flex; gap: 10px; align-items: flex-start; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 7px; background: var(--muted); }
+.dot.on { background: var(--up); box-shadow: 0 0 0 4px rgba(38,166,154,.15); }
+.dot.off { background: var(--warn); }
+.dot.bad { background: var(--down); }
+.stat b { display: block; }
+.stat span { color: var(--sub); font-size: 13.5px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+td.mine { color: var(--gold-soft); font-weight: 600; }
+details { border-bottom: 1px solid var(--line); }
+summary { cursor: pointer; padding: 13px 4px; font-weight: 600; list-style: none; display: flex; gap: 10px; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "+"; color: var(--gold); font-weight: 700; width: 12px; flex: none; }
+details[open] summary::before { content: "–"; }
+details .a { padding: 0 4px 14px 26px; color: var(--sub); }
+details .a p { margin: 0 0 8px; }
+details .a ol, details .a ul { margin: 0 0 8px; padding-left: 20px; }
+.none { color: var(--sub); padding: 14px 4px; }
+.f { display: block; margin: 0 0 14px; }
+.f > span { display: block; margin: 0 0 6px; color: var(--sub); font-size: 13px; font-weight: 500; }
+.f input, .f select, .f textarea { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font: 15px/1.4 var(--font-body); color: var(--fg); outline: none; }
+.f textarea { min-height: 140px; resize: vertical; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; font-size: 14px; border: 1px solid; }
+.msg.err { color: #ffb3b1; background: rgba(239,83,80,.08); border-color: rgba(239,83,80,.35); }
+.msg.ok { color: #9be0d8; background: rgba(38,166,154,.08); border-color: rgba(38,166,154,.35); }
+.msg.info { color: var(--gold-soft); background: rgba(212,175,55,.07); border-color: rgba(212,175,55,.3); }
+.ts { margin: 0 0 12px; min-height: 65px; }
+.sent { text-align: center; padding: 10px 0; }
+.sent .no { font: 700 34px/1.1 var(--font-display); color: var(--gold); letter-spacing: .04em; }
+.note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+footer { color: var(--muted); font-size: 12.5px; padding: 26px 0 44px; border-top: 1px solid var(--line); margin-top: 30px; }
+footer a { color: var(--sub); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 560px) { .row2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>XAUUSD Terminal</span></a>
+  <div class="right"><a class="btn sm" href="/login" id="navSign">Sign in</a></div>
+</div></nav>
+
+<main class="wrap">
+  <h1>Help &amp; Support</h1>
+  <p class="lead">Answers to common questions, the gold market's hours, and a way to reach us. <span id="hello"></span></p>
+
+  <div class="search" role="search">
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M13.5 13.5 18 18"/></svg>
+    <input id="q" type="search" placeholder="Search: payment, password, trial, network…" aria-label="Search the answers" autocomplete="off">
+  </div>
+
+  <div class="quick" id="quick" aria-label="Quick links"></div>
+
+  <h2>Live status</h2>
+  <div class="card status" aria-live="polite">
+    <div class="stat"><i class="dot" id="mDot" aria-hidden="true"></i><div><b id="mText">Gold market</b><span id="mSub">Checking…</span></div></div>
+    <div class="stat"><i class="dot" id="pDot" aria-hidden="true"></i><div><b id="pText">Price data</b><span id="pSub">Checking…</span></div></div>
+  </div>
+
+  <h2>Gold market hours</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th></th><th>New York time</th><th>Your time</th></tr></thead>
+      <tbody>
+        <tr><td>Opens for the week</td><td>Sunday 18:00</td><td class="mine" id="hOpen"></td></tr>
+        <tr><td>Daily break (Mon–Thu)</td><td>17:00 – 18:00</td><td class="mine" id="hBreak"></td></tr>
+        <tr><td>Closes for the weekend</td><td>Friday 17:00</td><td class="mine" id="hClose"></td></tr>
+      </tbody>
+    </table>
+    <p class="note">While the market is closed the chart shows the last prices and does not move. That is normal. Times follow New York, so they shift by an hour when daylight saving changes there.</p>
+  </div>
+
+  <h2>Questions</h2>
+  <div id="faq">
+    <h3>Getting started</h3>
+    <details><summary>How do I start the free trial?</summary><div class="a"><p>Open <a href="/trial">Start free trial</a>, choose a username and a password and give your email. The chart opens at once and works for 24 hours, with no payment. There is one free trial per person.</p></div></details>
+    <details><summary>How do I sign in?</summary><div class="a"><p>Open <a href="/login">Sign in</a> and enter your username and password. One account works on one device at a time.</p></div></details>
+    <details><summary>Can I install it like an app?</summary><div class="a"><ul><li><b>Android</b>: open the site in Chrome, then tap <b>Install app</b> (or the menu ⋮ → <b>Install app</b> / <b>Add to Home screen</b>).</li><li><b>iPhone</b>: open the site in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</li><li><b>Computer</b>: in Chrome or Edge, use the install icon in the address bar.</li></ul></div></details>
+    <details><summary>Which devices does it work on?</summary><div class="a"><p>Any modern browser on a phone, tablet or computer: Chrome, Safari, Edge, Firefox, Samsung Internet. No download is needed.</p></div></details>
+
+    <h3>Payments (USDT)</h3>
+    <details><summary>How do I pay?</summary><div class="a"><ol><li>Open <a href="/pay">Pay with USDT</a> and choose a plan.</li><li>Choose a username and password (or your username, to renew), and a network: TRC20 or BEP20.</li><li>Send <b>exactly</b> the amount shown to the address shown (copy it, or scan the QR code).</li><li>Keep the page open: about a minute after the payment confirms, it shows that your account is ready.</li></ol></div></details>
+    <details><summary>Which network should I choose, TRC20 or BEP20?</summary><div class="a"><p>Either. TRC20 is the Tron network, BEP20 is BNB Smart Chain (usually the lowest fees). Send <b>USDT only</b>, on <b>the network you chose</b> on the payment page. Coins sent on another network, or another coin, cannot be recovered.</p></div></details>
+    <details><summary>Why is the amount so exact (for example 10.0347)?</summary><div class="a"><p>The last digits identify your order, so the payment is matched to you automatically. Send that exact amount. If you send from an exchange, add its withdrawal fee on top so that the exact amount arrives.</p></div></details>
+    <details><summary>A different amount arrived (an exchange took its fee)</summary><div class="a"><p>On your order's page, open <b>Paid, but it was not detected?</b> and paste the transaction ID. A different amount is checked by us by hand, usually within a few hours, and your account is then created or extended.</p></div></details>
+    <details><summary>Where do I find the transaction ID?</summary><div class="a"><p>In your wallet or exchange, open the withdrawal (or send) history and the transfer itself. It is called <b>TxID</b>, <b>Transaction hash</b> or <b>Hash</b>: 64 letters and digits on Tron, or 0x followed by 64 characters on BNB Smart Chain.</p></div></details>
+    <details><summary>My order says "We are checking your payment"</summary><div class="a"><p>The payment needs a quick look by us (for example the amount differs). We finish it shortly. You can also <a href="#contact" data-topic="payment">send us a message</a> with your order ID.</p></div></details>
+    <details><summary>I closed the payment page. How do I get back to my order?</summary><div class="a"><p>Open <a href="/pay">Pay with USDT</a> on the same device: it offers to open your last order. Each order also has its own link (/pay/…), which the page shows. If you lost it, <a href="#contact" data-topic="payment">contact us</a> with your username and the transaction ID.</p></div></details>
+    <details><summary>Is it safe? Do you need my wallet's keys?</summary><div class="a"><p>Payments go straight to our wallet on the blockchain. We <b>never</b> ask for your private key, seed phrase or password of your wallet or exchange. Anyone who asks for them is not us.</p></div></details>
+    <details><summary>Can I pay by card?</summary><div class="a"><p>Not yet: USDT only for now. If you need another way to pay, <a href="#contact" data-topic="payment">tell us</a>.</p></div></details>
+
+    <h3>Your account</h3>
+    <details><summary>I forgot my password</summary><div class="a"><p>Use <b>Forgot your password?</b> on the <a href="/login">sign-in page</a>, or <a href="#contact" data-topic="account">contact us</a>. Give your username and something that shows the account is yours (the email you gave, or your payment's transaction ID). We reply with a new password.</p></div></details>
+    <details><summary>How do I change my password?</summary><div class="a"><p>Sign in, then tap <b>Password</b> in the bar at the bottom of the terminal. Enter your current password and the new one twice.</p></div></details>
+    <details><summary>Why was I signed out ("signed in on another device")?</summary><div class="a"><p>One account works on one device at a time. Signing in somewhere else signs the other device out. If that was not you, change your password.</p></div></details>
+    <details><summary>How do I renew, and when does my access end?</summary><div class="a"><p>The end date is shown at the bottom of the terminal ("access until"). Three days before it, the terminal reminds you. Tap <b>Renew</b> (or open <a href="/pay?renew=1">Pay with USDT → Renew my account</a>): the days are added on top of your current end date, so nothing is lost by renewing early.</p></div></details>
+    <details><summary>Can I share my account?</summary><div class="a"><p>No. An account is for one person, and it works on one device at a time. Shared accounts may be disabled (see the <a href="/legal#terms">Terms</a>).</p></div></details>
+
+    <h3>Using the terminal</h3>
+    <details><summary>What are the setups?</summary><div class="a"><p>Rule-based observations from price: a direction, an entry, a stop and targets (TP1–TP3), found by fixed rules on the chart. They are <b>not</b> financial advice and not a promise of a result. The grade (A, B, C) is a checklist of how many supporting conditions were present, not a probability. See every finished setup on the <a href="/performance">Performance</a> page.</p></div></details>
+    <details><summary>Are the prices the same as my broker's?</summary><div class="a"><p>The chart shows spot gold (XAU/USD) mid prices. Your broker's bid and ask, and its spread, can differ slightly.</p></div></details>
+    <details><summary>How do I change the time zone of the chart?</summary><div class="a"><p>In the bar at the bottom of the terminal, use <b>Times in</b>: your local time, UTC, Pakistan, London or New York.</p></div></details>
+    <details><summary>How do alerts work?</summary><div class="a"><p>Price, level and setup alerts work while the terminal is open (a message, a sound and, if you allow it, a browser notification). Allow notifications when your browser asks.</p></div></details>
+
+    <h3>Problems</h3>
+    <details><summary>The chart is not moving</summary><div class="a"><p>Check <a href="#hours">the market hours</a> above: on weekends and in the daily break the price does not change. Otherwise reload the page and check your internet connection. Still stuck? <a href="#contact" data-topic="technical">Contact us</a>.</p></div></details>
+    <details><summary>The security check (Cloudflare) does not pass</summary><div class="a"><p>On a phone, turn off <b>Desktop site</b> in the browser menu and reload. A VPN or an ad blocker can also cause it: turn them off for this site, or try another browser such as Chrome.</p></div></details>
+    <details><summary>I do not get notifications</summary><div class="a"><p>Notifications only come while the terminal is open. Allow them for this site in your browser's settings, and keep the phone's battery saver from closing the browser.</p></div></details>
+    <p class="none" id="noHit" hidden>No answer matches your search. <a href="#contact">Send us a message</a> and we will help.</p>
+  </div>
+
+  <h2 id="contact">Contact us</h2>
+  <div class="card">
+    <form id="form" novalidate>
+      <p class="msg" id="msg" role="alert" hidden></p>
+      <label class="f"><span>What is it about?</span>
+        <select id="topic"><option value="">Choose…</option><option value="payment">Payment</option><option value="account">Account and sign-in</option><option value="trial">Free trial</option><option value="technical">Technical problem</option><option value="other">Something else</option></select></label>
+      <div class="row2">
+        <label class="f"><span>Your email (we answer here)</span><input id="email" type="email" autocomplete="email" spellcheck="false" maxlength="120" placeholder="you@example.com"></label>
+        <label class="f"><span>Your username (if you have one)</span><input id="user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32"></label>
+      </div>
+      <label class="f" id="orderWrap" hidden><span>Order ID (from your payment page, if you have it)</span><input id="order" type="text" spellcheck="false" maxlength="22" placeholder="e.g. Qn3x…"></label>
+      <label class="f"><span>Your message</span><textarea id="text" maxlength="3000" placeholder="How can we help? For a payment, add the network and the transaction ID."></textarea></label>
+      <div id="ts" class="ts" hidden></div>
+      <p class="msg info" id="tsMsg" role="status" hidden></p>
+      <button class="btn gold" id="send" type="submit">Send message</button>
+    </form>
+    <div class="sent" id="sent" hidden>
+      <p style="margin:0;color:var(--sub)">Thank you. Your message is with us as ticket</p>
+      <p class="no" id="ticket"></p>
+      <p style="margin:0;color:var(--sub)">We usually reply within 12 hours, by email to <b id="sentTo"></b>.</p>
+      <p class="note"><button class="btn sm" type="button" id="another">Send another message</button></p>
+    </div>
+    <p class="note" id="direct"></p>
+  </div>
+</main>
+
+<footer><div class="wrap">
+  <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/">Home</a> · <a href="/performance">Performance</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a></div>
+  <div style="margin-top:6px">XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss.</div>
+</div></footer>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function meta(n) { try { var m = document.querySelector('meta[name="' + n + '"]'); return m ? JSON.parse(m.getAttribute('content')) : null; } catch (e) { return null; } }
+  var site = meta('aurum-site') || {}, acct = meta('aurum-account');
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function say(t, kind) { var m = $('msg'); m.textContent = t || ''; m.className = 'msg ' + (kind || 'err'); m.hidden = !t; }
+  var lastOrder = null; try { var lo = localStorage.getItem('xauusd.order'); if (lo && /^[A-Za-z0-9_-]{22}$/.test(lo)) lastOrder = lo; } catch (e) {}
+
+  // ---- signed in: the account fills the form, the nav leads to the terminal ----
+  if (acct) {
+    $('hello').textContent = 'Signed in as ' + acct.u + '.';
+    $('navSign').textContent = 'Open the terminal'; $('navSign').href = '/';
+    $('user').value = acct.u; $('user').readOnly = true;
+  }
+
+  // ---- quick links ----
+  var mailTo = site.support ? 'mailto:' + site.support : null;
+  var quick = [
+    site.trial && !acct ? ['/trial', 'Start free trial', '24 hours, no payment'] : null,
+    site.pay && site.pay.enabled ? (acct ? ['/pay?renew=1', 'Renew my access', 'USDT · TRC20 or BEP20'] : ['/pay', 'Buy a plan', 'USDT · TRC20 or BEP20']) : null,
+    lastOrder ? ['/pay/' + lastOrder, 'My USDT order', 'Open the order on this device'] : null,
+    acct ? ['/', 'Change password', 'In the terminal: Password, at the bottom'] : ['/login', 'Forgot password', 'On the sign-in page, or message us'],
+    ['#contact', 'Contact us', 'We reply within 12 hours']
+  ].filter(Boolean);
+  quick.forEach(function (q) { $('quick').appendChild(el('a', { href: q[0] }, [el('b', { text: q[1] }), el('small', { text: q[2] })])); });
+  if (site.support) $('direct').replaceChildren('Or email us directly at ', el('a', { href: mailTo, text: site.support }), '.');
+
+  // ---- the gold market: New York hours (Sun 18:00 → Fri 17:00, daily break 17:00–18:00) ----
+  var WEEK = 7 * 1440, DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  function nyOffset(d) {   // New York's offset from UTC in minutes (e.g. -300), from the browser's time zone data
+    try {
+      var p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+        .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+      return Math.round((Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - d.getTime()) / 60000);
+    } catch (e) { return -300; }
+  }
+  var now = new Date(), ny = nyOffset(now), local = -now.getTimezoneOffset();
+  // minutes of the week (Sunday 00:00 = 0) in New York -> the same moment in this device's time
+  function mine(nyMin) { var m = ((nyMin - ny + local) % WEEK + WEEK) % WEEK; return { d: Math.floor(m / 1440), t: ('0' + Math.floor(m % 1440 / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2) }; }
+  var o = mine(18 * 60), c = mine(5 * 1440 + 17 * 60), b1 = mine(1440 + 17 * 60), b2 = mine(1440 + 18 * 60);
+  $('hOpen').textContent = DAYS[o.d] + ' ' + o.t; $('hClose').textContent = DAYS[c.d] + ' ' + c.t;
+  $('hBreak').textContent = b1.t + ' – ' + b2.t + (b1.d !== 1 ? ' (' + DAYS[b1.d].slice(0, 3) + '–' + DAYS[(b1.d + 3) % 7].slice(0, 3) + ')' : '');
+  document.querySelector('#hOpen').closest('.card').id = 'hours';
+  var nyNow = ((now.getUTCDay() * 1440 + now.getUTCHours() * 60 + now.getUTCMinutes() + ny) % WEEK + WEEK) % WEEK;
+  var day = Math.floor(nyNow / 1440), mm = nyNow % 1440;
+  var open = !(day === 6 || (day === 0 && mm < 18 * 60) || (day === 5 && mm >= 17 * 60) || (day >= 1 && day <= 4 && mm >= 17 * 60 && mm < 18 * 60));
+  // the next of these moments (New York minutes of the week) and how long until it
+  function next(list) { var best = null; list.forEach(function (t) { var d = ((t - nyNow) % WEEK + WEEK) % WEEK || WEEK; if (!best || d < best.d) best = { t: t, d: d }; }); return best; }
+  function span(d) { var h = Math.floor(d / 60); return h >= 24 ? Math.floor(h / 24) + ' d ' + (h % 24) + ' h' : h + ' h ' + d % 60 + ' min'; }
+  var CLOSES = [1, 2, 3, 4, 5].map(function (dd) { return dd * 1440 + 17 * 60; }), OPENS = [0, 1, 2, 3, 4].map(function (dd) { return dd * 1440 + 18 * 60; });
+  $('mDot').className = 'dot ' + (open ? 'on' : 'off');
+  $('mText').textContent = open ? 'Gold market: open' : 'Gold market: closed';
+  if (open) { var nc = next(CLOSES); $('mSub').textContent = (nc.t === 5 * 1440 + 17 * 60 ? 'Closes for the weekend in ' : 'Daily break in ') + span(nc.d); }
+  else $('mSub').textContent = 'Opens in ' + span(next(OPENS).d) + ': the chart does not move meanwhile';
+
+  // ---- price data: how fresh the stored prices are ----
+  fetch('/api/public/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j || !j.ok || !j.last) throw new Error('no data');
+    var age = Math.max(0, Math.round((j.now - j.last) / 60));
+    var ago = age < 60 ? age + ' min ago' : Math.round(age / 60) + ' h ago';
+    if (!open) { $('pDot').className = 'dot off'; $('pText').textContent = 'Price data: paused'; $('pSub').textContent = 'Last prices ' + ago + ' (market closed).'; }
+    else if (age <= 40) { $('pDot').className = 'dot on'; $('pText').textContent = 'Price data: working'; $('pSub').textContent = 'Live in the terminal; our stored history was updated ' + ago + '.'; }
+    else { $('pDot').className = 'dot bad'; $('pText').textContent = 'Price data: delayed'; $('pSub').textContent = 'Last update ' + ago + '. We are looking into it.'; }
+  }).catch(function () { $('pText').textContent = 'Price data'; $('pSub').textContent = 'Status not available right now.'; });
+
+  // ---- search over the answers ----
+  var items = Array.prototype.slice.call(document.querySelectorAll('#faq details')), heads = Array.prototype.slice.call(document.querySelectorAll('#faq h3'));
+  $('q').addEventListener('input', function () {
+    var words = this.value.toLowerCase().split(/\s+/).filter(Boolean), hits = 0;
+    items.forEach(function (d) {
+      var hit = words.every(function (w) { return d.textContent.toLowerCase().indexOf(w) >= 0; });
+      d.hidden = !hit; if (hit) hits++;
+      d.open = !!words.length && hit && hits <= 3;
+    });
+    heads.forEach(function (h) { var n = h.nextElementSibling, any = false; while (n && n.tagName === 'DETAILS') { if (!n.hidden) any = true; n = n.nextElementSibling; } h.hidden = !any; });
+    $('noHit').hidden = hits > 0;
+  });
+
+  // ---- contact form ----
+  function topicChanged() { $('orderWrap').hidden = $('topic').value !== 'payment'; if (!$('orderWrap').hidden && lastOrder && !$('order').value) $('order').value = lastOrder; }
+  $('topic').addEventListener('change', topicChanged);
+  Array.prototype.forEach.call(document.querySelectorAll('a[data-topic]'), function (a) {
+    a.addEventListener('click', function () { $('topic').value = a.dataset.topic; topicChanged(); });
+  });
+  var tsToken = null, tsId = null;
+  function tsReset() { tsToken = null; try { if (window.turnstile && tsId != null) window.turnstile.reset(tsId); } catch (e) {} }
+  function tsFail(code) {
+    var desktopMode = navigator.maxTouchPoints > 0 && /Windows NT|Macintosh|X11; Linux x86_64/.test(navigator.userAgent) && Math.min(screen.width, screen.height) < 600;
+    $('tsMsg').textContent = (desktopMode ? 'The security check could not confirm this browser. Your phone seems to be in "Desktop site" mode: turn it off, then reload this page.'
+      : 'The security check could not confirm this browser' + (code ? ' (code ' + code + ')' : '') + '. Reload the page, or use another browser such as Chrome.') +
+      (site.support ? ' Or email ' + site.support + ' directly.' : '');
+    $('tsMsg').hidden = false;
+  }
+  var tsLoaded = false;
+  function tsLoad() {   // loaded when the visitor starts on the form, not for everyone who only reads the answers
+    if (tsLoaded || !site.turnstile) return; tsLoaded = true;
+    $('ts').hidden = false;
+    window.onTurnstileReady = function () {
+      try {
+        tsId = window.turnstile.render('#ts', { sitekey: site.turnstile, action: 'support', theme: 'dark',
+          callback: function (t) { tsToken = t; $('tsMsg').hidden = true; }, 'expired-callback': function () { tsToken = null; },
+          'error-callback': function (code) { tsToken = null; tsFail(code); return true; }, 'unsupported-callback': function () { tsFail('unsupported'); } });
+      } catch (e) {}
+    };
+    var s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileReady';
+    s.async = true; s.defer = true; document.head.appendChild(s);
+  }
+  $('form').addEventListener('focusin', tsLoad);
+  if (location.hash === '#contact') tsLoad();
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault(); tsLoad();
+    var topic = $('topic').value, email = $('email').value.trim(), text = $('text').value.trim();
+    if (!topic) { say('Choose what your message is about.'); $('topic').focus(); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { say('Enter your email address, so we can answer you.'); $('email').focus(); return; }
+    if (text.length < 10) { say('Write a few words about how we can help.'); $('text').focus(); return; }
+    if (site.turnstile && !tsToken) { say(!window.turnstile ? 'The security check is loading. Wait a moment and try again.' : !$('tsMsg').hidden ? 'The security check did not pass: see the note above the button.' : 'Wait a moment for the security check to finish.', 'info'); return; }
+    $('send').disabled = true; $('send').textContent = 'Sending…'; say('');
+    fetch('/api/support', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ topic: topic, email: email, username: $('user').value.trim() || undefined, order: $('order').value.trim() || undefined, message: text, turnstile: tsToken || undefined }) })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'The server answered ' + r.status + '. Try again.' }; }); },
+        function () { return { ok: false, error: 'No connection. Check the internet and try again.' }; })
+      .then(function (j) {
+        $('send').disabled = false; $('send').textContent = 'Send message'; tsReset();
+        if (!j || !j.ok) { say((j && j.error) || 'Could not send the message.' + (site.support ? ' Email ' + site.support + ' instead.' : '')); return; }
+        $('ticket').textContent = '#' + j.ticket; $('sentTo').textContent = email;
+        $('form').hidden = true; $('sent').hidden = false; $('form').reset(); if (acct) $('user').value = acct.u;
+        $('sent').scrollIntoView({ block: 'center' });
+      });
+  });
+  $('another').addEventListener('click', function () { $('sent').hidden = true; $('form').hidden = false; topicChanged(); $('topic').focus(); });
+})();
+</script>
+</body>
+</html>

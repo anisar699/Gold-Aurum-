@@ -23,7 +23,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ['/app.html', '/home.html', '/perf.html', '/pay.html', '/login.html', '/admin.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
       blocks[k]['X-Content-Type-Options'] === 'nosniff' && blocks[k]['X-Frame-Options'] === 'DENY') && !fs.existsSync(path.join(out, 'index.html')), Object.keys(blocks));
   let html = fs.readFileSync(path.join(out, 'app.html'), 'utf8');
-  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/performance': 'perf.html', '/pay': 'pay.html', '/trial': 'trial.html' };
+  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/performance': 'perf.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html' };
   const perfJson = JSON.stringify({ start: 1764000000, updated: 1764500000, all: { n: 3, tp1: 2, tp1Rate: 2 / 3, totalR: 0.9, avgR: 0.3, pf: 1.9, wins: 2, losses: 1 },
     modes: { scalp: { n: 2, types: { A: { n: 2, tp1: 1, tp1Rate: 0.5, totalR: 0.4, avgR: 0.2, pf: 1.4, wins: 1, losses: 1 } }, open: 1 }, intraday: { n: 1, types: { B: { n: 1, tp1: 1, tp1Rate: 1, totalR: 0.5, avgR: 0.5, pf: null, wins: 1, losses: 0 } }, open: 0 } },
     recent: [{ mode: 'scalp', type: 'A', d: 1, tf: '5m', sig: 1764400000, entry: 3600.5, sl: 3595, tp1: 3610, grade: 'B', status: 'TP2', r: 1.4, exit: 1764401000 }] });
@@ -32,6 +32,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const app = http.createServer((q, r) => {
     const u = q.url.split('?')[0], pg = other[u];
     if (u === '/api/public/perf') { r.setHeader('content-type', 'application/json'); return r.end(perfJson); }
+    if (u === '/api/public/status') { const t = Math.floor(Date.now() / 1000); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ ok: true, now: t, last: t - 180 })); }
     if (/^\/api\//.test(q.url)) { r.statusCode = 401; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"reason":"logged-out"}'); }
     if (files[u]) { r.setHeader('content-type', files[u][1]); return r.end(fs.readFileSync(path.join(out, files[u][0]))); }
     if (/^\/img\/[a-z-]+\.jpg$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'image/jpeg'); return r.end(fs.readFileSync(path.join(out, u))); }
@@ -42,6 +43,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
     // the landing page with a support email, a plan and payments on (here: when asked with ?mail=1)
     if (pg === 'home.html' && /[?&]mail=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro Plan', price: '$10', period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
       pay: { enabled: true, nets: ['trc20', 'bep20'] }, trial: true, support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
+    // the help page with a support email, trials, payments and Turnstile
+    if (pg === 'help.html') body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ support: 'help@example.com', trial: true, pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key' }).replace(/"/g, '&quot;') + '">');
     // the trial page with trials on, a support email and Turnstile
     if (pg === 'trial.html') body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ trial: true, support: 'help@example.com', turnstile: 'test-site-key' }).replace(/"/g, '&quot;') + '">');
     // the checkout with payments on and Turnstile (here: when asked with ?ts=1)
@@ -134,6 +137,50 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('the trial page: checks the form, sends username, password, email and the Turnstile token, then opens the chart; the device remembers its trial',
       /differ/.test(mismatch) && sent && sent.username === 'free.user' && sent.password === 'free-pass-1' && sent.email === 'me@example.com' && sent.turnstile === 'good-token' &&
       landed === '/' && /already used a free trial/.test(again) && log.violations.length === 0 && log.errors.length === 0, { mismatch, sent, landed, again, log });
+  }
+  // Help & Support: under its CSP; quick links, market hours and status, search, and the contact form with its ticket
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p = await ctx.newPage(), log = { violations: [], errors: [] };
+    let sent = null;
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/challenges\.cloudflare\.com\/turnstile/, r => r.fulfill({ contentType: 'application/javascript',
+      body: 'window.turnstile={render:function(el,o){setTimeout(function(){o.callback("good-token")},50);return "w1"},reset:function(){}};window.onTurnstileReady&&window.onTurnstileReady();' }));
+    await p.route('**/api/support', r => { sent = JSON.parse(r.request().postData() || '{}'); return r.fulfill({ json: { ok: true, ticket: 1042 } }); });
+    await p.goto(url + 'help'); await p.waitForTimeout(600);
+    const page1 = await p.evaluate(() => ({ quick: [...document.querySelectorAll('#quick a')].map(a => a.querySelector('b').textContent),
+      open: document.getElementById('hOpen').textContent, brk: document.getElementById('hBreak').textContent, close: document.getElementById('hClose').textContent,
+      market: document.getElementById('mText').textContent, price: document.getElementById('pText').textContent, direct: document.getElementById('direct').textContent }));
+    await p.fill('#q', 'network');
+    const found = await p.evaluate(() => [...document.querySelectorAll('#faq details')].filter(d => !d.hidden).map(d => d.querySelector('summary').textContent));
+    await p.fill('#q', 'zzqx'); const none = await p.evaluate(() => !document.getElementById('noHit').hidden && ![...document.querySelectorAll('#faq details')].some(d => !d.hidden));
+    await p.fill('#q', '');
+    await p.selectOption('#topic', 'payment');
+    const orderShown = await p.evaluate(() => !document.getElementById('orderWrap').hidden);
+    await p.fill('#email', 'buyer@example.com'); await p.fill('#text', 'My payment is not shown yet, network TRC20.');
+    await p.waitForTimeout(300); await p.click('#send');
+    await p.waitForFunction(() => !document.getElementById('sent').hidden, null, { timeout: 5000 }).catch(() => {});
+    const done = await p.evaluate(() => ({ ticket: document.getElementById('ticket').textContent, to: document.getElementById('sentTo').textContent }));
+    await ctx.close();
+    ok('Help: quick links (trial, buy, forgot password, contact), market hours in the visitor\'s time, market and price status, the support address',
+      page1.quick.join() === 'Start free trial,Buy a plan,Forgot password,Contact us' && /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)\w* \d\d:\d\d$/.test(page1.open) &&
+      /^\d\d:\d\d – \d\d:\d\d/.test(page1.brk) && /^\w+ \d\d:\d\d$/.test(page1.close) && /^Gold market: (open|closed)$/.test(page1.market) &&
+      /^Price data: (working|paused)$/.test(page1.price) && /help@example\.com/.test(page1.direct), page1);
+    ok('Help: the search keeps only matching answers (and says when none match)', found.length >= 2 &&
+      found.some(t => /Which network/.test(t)) && none, found);
+    ok('Help: the contact form (payment adds the order field) sends topic, email, message and the Turnstile token, and shows the ticket number; no CSP problems',
+      orderShown && sent && sent.topic === 'payment' && sent.email === 'buyer@example.com' && /TRC20/.test(sent.message) && sent.turnstile === 'good-token' &&
+      done.ticket === '#1042' && done.to === 'buyer@example.com' && log.violations.length === 0 && log.errors.length === 0, { sent, done, log });
+  }
+  // the legal page: four sections, no script, no CSP problems
+  {
+    const L2 = await open('legal'); await L2.p.waitForTimeout(300);
+    const lg2 = await L2.p.evaluate(() => ({ ids: [...document.querySelectorAll('main section')].map(s => s.id), scripts: document.scripts.length, h: document.querySelector('h1').textContent }));
+    ok('the legal page has the Terms, Privacy, Refund and Risk sections, runs no script and has no CSP problems',
+      lg2.ids.join() === 'terms,privacy,refunds,risk' && lg2.scripts === 0 && L2.log.violations.length === 0 && L2.log.errors.length === 0, lg2);
+    await L2.p.close();
   }
   // the landing page's trial buttons lead to /trial
   {

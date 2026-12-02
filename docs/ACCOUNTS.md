@@ -1,7 +1,7 @@
 # Accounts and sign-in (Cloudflare site)
 
 The live chart (https://xauusdterminal.com/) is only for signed-in users; visitors get the
-public landing page at `/` (see `docs/SALES_FEATURES.md` for the landing page, trials, the performance record, the
+public landing page at `/` (see `docs/SALES_FEATURES.md` for the landing page, trials, the
 installable app and the daily brief). The admin creates
 every account with a username, a password and an access period. One account works on one device at a time.
 Everything runs on the Cloudflare Workers Free plan; there is no extra cost.

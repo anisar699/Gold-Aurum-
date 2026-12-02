@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
-/* The public landing page: what the chart does, real screenshots, the tracked performance, plans and how to get
+/* The public landing page: what the chart does, real screenshots, plans and how to get
    access (USDT checkout, or an email to the support address set by the admin). Visitors who are signed in get the
    chart at / instead. */
 :root {
@@ -85,11 +85,6 @@ h2 { font: 700 clamp(30px, 4vw, 44px)/1.08 var(--font-display); letter-spacing: 
 .gallery img { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line); }
 .gallery figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
 .band { background: linear-gradient(180deg, var(--frame), var(--bg)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 18px; }
-.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-.stat b { display: block; font: 600 30px/1.1 var(--font-mono); }
-.stat span { color: var(--muted); font-size: 13px; }
-.pos { color: var(--up); } .neg { color: var(--down); }
 .note { color: var(--muted); font-size: 13px; }
 .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .plans.one { grid-template-columns: minmax(0, 440px); justify-content: center; }
@@ -122,7 +117,6 @@ footer .wrap { display: grid; gap: 10px; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (max-width: 900px) {
   .grid3 { grid-template-columns: 1fr 1fr; }
-  .stats { grid-template-columns: 1fr 1fr; }
   .shot .phone { right: 8px; bottom: -28px; width: 26%; }
   nav.top .links .opt { display: none; }
 }
@@ -144,7 +138,6 @@ footer .wrap { display: grid; gap: 10px; }
     <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>XAUUSD Terminal</span></a>
     <div class="links">
       <a class="opt" href="#features">Features</a>
-      <a href="/performance">Performance</a>
       <a class="opt" href="#pricing">Pricing</a>
       <a href="/help">Help</a>
     </div>
@@ -197,22 +190,6 @@ footer .wrap { display: grid; gap: 10px; }
     </div>
   </div>
 </section>
-
-<section id="performance">
-  <div class="wrap">
-    <h2>A public record, not promises</h2>
-    <p class="sub" id="perfSub">Every setup the analyzer publishes is recorded automatically with its result. Nothing is edited or removed.</p>
-    <div class="stats" id="perfStats" hidden>
-      <div class="stat"><b id="pN">–</b><span>Finished trades</span></div>
-      <div class="stat"><b id="pTp1">–</b><span>Reached the first target</span></div>
-      <div class="stat"><b id="pR">–</b><span>Total result (R)</span></div>
-      <div class="stat"><b id="pAvg">–</b><span>Average per trade (R)</span></div>
-    </div>
-    <p class="note" id="perfNote"></p>
-    <a class="btn" href="/performance">See the full record</a>
-  </div>
-</section>
-
 <section id="pricing" class="band">
   <div class="wrap">
     <h2>Plans</h2>
@@ -244,7 +221,7 @@ footer .wrap { display: grid; gap: 10px; }
 
 <footer>
   <div class="wrap">
-    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/performance">Performance</a> · <a href="/login">Sign in</a> · <a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
+    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/login">Sign in</a> · <a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
     <div>XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss. Past results do not guarantee future results.</div>
     <div>© <span id="year"></span> XAUUSD Terminal</div>
   </div>
@@ -310,22 +287,6 @@ footer .wrap { display: grid; gap: 10px; }
     var b = el('a', 'btn gold', link ? 'Ask by email' : 'Sign in'); b.href = link || '/login'; b.style.marginTop = '16px';
     c.appendChild(b); plans.appendChild(c);
   }
-
-  // the performance record
-  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  function day(s) { var d = new Date(s * 1000); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
-  fetch('/api/public/perf', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
-    if (!j || !j.start) { $('perfNote').textContent = 'Tracking starts with the next market session.'; return; }
-    var a = j.all;
-    if (!a || !a.n) { $('perfNote').textContent = 'Tracking since ' + day(j.start) + '. Results appear here as setups finish.'; return; }
-    $('perfStats').hidden = false;
-    $('pN').textContent = a.n;
-    $('pTp1').textContent = Math.round(100 * a.tp1Rate) + '%';
-    $('pR').textContent = (a.totalR > 0 ? '+' : '') + a.totalR.toFixed(1); $('pR').className = a.totalR >= 0 ? 'pos' : 'neg';
-    $('pAvg').textContent = (a.avgR > 0 ? '+' : '') + a.avgR.toFixed(2); $('pAvg').className = a.avgR >= 0 ? 'pos' : 'neg';
-    $('perfNote').textContent = 'Since ' + day(j.start) + ', all setup types and both modes. R = result in multiples of the risk taken (1R = the stop distance).' +
-      (a.n < 30 ? ' Still a small sample.' : '');
-  }, function () { $('perfNote').textContent = ''; });
 
   // install as an app
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});

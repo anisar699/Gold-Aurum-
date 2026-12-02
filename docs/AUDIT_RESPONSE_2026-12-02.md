@@ -1,5 +1,9 @@
 # Response to the deep audit of 2 Dec 2026
 
+> **Later on 2 Dec 2026:** the public performance record was removed from the site. That covers PerfHub, `worker/perf.mjs`,
+> `/performance` and the build's copy of the analyzer. The parts below about it (H-05's PerfHub retry, M-02, M-05) no
+> longer apply.
+
 **Report:** "XAUUSD Terminal — Deep Technical & Security Audit Report"
 - It reviewed commit `c1f95e0`, deployed version `2692862d`.
 - The fixes below are on top of `0b02e5b`, the commit after it (renewal reminder, own passwords, CSV backup).

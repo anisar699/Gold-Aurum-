@@ -136,82 +136,8 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('deleting an account removes its sign-in records', db.prepare('SELECT COUNT(*) AS n FROM logins').get().n === 0 && !db.prepare(Au.SQL.byId).get(2));
   }
 
-  // ---- the server's copy of the analysis engine, the performance record and the landing settings ----
+  // ---- the landing settings (worker/site.mjs) ----
   {
-    const os = require('node:os');
-    const { engineModule } = await import(path.resolve(__dirname, '../tools/engine.mjs'));
-    {
-      // braces in strings and comments do not confuse the copy; a function whose end is not where the layout puts it
-      // stops the build with its name
-      const page = fs.readFileSync(env.html, 'utf8'), head = '  function retryDelay(header, nowMs) {\n';
-      const tricky = page.replace(head, head + "    var bracesInText = '{{ }'; // a comment with } and {\n    /* and } here */\n");
-      const g = engineModule(tricky), fn = g.slice(g.indexOf('  function retryDelay('), g.indexOf('\n  function ', g.indexOf('  function retryDelay(') + 5));
-      let msg = '';
-      try { engineModule(page.replace('    return clamp(isFinite(s) ? s : 30000, 1000, 300000);\n  }', '    return clamp(isFinite(s) ? s : 30000, 1000, 300000); }')); } catch (e) { msg = e.message; }
-      ok('the analyzer copy skips braces in strings and comments, and stops the build on a function it cannot end safely',
-        /'\{\{ \}'; \/\/ a comment with \} and \{/.test(fn) && /return clamp\(isFinite\(s\) \? s : 30000, 1000, 300000\);\n  \}$/.test(fn.trimEnd()) && /retryDelay/.test(msg), { msg, fn: fn.slice(0, 200) });
-    }
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-engine-')), file = path.join(tmp, 'engine.gen.mjs');
-    fs.writeFileSync(file, engineModule(fs.readFileSync(env.html, 'utf8')));
-    const E = await import(file), Lp = require('./audit/load.js')(env.html);
-    const rows = k => Lp.norm(snap.candles[k].map(Lp.bqRow)).filter(b => !b.open);
-    const set = Object.assign(Lp.saDefaults(), { types: { A: true, B: true, C: true, D: false }, minGrade: 'C' });
-    const inp = L => { const m = L.saMode('scalp'); return { m, B: rows('5m'), L: rows('15m'), X: rows('1H'), H1: rows('1H'), H4: rows('4H'), D: Lp.mergeSundays(rows('1D')), set, zc: {} }; };
-    const a = E.saRun(inp(E)), b = Lp.saRun(inp(Lp));
-    ok('the Worker\'s engine (generated from the page) gives exactly the page\'s setups and pools', JSON.stringify(a.setups) === JSON.stringify(b.setups) &&
-      JSON.stringify(a.pools.map(p => [p.price, p.state])) === JSON.stringify(b.pools.map(p => [p.price, p.state])), { setups: a.setups.length, pools: a.pools.length });
-    fs.rmSync(tmp, { recursive: true, force: true });
-
-    const Pf = await import(path.resolve(__dirname, '../../worker/perf.mjs'));
-    if (sqlite) {
-      // a D1-shaped wrapper over node:sqlite, enough for the tracker
-      const db = new sqlite.DatabaseSync(':memory:');
-      const st = (sql, args = []) => ({
-        bind: (...x) => st(sql, x),
-        first: async col => { const r = db.prepare(sql).get(...args); return col ? (r ? r[col] : null) : r || null; },
-        all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }),
-        run: async () => db.prepare(sql).run(...args), sql
-      });
-      const D1 = { prepare: sql => st(sql), batch: async list => Promise.all(list.map(x => /^\s*SELECT/i.test(x.sql) ? x.all() : x.run())) };
-      db.exec(H.SQL.snapSchema); Pf.SQL.schema.forEach(q => db.exec(q));
-      for (const [tf, k] of [['5m', '5m'], ['15m', '15m'], ['1h', '1H'], ['4h', '4H'], ['1d', '1D']]) db.prepare(H.SQL.snapPut).run(tf, 1, JSON.stringify({ bars: snap.candles[k] }));
-      const now = Math.floor(Date.now() / 1000);
-      db.prepare(Pf.SQL.putSetting).run('perf_start', '0');
-      const r1 = await Pf.trackMode(D1, E, 'scalp', {}, now), n1 = db.prepare('SELECT COUNT(*) AS n FROM perf').get().n;
-      const r2 = await Pf.trackMode(D1, E, 'scalp', {}, now + 60);
-      ok('the tracker records the setups after the start, with their outcome; a second run changes nothing',
-        r1.recorded > 0 && r1.changed === r1.recorded && n1 === r1.recorded && r2.changed === 0, { r1, r2 });
-      const one = db.prepare('SELECT id, rec FROM perf LIMIT 1').get(), rec = JSON.parse(one.rec);
-      db.prepare('UPDATE perf SET rec = ?2, status = ?3, done = 1 WHERE id = ?1').run(one.id, JSON.stringify({ ...rec, done: true, status: 'TP3', R: 1.7 }), 'TP3');
-      await Pf.trackMode(D1, E, 'scalp', {}, now + 120);
-      ok('a finished trade in the record is final (later runs do not rewrite it)', JSON.parse(db.prepare('SELECT rec FROM perf WHERE id = ?1').get(one.id).rec).status === 'TP3');
-      db.exec('DELETE FROM perf'); db.prepare(Pf.SQL.putSetting).run('perf_start', String(now));
-      ok('setups decided before tracking began are not recorded', (await Pf.trackMode(D1, E, 'scalp', {}, now)).recorded === 0 && db.prepare('SELECT COUNT(*) AS n FROM perf').get().n === 0);
-      db.exec("DELETE FROM settings WHERE k = 'perf_start'");
-      ok('the first run sets the tracking start to now', (await Pf.perfStart(D1, 12345)) === 12345 && (await Pf.perfStart(D1, 99999)) === 12345);
-    }
-    const rowsP = [
-      { mode: 'scalp', type: 'A', d: 1, tf: '5m', sig: 30, entry: 1, sl: 0, tp1: 2, grade: 'B', status: 'TP2', r: 1.4, done: 1, filled: 1, exit_t: 40 },
-      { mode: 'scalp', type: 'A', d: -1, tf: '5m', sig: 20, entry: 1, sl: 2, tp1: 0, grade: 'B', status: 'SL', r: -1, done: 1, filled: 1, exit_t: 25 },
-      { mode: 'intraday', type: 'B', d: 1, tf: '15m', sig: 10, entry: 1, sl: 0, tp1: 2, grade: 'A', status: 'BE', r: 0.5, done: 1, filled: 1, exit_t: 15 },
-      { mode: 'scalp', type: 'C', d: 1, tf: '5m', sig: 50, entry: 1, sl: 0, tp1: 2, grade: 'B', status: 'EXPIRED', r: 0, done: 1, filled: 0, exit_t: 55 },
-      { mode: 'scalp', type: 'B', d: 1, tf: '5m', sig: 60, entry: 1, sl: 0, tp1: 2, grade: 'B', status: 'ACTIVE', r: 0, done: 0, filled: 1, exit_t: null }];
-    const sm = Pf.summary(rowsP, 1, 100);
-    ok('the public summary counts finished, filled trades only: TP1 share, total and average R, profit factor; open setups are not listed',
-      sm.all.n === 3 && sm.all.tp1 === 2 && Math.abs(sm.all.totalR - 0.9) < 1e-9 && sm.all.pf === 1.9 && sm.modes.scalp.n === 2 && sm.modes.scalp.types.A.n === 2 &&
-      sm.modes.scalp.open === 1 && sm.recent.length === 3 && !sm.recent.some(r => r.status === 'ACTIVE' || r.status === 'EXPIRED'), sm.all);
-    if (sqlite) {
-      // the live summary is worked out in SQL over every row (no limit): it must equal the summary of the rows
-      const pdb = new sqlite.DatabaseSync(':memory:'); Pf.SQL.schema.forEach(q => pdb.exec(q));
-      const many = [];
-      for (let i = 0; i < 1300; i++) many.push({ ...rowsP[i % rowsP.length], sig: 1000 + i, r: [1.4, -1, 0.5, 0, 0][i % 5] });
-      many.forEach((r, i) => pdb.prepare(Pf.SQL.upsert).run('id' + i, r.mode, r.type, r.d, r.tf, r.sig, r.entry, r.sl, r.tp1, null, null, r.grade, r.status, r.r, r.done, r.filled, r.exit_t, '{}', 1));
-      const viaSql = Pf.summaryOf(pdb.prepare(Pf.SQL.groups).all(1).map(r => ({ ...r })), pdb.prepare(Pf.SQL.running).all(1).map(r => ({ ...r })), pdb.prepare(Pf.SQL.recent).all(1).map(r => ({ ...r })), 1, 100);
-      const viaRows = Pf.summary(many.slice().sort((a, b) => b.sig - a.sig), 1, 100);
-      ok('the public summary from SQL equals the one from the rows, and counts all 1,300 setups (no 1,000-row cut)',
-        JSON.stringify(viaSql) === JSON.stringify(viaRows) && viaSql.all.n === 780 && viaSql.modes.scalp.open === 260 && viaSql.recent.length === 30, { sql: viaSql.all, rows: viaRows.all });
-    }
-
     const Si = await import(path.resolve(__dirname, '../../worker/site.mjs'));
     const good = Si.cleanSite({ whatsapp: '+92 300-1234567', trial: true, plans: [{ name: 'Monthly', price: 'Rs 3,000', period: 'per month', features: 'Live chart\n\nAlerts', best: true }] });
     ok('landing settings: plans keep name, price, period and features; a WhatsApp number from an older version is dropped (email is the contact)', good.value && !('whatsapp' in good.value) &&

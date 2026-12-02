@@ -44,6 +44,13 @@ export function cleanSite(b) {
   return { value: { plans: clean, trial: b.trial !== false, pay, support } };
 }
 
+// the settings table (key -> JSON text): the site settings ("site") and the schema version ("schema")
+export const SETTINGS_SQL = {
+  schema: ['CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)'],
+  get: 'SELECT v FROM settings WHERE k = ?1',
+  put: 'INSERT INTO settings (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = excluded.v'
+};
+
 export function parseSite(text) {
   try { const r = cleanSite(JSON.parse(text)); return r.value || structuredClone(DEFAULT_SITE); } catch { return structuredClone(DEFAULT_SITE); }
 }

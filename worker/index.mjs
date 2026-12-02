@@ -2,23 +2,22 @@
 // is served without a valid session:
 //
 //   pages   GET /         the live chart for signed-in users; the public landing page for everyone else
-//           GET /performance  the public performance record;  GET /login  sign-in;  GET /admin  admin page
-//           GET /setup    first admin;  /manifest.webmanifest, /sw.js, /icons/*, /img/*, /offline.html  public files
+//           GET /login  sign-in;  GET /admin  admin page;  GET /setup  first admin
+//           /manifest.webmanifest, /sw.js, /icons/*, /img/*, /offline.html  public files
 //   auth    POST /api/login, POST /api/logout, GET /api/session, GET /api/session/ws (the page's session socket)
+//           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
 //           POST /api/account/password  the signed-in customer changes their own password
 //           POST /api/trial  a visitor starts their own 1-day trial (GET /trial is its page)
 //   help    GET /help (Help & Support), POST /api/support (its contact form), GET /api/public/status (price data age),
 //           GET /legal (terms, privacy, refunds, risk; /terms, /privacy, /refund, /risk lead there)
-//           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
 //   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv,
 //           /api/admin/tickets[/<id>] (the support inbox)
-//   public  GET /api/public/perf   the performance summary (finished trades only)
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
 //           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
 //           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed.
-//           After each run the PerfHub Durable Object runs the chart's setup analyzer per mode (perf.mjs).
+//           Then the USDT scan: payments that arrived while nobody had the order page open.
 //
 // One device per account: each login stores a new session hash in users.sid, so the older device's cookie stops
 // matching at once, and its open page is signed out through the user's SessionHub (session-hub.mjs).
@@ -28,8 +27,7 @@
 import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, toBiquote, readQuery, mergeSnapshot } from './history.mjs';
 import * as A from './auth.mjs';
 import { pageHeaders, canonicalRedirect } from './security.mjs';
-import * as P from './perf.mjs';
-import { cleanSite, parseSite, publicSite, validEmail } from './site.mjs';
+import { cleanSite, parseSite, publicSite, validEmail, SETTINGS_SQL } from './site.mjs';
 import * as Pay from './pay.mjs';
 import * as Ex from './export.mjs';
 import * as Tr from './trial.mjs';
@@ -37,7 +35,6 @@ import * as Sup from './support.mjs';
 import * as Mail from './mail.mjs';
 import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
-export { PerfHub } from './perf-hub.mjs';
 
 const FETCH_MS = 8000;        // a stalled biquote answer must not hold the run (or a visitor's backfill) open
 const BACKFILL_MS = 300000;   // an empty timeframe is backfilled at most once per 5 minutes per isolate
@@ -55,11 +52,11 @@ const SCHEMA_VERSION = 4;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
-  try { if (+(await env.DB.prepare(P.SQL.getSetting).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema].map(s => env.DB.prepare(s)));
+  try { if (+(await env.DB.prepare(SETTINGS_SQL.get).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
+  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
-  await env.DB.prepare(P.SQL.putSetting).bind('schema', String(SCHEMA_VERSION)).run();
+  await env.DB.prepare(SETTINGS_SQL.put).bind('schema', String(SCHEMA_VERSION)).run();
   schemaReady = true;
 }
 
@@ -390,7 +387,7 @@ async function admin(request, env, url, me) {
     if (m !== 'POST') return fail(405, 'Method not allowed');
     const c = cleanSite(await readJson(request, 16384)); if (c.error) return fail(400, c.error);
     if (c.value.pay.trc20 && !(await Pay.tronChecksumOk(c.value.pay.trc20))) return fail(400, 'That TRC20 address fails its checksum: copy it again from the wallet');
-    await env.DB.prepare(P.SQL.putSetting).bind('site', JSON.stringify(c.value)).run();
+    await env.DB.prepare(SETTINGS_SQL.put).bind('site', JSON.stringify(c.value)).run();
     siteMem = null;
     return json({ ok: true, site: c.value });
   }
@@ -504,23 +501,9 @@ async function historyStatus(env) {
 let siteMem = null;
 async function siteSettings(env, fresh) {
   if (!fresh && siteMem && Date.now() - siteMem.at < 60000) return siteMem.v;
-  const v = parseSite(await env.DB.prepare(P.SQL.getSetting).bind('site').first('v'));
+  const v = parseSite(await env.DB.prepare(SETTINGS_SQL.get).bind('site').first('v'));
   siteMem = { at: Date.now(), v };
   return v;
-}
-// the performance summary, cached two minutes per isolate
-let perfMem = null;
-async function perfSummary(env) {
-  if (perfMem && Date.now() - perfMem.at < 120000) return perfMem.body;
-  const start = await env.DB.prepare(P.SQL.getSetting).bind('perf_start').first('v');
-  let body;
-  if (start == null) body = JSON.stringify(P.summaryOf([], [], [], null, now()));
-  else {
-    const [g, run, rec] = await env.DB.batch([P.SQL.groups, P.SQL.running, P.SQL.recent].map(q => env.DB.prepare(q).bind(+start)));
-    body = JSON.stringify(P.summaryOf(g.results, run.results, rec.results, +start, now()));
-  }
-  perfMem = { at: Date.now(), body };
-  return body;
 }
 // the installable app's files and the landing page's pictures: public, cached
 async function publicFile(env, url, path) {
@@ -698,7 +681,6 @@ async function route(request, env, ctx) {
     if (path === '/api/logout' && m === 'POST') return logout(request, env, url);
     if (path === '/api/setup' && m === 'POST') return setup(request, env, url);
     if (path === '/api/session/ws' && m === 'GET') return sessionSocket(request, env, url);
-    if (path === '/api/public/perf' && m === 'GET') return json(await perfSummary(env), 200, { 'cache-control': 'public, max-age=120' });
     if (path === '/api/pay/order' && m === 'POST') return payCreate(request, env, url);
     if (path === '/api/trial' && m === 'POST') return trialStart(request, env, ctx, url);
     if (path === '/api/support' && m === 'POST') return supportMessage(request, env, ctx, url);
@@ -727,7 +709,8 @@ async function route(request, env, ctx) {
     if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
     return page(env, request, url, 'home.html', { 'aurum-site': publicSite(await siteSettings(env)) });
   }
-  if (path === '/performance') return page(env, request, url, 'perf.html', { 'aurum-site': publicSite(await siteSettings(env)) });
+  // the old public performance page (removed): its links lead to the home page
+  if (path === '/performance') return new Response(null, { status: 301, headers: { location: '/', 'cache-control': 'public, max-age=86400' } });
   // the USDT checkout (public; a signed-in customer renews their own account)
   if (path === '/pay' || /^\/pay\/[A-Za-z0-9_-]{22}$/.test(path)) {
     const w = await who(request, env), metas = { 'aurum-site': { ...publicSite(await siteSettings(env)), turnstile: turnstileKey(env) } };
@@ -790,14 +773,6 @@ export default {
     ctx.waitUntil((async () => {
       const report = await collect(env, null, daily);
       if (daily) await env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400).run();
-      // the performance record, one mode per call (each call is its own invocation with its own CPU budget)
-      // (a call that fails on its way, e.g. "Network connection lost", is tried once more)
-      for (const mode of ['scalp', 'intraday']) {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try { report['perf-' + mode] = await env.PERF.get(env.PERF.idFromName('perf')).track(mode); break; }
-          catch (e) { report['perf-' + mode] = 'error: ' + (e && e.message); if (!attempt) await new Promise(r => setTimeout(r, 500)); }
-        }
-      }
       // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
       for (const net of ['trc20', 'bep20']) {
         try { report['pay-' + net] = await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now(), onPayment(env, ctx)); }

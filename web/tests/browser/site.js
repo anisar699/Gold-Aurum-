@@ -19,19 +19,15 @@ const frame = m => JSON.stringify(m) + '\x1e';
     else if (cur && /^\s+\S+:/.test(l)) { const i = l.indexOf(':'); blocks[cur][l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
   });
   const headers = blocks['/app.html'] || {};
-  ok('the build writes the chart, landing, performance, checkout, sign-in and admin pages, each with a CSP for its own inline script and the hardening headers',
-    ['/app.html', '/home.html', '/perf.html', '/pay.html', '/login.html', '/admin.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
+  ok('the build writes the chart, landing, checkout, sign-in, admin, trial and help pages, each with a CSP for its own inline script and the hardening headers; no performance page',
+    !fs.existsSync(path.join(out, 'perf.html')) && ['/app.html', '/home.html', '/pay.html', '/login.html', '/admin.html', '/trial.html', '/help.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
       blocks[k]['X-Content-Type-Options'] === 'nosniff' && blocks[k]['X-Frame-Options'] === 'DENY') && !fs.existsSync(path.join(out, 'index.html')), Object.keys(blocks));
   let html = fs.readFileSync(path.join(out, 'app.html'), 'utf8');
-  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/performance': 'perf.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html' };
-  const perfJson = JSON.stringify({ start: 1764000000, updated: 1764500000, all: { n: 3, tp1: 2, tp1Rate: 2 / 3, totalR: 0.9, avgR: 0.3, pf: 1.9, wins: 2, losses: 1 },
-    modes: { scalp: { n: 2, types: { A: { n: 2, tp1: 1, tp1Rate: 0.5, totalR: 0.4, avgR: 0.2, pf: 1.4, wins: 1, losses: 1 } }, open: 1 }, intraday: { n: 1, types: { B: { n: 1, tp1: 1, tp1Rate: 1, totalR: 0.5, avgR: 0.5, pf: null, wins: 1, losses: 0 } }, open: 0 } },
-    recent: [{ mode: 'scalp', type: 'A', d: 1, tf: '5m', sig: 1764400000, entry: 3600.5, sl: 3595, tp1: 3610, grade: 'B', status: 'TP2', r: 1.4, exit: 1764401000 }] });
+  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html' };
   const files = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'], '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
   const app = http.createServer((q, r) => {
     const u = q.url.split('?')[0], pg = other[u];
-    if (u === '/api/public/perf') { r.setHeader('content-type', 'application/json'); return r.end(perfJson); }
     if (u === '/api/public/status') { const t = Math.floor(Date.now() / 1000); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ ok: true, now: t, last: t - 180 })); }
     if (/^\/api\//.test(q.url)) { r.statusCode = 401; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"reason":"logged-out"}'); }
     if (files[u]) { r.setHeader('content-type', files[u][1]); return r.end(fs.readFileSync(path.join(out, files[u][0]))); }
@@ -221,15 +217,15 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const D = await open('admin');
   await D.p.waitForURL(/\/login\?next=\/admin/, { timeout: 5000 }).catch(() => {});
   ok('the admin page runs under its CSP and sends a signed-out visitor to sign in', /\/login\?next=\/admin/.test(D.p.url()) && D.log.violations.length === 0 && D.log.errors.length === 0, { url: D.p.url(), log: D.log });
-  // the landing page: without settings the plans say to sign in; the record summary is shown
+  // the landing page: without settings the plans say to sign in; no performance record, no link to one
   const Hm = await open('home');
-  await Hm.p.waitForFunction(() => !document.getElementById('perfStats').hidden, null, { timeout: 5000 }).catch(() => {});
-  const hm = await Hm.p.evaluate(() => ({ plans: document.querySelectorAll('.plan').length, n: document.getElementById('pN').textContent, r: document.getElementById('pR').textContent,
+  await Hm.p.waitForTimeout(400);
+  const hm = await Hm.p.evaluate(() => ({ plans: document.querySelectorAll('.plan').length, record: !!document.getElementById('performance') || /\/performance|performance record/i.test(document.body.innerHTML),
     imgs: [...document.images].filter(i => i.complete && i.naturalWidth > 0).length, manifest: !!document.querySelector('link[rel=manifest]') }));
   await Hm.p.waitForTimeout(800);
   const swOk = await Hm.p.evaluate(() => navigator.serviceWorker.getRegistration().then(r => !!r));
-  ok('the landing page runs under its CSP: screenshots load, the record summary shows, a plan card, the service worker registers',
-    hm.plans === 1 && hm.n === '3' && hm.r === '+0.9' && hm.imgs >= 2 && hm.manifest && swOk && Hm.log.violations.length === 0 && Hm.log.errors.length === 0, { hm, swOk, log: Hm.log });
+  ok('the landing page runs under its CSP: screenshots load, a plan card, the service worker registers; no performance record or link',
+    hm.plans === 1 && !hm.record && hm.imgs >= 2 && hm.manifest && swOk && Hm.log.violations.length === 0 && Hm.log.errors.length === 0, { hm, swOk, log: Hm.log });
   await Hm.p.close();
   // with a support email: every contact on the landing page is an email to it (no WhatsApp anywhere)
   const Hmail = await open('home?mail=1');
@@ -242,12 +238,6 @@ const frame = m => JSON.stringify(m) + '\x1e';
     hmail.buttons.some(b => /^Pay 10 USDT · instant access \/pay\?plan=0$/.test(b)) && hmail.buttons.some(b => /^Or email us mailto:help@example\.com\?subject=Pro%20Plan/.test(b)) &&
     /help@example\.com/.test(hmail.foot) && / at help@example\.com/.test(hmail.faq) && !hmail.wa && Hmail.log.violations.length === 0 && Hmail.log.errors.length === 0, hmail);
   await Hmail.p.close();
-  const Pp = await open('performance');
-  await Pp.p.waitForFunction(() => document.querySelectorAll('#recent tr td').length > 3, null, { timeout: 5000 }).catch(() => {});
-  const pp = await Pp.p.evaluate(() => ({ types: document.querySelectorAll('#byType tr').length, recent: document.getElementById('recent').textContent, pf: document.getElementById('sPf').textContent }));
-  ok('the performance page runs under its CSP and lists the record by type and the latest trades', pp.types === 2 && /Sweep reversal/.test(pp.recent) && /\+1\.40/.test(pp.recent) &&
-    pp.pf === '1.90' && Pp.log.violations.length === 0 && Pp.log.errors.length === 0, { pp, log: Pp.log });
-  await Pp.p.close();
   // the checkout under its CSP: the QR library is allowed by its integrity hash; without the admin's settings it says
   // payments are off and cannot be submitted
   const Py = await open('pay');

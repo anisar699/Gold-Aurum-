@@ -1,7 +1,7 @@
 // End-to-end check of the Cloudflare Worker under `wrangler dev` (local D1, local Durable Objects, local cron
 // trigger) against a mock biquote. Downloads Wrangler through npx, so it is run on its own: npm run worker-dev
 //  - nothing private without a session: / is the landing page, the chart and data need a session (401), unknown
-//    paths 404; the landing and performance pages, the app manifest, service worker, icons and pictures are public
+//    paths 404; the landing page, the app manifest, service worker, icons and pictures are public
 //  - the first admin is created once with the setup code; sign-in, wrong passwords lock the account for a while
 //  - a scheduled run stores every timeframe; the API returns it newest first in biquote's shape, from the
 //    ready-made snapshot row; the next run writes the new candle, closes the one before, and picks up a late
@@ -10,7 +10,7 @@
 //    socket is told to sign out, its cookie stops working); expired and disabled accounts cannot sign in;
 //    a user cannot reach the admin API; cross-site posts are refused
 //  - in a browser: the first device's open chart goes to the sign-in page when the account signs in elsewhere
-//  - 1-day trials, the landing page's settings (support email, plans), the performance record after a cron run
+//  - 1-day trials, the landing page's settings (support email, plans)
 //  - USDT payments against stand-in Tron and BNB Smart Chain APIs: a new account by an exact TRC20 payment, a
 //    renewal by an exact BEP20 payment, an underpaid transaction ID checked and approved by the admin, a used
 //    transaction refused, a payment found by the cron run, and the whole checkout in a browser
@@ -99,9 +99,11 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('a visitor without a session gets the landing page at / (not the chart)', home.status === 200 && /Read gold like a/.test(home.text) && !/id="chart"/.test(home.text) &&
       /<meta name="aurum-site"/.test(home.text) && /script-src 'sha256-/.test(home.headers.get('content-security-policy') || ''), home.status);
     const pub = {};
-    for (const [u, type] of [['/performance', 'text/html'], ['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', ''], ['/icons/icon-192.png', 'image/png'],
+    for (const [u, type] of [['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', ''], ['/icons/icon-192.png', 'image/png'],
       ['/img/chart-desktop.jpg', 'image/jpeg'], ['/offline.html', 'text/html']]) { const r = await fetch(base + u); pub[u] = r.status + ' ' + (r.headers.get('content-type') || ''); await r.arrayBuffer(); if (!(r.status === 200 && (r.headers.get('content-type') || '').startsWith(type))) pub.bad = true; }
-    ok('the performance page and the installable app\'s files are public, with the right types', !pub.bad && /javascript/.test(pub['/sw.js']), pub);
+    ok('the installable app\'s files are public, with the right types', !pub.bad && /javascript/.test(pub['/sw.js']), pub);
+    const oldPerf = await get('/performance'), perfApi = await get('/api/public/perf');
+    ok('the removed performance page sends its old links home; its data is gone', oldPerf.status === 301 && oldPerf.headers.get('location') === '/' && perfApi.status === 401, { page: oldPerf.status, api: perfApi.status });
     ok('other files are not reachable by name', (await get('/img/../app.html')).status === 404 && (await get('/icons/x.svg')).status === 404 && (await get('/home.html')).status === 404);
     const login = await get('/login');
     ok('the sign-in page is served with its CSP and frame protection', login.status === 200 && /Sign in/.test(login.text) &&
@@ -140,8 +142,6 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     await wait(61000);   // the snapshot row is cached for a minute per isolate
     const s2 = (await get('/api/history?tf=15m', A)).json, fs2 = s2.bars.find(b => b.openTime === fixedT);
     ok('the snapshot row follows the run: new candle, closed one, correction', s2.bars[0].openTime === t && s2.bars[0].isOpen && !s2.bars[1].isOpen && fs2 && Math.abs(fs2.close - fix.close) < 1e-9);
-    const pf = (await get('/api/public/perf')).json;
-    ok('the cron run starts the performance record (public summary, no session needed)', pf && typeof pf.start === 'number' && pf.all && pf.modes && pf.modes.scalp && Array.isArray(pf.recent), pf && pf.start);
     const lim = (await get('/api/history?tf=1m&limit=50', A)).json;
     ok('limit is honoured', lim.bars.length === 50);
     const hh = (await get('/api/history?tf=1d&limit=1', A)).headers;

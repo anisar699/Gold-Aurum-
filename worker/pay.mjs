@@ -5,9 +5,10 @@
 //   of exactly that amount identifies the order. Orders are open 60 minutes.
 // - Tron: TronGrid's list of confirmed USDT transfers to the address. BNB Smart Chain: Transfer logs of the USDT
 //   contract to the address (eth_getLogs on a public RPC), at least 15 blocks deep. No keys: only public data.
-// - If an exchange took its fee from the amount (or the transfer was not seen in time), the customer pastes the
-//   transaction ID: it must pay our address in USDT after the order was made, be unused, and pay at least the plan's
-//   price; otherwise the order goes to the admin for review.
+// - If the transfer was not seen in time, the customer pastes the transaction ID: it must pay our address in USDT
+//   after the order was made and be unused. Only the exact amount pays the order by itself. Any other amount (an
+//   exchange took its fee from it, a round sum) goes to the admin for review: transfers to our address are public on
+//   the chain, so a non-exact one cannot be tied to one customer without a person checking.
 // - The site never holds a private key: it can see payments arriving, it cannot move money.
 // The addresses must be non-custodial wallets (e.g. Binance Web3 Wallet): a transfer between two exchange accounts
 // can be settled inside the exchange and never appear on the chain.
@@ -19,7 +20,11 @@ export const NETS = {
 export const ORDER_MINUTES = 60;        // an order is open this long
 export const GRACE_MINUTES = 15;        // and still scanned this much longer (confirmations, the next cron run)
 export const TXID_HOURS = 24;           // a transaction ID can be pasted this long after the order was made
-export const BSC_CONFIRMATIONS = 15;
+// BNB Smart Chain: a payment counts once its block is final (the "finalized" block tag, a few seconds behind the head
+// with BSC's fast finality); an RPC without that tag falls back to this many blocks below the head (~30 s)
+export const BSC_CONFIRMATIONS = 60;
+const LOG_CHUNK = 5000;        // blocks per eth_getLogs call (public RPCs cap the range)
+const LOG_SPAN = 20000;        // never look back further than this per scan (about 2.5 hours at 0.45 s per block)
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
@@ -47,9 +52,11 @@ export function validTxid(net, t) {
 }
 // the plan's price plus k ten-thousandths (k 1..999: under 10 cents), as text with 4 decimals
 export function amountFor(usd, k) { return ((Math.round(usd * 100) * 100 + k) / 10000).toFixed(4); }
+// a random amount among those still free (null when all 999 are in use)
 export function pickAmount(usd, taken, rnd = Math.random) {
-  for (let i = 0; i < 2000; i++) { const a = amountFor(usd, 1 + Math.floor(rnd() * 999)); if (!taken.has(a)) return a; }
-  return null;
+  const free = [];
+  for (let k = 1; k <= 999; k++) { const a = amountFor(usd, k); if (!taken.has(a)) free.push(a); }
+  return free.length ? free[Math.floor(rnd() * free.length)] : null;
 }
 // "10.0347" -> base units of the token (BigInt)
 export function toUnits(text, decimals) {
@@ -111,9 +118,18 @@ export function chainConfig(env) {
     bsc: String(env.BSC_RPC || 'https://bsc-rpc.publicnode.com,https://bsc-dataseed.bnbchain.org').split(',').map(s => s.trim()).filter(Boolean)
   };
 }
-export async function tronTransfers(cfg, addr, minTs) {
-  const u = `${cfg.tron}/v1/accounts/${addr}/transactions/trc20?only_to=true&only_confirmed=true&limit=200&contract_address=${NETS.trc20.token}&min_timestamp=${Math.max(0, minTs) * 1000}`;
-  return parseTron(await getJson(u, { headers: cfg.tronKey ? { 'TRON-PRO-API-KEY': cfg.tronKey } : {} }), addr);
+// TronGrid's confirmed USDT transfers into `addr` since `minTs`, newest first, 200 per page; further pages (up to
+// `pages`) are read while `stop` has not found what it looks for
+export async function tronTransfers(cfg, addr, minTs, pages = 1, stop) {
+  const base = `${cfg.tron}/v1/accounts/${addr}/transactions/trc20?only_to=true&only_confirmed=true&limit=200&contract_address=${NETS.trc20.token}&min_timestamp=${Math.max(0, minTs) * 1000}`;
+  const out = []; let fp = null;
+  for (let i = 0; i < pages; i++) {
+    const j = await getJson(base + (fp ? '&fingerprint=' + encodeURIComponent(fp) : ''), { headers: cfg.tronKey ? { 'TRON-PRO-API-KEY': cfg.tronKey } : {} });
+    out.push(...parseTron(j, addr));
+    fp = j && j.meta && j.meta.fingerprint;
+    if (!fp || (stop && stop(out))) break;
+  }
+  return out;
 }
 async function rpc(cfg, method, params) {
   let last;
@@ -127,24 +143,36 @@ async function rpc(cfg, method, params) {
   throw last || new Error('no BSC RPC');
 }
 export const bscBlock = async cfg => parseInt(await rpc(cfg, 'eth_blockNumber', []), 16);
+// the newest block, and the newest final one (the "finalized" tag, or BSC_CONFIRMATIONS below the head)
+export async function bscHead(cfg) {
+  const latest = await bscBlock(cfg);
+  let fin = null;
+  try { const b = await rpc(cfg, 'eth_getBlockByNumber', ['finalized', false]); fin = b && parseInt(b.number, 16); } catch {}
+  return { latest, final: Number.isFinite(fin) && fin > 0 ? Math.min(fin, latest) : latest - BSC_CONFIRMATIONS };
+}
+// the USDT Transfer logs into `addr` from `fromBlock` to the newest final block, in chunks the RPCs accept
 export async function bscTransfers(cfg, addr, fromBlock) {
-  const latest = await bscBlock(cfg), to = latest - BSC_CONFIRMATIONS;
-  if (to < fromBlock) return { latest, transfers: [] };
-  const logs = await rpc(cfg, 'eth_getLogs', [{ fromBlock: '0x' + fromBlock.toString(16), toBlock: '0x' + to.toString(16), address: NETS.bep20.token, topics: [TRANSFER, null, pad32(addr)] }]);
-  return { latest, transfers: parseBscLogs(logs, addr) };
+  const { latest, final } = await bscHead(cfg), transfers = [];
+  const from = Math.max(Number.isFinite(fromBlock) ? fromBlock : 0, final - LOG_SPAN, 0);
+  for (let a = from; a <= final; a += LOG_CHUNK) {
+    const b = Math.min(final, a + LOG_CHUNK - 1);
+    const logs = await rpc(cfg, 'eth_getLogs', [{ fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16), address: NETS.bep20.token, topics: [TRANSFER, null, pad32(addr)] }]);
+    transfers.push(...parseBscLogs(logs, addr));
+  }
+  return { latest, final, transfers };
 }
 // one transaction by its ID: what it paid into `addr` (0n if nothing), and whether it is final
 export async function txPayment(cfg, net, addr, txid, sinceTs) {
   if (net === 'trc20') {
-    const all = await tronTransfers(cfg, addr, sinceTs);
-    const mine = all.filter(t => t.txid === txid.toLowerCase());
+    const id = txid.toLowerCase(), all = await tronTransfers(cfg, addr, sinceTs, 5, list => list.some(t => t.txid === id));
+    const mine = all.filter(t => t.txid === id);
     return { found: mine.length > 0, units: mine.reduce((a, t) => a + t.units, 0n), final: true, ts: mine.length ? mine[0].ts : null };
   }
   const rc = await rpc(cfg, 'eth_getTransactionReceipt', [txid]);
   if (!rc) return { found: false, units: 0n, final: false };
   if (rc.status !== '0x1') return { found: true, units: 0n, final: true, failed: true };
-  const mine = parseBscLogs(rc.logs, addr), block = parseInt(rc.blockNumber, 16), latest = await bscBlock(cfg);
-  return { found: mine.length > 0, units: mine.reduce((a, t) => a + t.units, 0n), final: latest - block >= BSC_CONFIRMATIONS, block };
+  const mine = parseBscLogs(rc.logs, addr), block = parseInt(rc.blockNumber, 16), head = await bscHead(cfg);
+  return { found: mine.length > 0, units: mine.reduce((a, t) => a + t.units, 0n), final: block <= head.final, block };
 }
 
 // ---------------------------------------------------------------- orders -----------------------------------
@@ -155,7 +183,8 @@ export const SQL = {
       plan TEXT NOT NULL, usd REAL NOT NULL, days INTEGER NOT NULL, net TEXT NOT NULL, address TEXT NOT NULL, amount TEXT NOT NULL,
       block INTEGER, status TEXT NOT NULL, created INTEGER NOT NULL, txid TEXT UNIQUE, received TEXT, paid_at INTEGER,
       user_id INTEGER, access_to INTEGER, note TEXT NOT NULL DEFAULT '', ip TEXT)`,
-    'CREATE INDEX IF NOT EXISTS orders_status ON orders (status, net, created)'
+    'CREATE INDEX IF NOT EXISTS orders_status ON orders (status, net, created)',
+    'CREATE INDEX IF NOT EXISTS orders_ip ON orders (ip, created)'
   ],
   create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14)`,
@@ -170,12 +199,20 @@ export const SQL = {
   usedTx: 'SELECT txid FROM orders WHERE txid IS NOT NULL AND net = ?1 AND created > ?2',
   // the one step that decides an order: only a pending (or expired) order is claimed, so a payment is applied once
   claim: "UPDATE orders SET status = 'paying', txid = ?2, received = ?3, paid_at = ?4 WHERE id = ?1 AND status IN ('pending', 'expired', 'review')",
+  // a second order claiming a transaction that another order already holds for the admin's check joins that check
+  dispute: "UPDATE orders SET status = 'review', note = ?2 WHERE id = ?1 AND status IN ('pending', 'expired')",
+  cancel: "UPDATE orders SET status = 'cancelled' WHERE id = ?1 AND status IN ('pending', 'expired', 'review')",
   // the password hash is needed until the account exists (an order the admin checks keeps it for the approval)
   done: "UPDATE orders SET status = ?2, user_id = ?3, access_to = ?4, note = ?5, pass = CASE WHEN ?2 = 'paid' THEN NULL ELSE pass END WHERE id = ?1",
+  // a new account's order is marked paid in the same transaction that creates the account
+  donePaidNew: "UPDATE orders SET status = 'paid', user_id = (SELECT id FROM users WHERE username = ?2), access_to = ?3, note = '', pass = NULL WHERE id = ?1",
   expire: "UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created <= ?1",
   // an order left half-applied (the database failed in between) goes to the admin's check instead of staying stuck
   unstick: "UPDATE orders SET status = 'review', note = 'interrupted while applying the payment: check the account before approving' WHERE id = ?1 AND status = 'paying' AND (paid_at IS NULL OR paid_at < ?2)",
   pendingCount: "SELECT COUNT(*) AS n FROM orders WHERE status = 'pending'",
+  // one address's orders in the last hour, and how many of them are still open (counted in the database, so the limit
+  // holds across every Worker instance)
+  byIp: "SELECT COUNT(*) AS n, COALESCE(SUM(status = 'pending'), 0) AS open FROM orders WHERE ip = ?1 AND created > ?2",
   list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note
     FROM orders WHERE (?1 = 'all' OR status = ?1) ORDER BY created DESC LIMIT ?2 OFFSET ?3`
 };
@@ -190,10 +227,14 @@ export function publicOrder(o, now) {
 }
 
 // apply a payment to its order: a new account (with the password the customer chose) or a renewal. Returns the
-// order's final status. `A` is the accounts module (worker/auth.mjs).
+// order's final status: 'paid', 'review', 'taken' (someone else applied the order first) or 'txid_used' (the
+// transaction already belongs to another order). `A` is the accounts module (worker/auth.mjs).
+// opts.approved: the admin checked the payment, so any amount is accepted.
 export async function fulfil(db, A, o, tx, now, opts = {}) {
   const n = NETS[o.net], received = fromUnits(tx.units, n.decimals);
-  const c = await db.prepare(SQL.claim).bind(o.id, tx.txid || null, received, now).run();
+  let c;
+  try { c = await db.prepare(SQL.claim).bind(o.id, tx.txid || null, received, now).run(); }
+  catch (e) { if (/UNIQUE/i.test(String(e && e.message))) return { status: 'txid_used' }; throw e; }
   if (!(c.meta && c.meta.changes === 1)) return { status: 'taken' };   // someone else applied it already
   const finish = (status, userId, accessTo, note) => db.prepare(SQL.done).bind(o.id, status, userId, accessTo, note).run().then(() => ({ status, userId, accessTo, note }));
   // a failure half-way (e.g. the database briefly unreachable) leaves the order to the admin, never stuck as 'paying'
@@ -201,20 +242,22 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
   catch (e) { return finish('review', null, null, 'interrupted: ' + String(e && e.message).slice(0, 80)); }
 }
 async function apply(db, A, o, tx, now, opts, n, received, finish) {
-  // enough paid? (the exact amount, or by transaction ID at least the plan's price less a cent)
-  if (!opts.approved && tx.units < toUnits((Math.round(o.usd * 100) - 1) / 100 + '', n.decimals) && tx.units !== toUnits(o.amount, n.decimals)) {
-    return finish('review', null, null, `received ${received} USDT, expected ${o.amount}`);
+  // only the order's exact amount pays it by itself; any other amount waits for the admin
+  if (!opts.approved && tx.units !== toUnits(o.amount, n.decimals)) {
+    return finish('review', null, null, `received ${received} USDT, expected ${o.amount}: check it is this customer's payment`);
   }
   const span = o.days * 86400;
   if (o.kind === 'new') {
     if (await db.prepare('SELECT id FROM users WHERE username = ?1').bind(o.username).first()) return finish('review', null, null, 'username taken before the payment arrived');
     if (!o.pass) return finish('review', null, null, 'no password on the order');
+    // the account's note says how it was bought and how to reach the customer (shown in the admin's account list);
+    // the account and the paid order are written in one transaction
+    const note = (`paid ${o.plan} · ${n.short} ${received} USDT` + (o.contact ? ' · ' + o.contact : '')).slice(0, 200);
     try {
-      // the account's note says how it was bought and how to reach the customer (shown in the admin's account list)
-      const note = (`paid ${o.plan} · ${n.short} ${received} USDT` + (o.contact ? ' · ' + o.contact : '')).slice(0, 200);
-      const r = await db.prepare(A.SQL.create).bind(o.username, o.pass, 'user', now + span, note, now, 0).run();
-      return finish('paid', r.meta && r.meta.last_row_id, now + span, '');
+      await db.batch([db.prepare(A.SQL.create).bind(o.username, o.pass, 'user', now + span, note, now, 0), db.prepare(SQL.donePaidNew).bind(o.id, o.username, now + span)]);
     } catch (e) { return finish('review', null, null, 'could not create the account: ' + String(e && e.message).slice(0, 80)); }
+    const u = await db.prepare('SELECT id FROM users WHERE username = ?1').bind(o.username).first();
+    return { status: 'paid', userId: u && u.id, accessTo: now + span, note: '' };
   }
   const u = await db.prepare('SELECT id, expires, disabled, role, note FROM users WHERE username = ?1').bind(o.username).first();
   if (!u) return finish('review', null, null, 'no such account to renew');
@@ -223,8 +266,9 @@ async function apply(db, A, o, tx, now, opts, n, received, finish) {
   const to = Math.max(now, u.expires) + span;
   // a contact given with a renewal is added to the account's note, unless it is there already
   const note = o.contact && !String(u.note || '').includes(o.contact) ? ((u.note ? u.note + ' · ' : '') + o.contact).slice(0, 200) : u.note || '';
-  await db.prepare('UPDATE users SET expires = ?2, trial = 0, note = ?3 WHERE id = ?1').bind(u.id, to, note).run();
-  return finish('paid', u.id, to, '');
+  // the new end date and the paid order in one transaction: a renewal is never applied twice
+  await db.batch([db.prepare('UPDATE users SET expires = ?2, trial = 0, note = ?3 WHERE id = ?1').bind(u.id, to, note), db.prepare(SQL.done).bind(o.id, 'paid', u.id, to, '')]);
+  return { status: 'paid', userId: u.id, accessTo: to, note: '' };
 }
 
 // one network: find payments for its open orders (per receiving address, in case the admin changed it), apply
@@ -237,11 +281,15 @@ export async function scan(db, A, cfg, net, now) {
   let paid = 0;
   for (const address of [...new Set(open.map(o => o.address))]) {
     const orders = open.filter(o => o.address === address);
+    // BSC: from the oldest order's block (an order without one: the last LOG_SPAN blocks)
+    const blocks = orders.map(o => o.block).filter(b => b > 0);
     const transfers = net === 'trc20' ? await tronTransfers(cfg, address, orders[0].created - 120)
-      : (await bscTransfers(cfg, address, Math.min(...orders.map(o => o.block || 0)) - 5)).transfers;
+      : (await bscTransfers(cfg, address, blocks.length === orders.length ? Math.min(...blocks) - 5 : -Infinity)).transfers;
+    // each order on its own: one that fails (e.g. its transaction was just claimed by a pasted ID) does not stop the rest
     for (const { order, tx } of matchOrders(orders, transfers, used)) {
       used.push(tx.txid);
-      if ((await fulfil(db, A, order, tx, now)).status === 'paid') paid++;
+      try { if ((await fulfil(db, A, order, tx, now)).status === 'paid') paid++; }
+      catch (e) { console.log('pay apply', order.id, e && e.message); }
     }
   }
   return paid;

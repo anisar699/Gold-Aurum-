@@ -40,12 +40,18 @@ const LOGIN_DAYS = 90;        // login records kept this long
 
 const now = () => Math.floor(Date.now() / 1000);
 
+// The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
+// row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
+// table, index or column is added.
+const SCHEMA_VERSION = 2;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
+  try { if (+(await env.DB.prepare(P.SQL.getSetting).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
   await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema, ...Pay.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
+  await env.DB.prepare(P.SQL.putSetting).bind('schema', String(SCHEMA_VERSION)).run();
   schemaReady = true;
 }
 
@@ -108,8 +114,10 @@ async function readJson(request, max = 4096) {
   throw new HttpError(400, 'Bad JSON');
 }
 // state-changing calls must come from our own pages (with SameSite=Lax cookies this closes cross-site forgery)
+// (browsers also say where a request comes from in Sec-Fetch-Site: anything but our own pages is refused)
 function sameOrigin(request, url) {
-  const o = request.headers.get('Origin');
+  const o = request.headers.get('Origin'), site = request.headers.get('Sec-Fetch-Site');
+  if (site && site !== 'same-origin' && site !== 'none') return false;
   return !o || o === url.origin;
 }
 
@@ -123,6 +131,7 @@ async function page(env, request, url, file, metas) {
     if (!r.ok) throw new Error('asset ' + file + ' ' + r.status);
     const html = await r.text();
     p = { html, headers: await pageHeaders(html, (url.protocol === 'https:' ? 'wss://' : 'ws://') + url.host) };
+    if (pages.size > 40) pages.clear();   // a few pages per host name; never grows without bound
     pages.set(key, p);
   }
   let html = p.html;
@@ -154,7 +163,12 @@ const account = u => ({ u: u.username, role: u.role, exp: u.expires == null ? nu
 const ipFails = new Map();
 function ipBlocked(ip) { const f = ipFails.get(ip); return !!(f && f.n >= 20 && f.until > Date.now()); }
 function noteIpFail(ip) {
-  if (ipFails.size > 5000) ipFails.clear();
+  // a full table drops the entries that have run out (then the oldest), never everyone's count at once
+  if (ipFails.size > 5000) {
+    const n = Date.now();
+    for (const [k, f] of ipFails) if (f.until < n) ipFails.delete(k);
+    for (const k of ipFails.keys()) { if (ipFails.size <= 4000) break; ipFails.delete(k); }
+  }
   const f = ipFails.get(ip) || { n: 0, until: 0 };
   if (f.until < Date.now()) f.n = 0;
   f.n++; f.until = Date.now() + 15 * 60000; ipFails.set(ip, f);
@@ -192,6 +206,7 @@ async function login(request, env, ctx, url) {
 
 async function logout(request, env, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  await readJson(request, 256);   // JSON only, like every other post (no cross-site form can send it)
   const w = await who(request, env);
   if (w.user) { await env.DB.prepare(A.SQL.signOutIf).bind(w.user.id, w.hash).run(); await kick(env, w.user.id, null, 'logged-out'); }
   return json({ ok: true }, 200, { 'set-cookie': A.clearCookie(url.protocol === 'https:') });
@@ -221,7 +236,8 @@ async function changePassword(request, env, url, me) {
 
 async function sessionSocket(request, env, url) {
   if (request.headers.get('Upgrade') !== 'websocket') return fail(426, 'Expected a WebSocket');
-  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  // browsers always send Origin with a WebSocket: it must be our own page
+  if (request.headers.get('Origin') !== url.origin) return fail(403, 'Wrong origin');
   const w = await who(request, env);
   if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
   const h = new Headers(request.headers); h.set('x-session', w.hash);
@@ -294,6 +310,7 @@ async function admin(request, env, url, me) {
   if (!row) return fail(404, 'No such user');
   if (mm[2] === '/logins' && m === 'GET') return json({ ok: true, logins: (await env.DB.prepare(A.SQL.logins).bind(id).all()).results });
   if (mm[2] === '/logout' && m === 'POST') {
+    await readJson(request, 256);
     await env.DB.prepare(A.SQL.signOut).bind(id).run();
     return json({ ok: true, closed: await kick(env, id, null, 'admin') });
   }
@@ -391,8 +408,12 @@ let perfMem = null;
 async function perfSummary(env) {
   if (perfMem && Date.now() - perfMem.at < 120000) return perfMem.body;
   const start = await env.DB.prepare(P.SQL.getSetting).bind('perf_start').first('v');
-  const rows = start == null ? [] : (await env.DB.prepare(P.SQL.list).bind(+start).all()).results;
-  const body = JSON.stringify(P.summary(rows, start == null ? null : +start, now()));
+  let body;
+  if (start == null) body = JSON.stringify(P.summaryOf([], [], [], null, now()));
+  else {
+    const [g, run, rec] = await env.DB.batch([P.SQL.groups, P.SQL.running, P.SQL.recent].map(q => env.DB.prepare(q).bind(+start)));
+    body = JSON.stringify(P.summaryOf(g.results, run.results, rec.results, +start, now()));
+  }
   perfMem = { at: Date.now(), body };
   return body;
 }
@@ -409,16 +430,29 @@ async function publicFile(env, url, path) {
 }
 
 // ---------------------------------------------------------------- USDT payments ----------------------------
-const payIp = new Map();   // per-isolate count of orders per address and hour
 const lastScan = new Map();   // net -> when this isolate last asked the chain
 const SCAN_MS = 15000;
+// Cloudflare Turnstile on the checkout (when TURNSTILE_SITEKEY and the TURNSTILE_SECRET secret are set): a token
+// from the widget on /pay is checked with Cloudflare before an order is made
+const turnstileKey = env => env.TURNSTILE_SITEKEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITEKEY : '';
+async function turnstileOk(env, token, ip, host) {
+  if (!turnstileKey(env)) return true;
+  if (typeof token !== 'string' || !token || token.length > 4096) return false;
+  try {
+    const r = await fetch(env.TURNSTILE_VERIFY || 'https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, ...(ip ? { remoteip: ip } : {}) }), signal: AbortSignal.timeout(FETCH_MS) });
+    const j = await r.json();
+    return !!(j && j.success && (!j.hostname || !host || j.hostname === host));
+  } catch { return false; }
+}
+const ORDERS_PER_HOUR = 10, OPEN_PER_IP = 3, OPEN_MAX = 300;
 async function payCreate(request, env, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
-  const b = await readJson(request, 2048), { ip } = client(request), t = now();
-  // up to 10 orders per address and hour (only orders made count: a typo or a taken name does not use one up)
-  let f = payIp.get(ip);
-  if (!f || f.until < Date.now()) f = { n: 0, until: Date.now() + 3600000 };
-  if (f.n >= 10) return fail(429, 'Too many orders from this network. Try again in an hour.');
+  const b = await readJson(request, 6144), { ip } = client(request), t = now();
+  // per address, counted in the database: 10 orders an hour, 3 open at a time
+  const mine = await env.DB.prepare(Pay.SQL.byIp).bind(ip, t - 3600).first();
+  if (mine && mine.open >= OPEN_PER_IP) return fail(429, 'You already have open orders. Pay one of them, or wait until they close (60 minutes).');
+  if (mine && mine.n >= ORDERS_PER_HOUR) return fail(429, 'Too many orders from this network. Try again in an hour.');
   const site = await siteSettings(env, true), pub = publicSite(site);
   if (!pub.pay.enabled) return fail(404, 'Payments are not available right now');
   const plan = site.plans[Number.isInteger(b.plan) ? b.plan : -1];
@@ -427,21 +461,23 @@ async function payCreate(request, env, url) {
   if (!net) return fail(400, 'Choose a network');
   const kind = b.kind === 'renew' ? 'renew' : 'new', name = A.cleanUsername(b.username);
   if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces)');
-  let pass = null;
-  const user = await env.DB.prepare('SELECT id, expires, disabled FROM users WHERE username = ?1').bind(name).first();
-  if (kind === 'new') {
-    const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
-    if (user || await env.DB.prepare(Pay.SQL.reserved).bind(name, t - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).first()) return fail(409, 'That username is taken. Choose another one (or renew it if it is yours).');
-    pass = await A.hashPassword(b.password);
-  } else {
-    if (!user) return fail(404, 'No account with that username. Check the spelling, or buy a new account.');
-    if (user.disabled) return fail(403, 'This account is disabled. Contact us.');
-    if (user.expires == null) return fail(400, 'This account has no expiry: nothing to renew.');
-  }
-  if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= 300) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
+  if (kind === 'new') { const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp); }
+  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+  // the checks that cost nothing come before the password's hashing
+  if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
   const taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, t - 25 * 3600).all()).results.map(r => r.amount));
   const amount = Pay.pickAmount(plan.usd, taken);
   if (!amount) return fail(503, 'Try again in a few minutes');
+  let pass = null;
+  const user = await env.DB.prepare('SELECT id, expires, disabled FROM users WHERE username = ?1').bind(name).first();
+  if (kind === 'new') {
+    if (user || await env.DB.prepare(Pay.SQL.reserved).bind(name, t - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).first()) return fail(409, 'That username is taken. Choose another one (or renew it if it is yours).');
+    pass = await A.hashPassword(b.password);
+  } else if (!user || user.disabled || user.expires == null) {
+    // one answer for "no such account", "disabled" and "no end date", so the checkout does not tell strangers which
+    // accounts exist or which are the admin's
+    return fail(404, 'That account cannot be renewed online. Check the spelling of the username' + (site.support ? ', or email ' + site.support + '.' : '.'));
+  }
   let block = null;
   if (net === 'bep20') {
     try { block = await Pay.bscBlock(Pay.chainConfig(env)); }
@@ -450,8 +486,6 @@ async function payCreate(request, env, url) {
   const id = A.randomToken(16);
   await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, plan.usd, plan.days, net,
     site.pay[net], amount, block, t, ip).run();
-  if (payIp.size > 5000) payIp.clear();
-  f.n++; payIp.set(ip, f);
   return json({ ok: true, id });
 }
 async function scanNet(env, net) {
@@ -482,15 +516,23 @@ async function payTxid(request, env, url, id) {
   if (t - o.created > Pay.TXID_HOURS * 3600) return fail(400, 'This order is too old to check automatically. Contact us with the transaction ID.');
   const txid = String(b.txid || '').trim();
   if (!Pay.validTxid(o.net, txid)) return fail(400, o.net === 'trc20' ? 'A Tron transaction ID has 64 letters and digits' : 'A BNB Smart Chain transaction ID starts with 0x and has 66 characters');
-  const norm = txid.toLowerCase();
-  if (await env.DB.prepare('SELECT 1 FROM orders WHERE txid = ?1').bind(norm).first()) return fail(409, 'That transaction was already used for an order');
+  const norm = txid.toLowerCase(), current = async () => Pay.publicOrder(await env.DB.prepare(Pay.SQL.get).bind(id).first(), t);
+  const holder = await env.DB.prepare('SELECT id, status FROM orders WHERE txid = ?1').bind(norm).first();
+  if (holder) {
+    if (holder.status !== 'review') return fail(409, 'That transaction was already used for an order');
+    // another order claims the same transfer and waits for the admin's check: this order joins that check, so the
+    // admin sees both claims (the transfer is public on the chain; only the admin can tell whose it is)
+    await env.DB.prepare(Pay.SQL.dispute).bind(o.id, `claims the same transaction as order ${holder.id} (${norm}): check which customer paid`).run();
+    return json({ ok: true, order: await current() });
+  }
   let p;
-  try { p = await Pay.txPayment(Pay.chainConfig(env), o.net, o.address, norm, o.created - 600); }
+  // Tron: only transfers made after the order (two minutes for clocks) can pay it
+  try { p = await Pay.txPayment(Pay.chainConfig(env), o.net, o.address, norm, o.created - 120); }
   catch { return fail(503, 'The network cannot be reached right now. Try again in a minute.'); }
   if (!p.found) return fail(404, 'No USDT payment to our ' + Pay.NETS[o.net].short + ' address in that transaction (yet). Check the ID and the network, or wait a minute for it to confirm.');
   if (p.failed) return fail(400, 'That transaction failed on the network');
   if (!p.final) return json({ ok: false, wait: true, error: 'Found it: waiting for confirmations. Check again in a minute.' }, 202);
-  if (o.net === 'bep20' && p.block < (o.block || 0) - 5) return fail(400, 'That payment was made before this order. Contact us with the transaction ID.');
+  if (o.net === 'bep20' ? p.block < (o.block || 0) - 5 : p.ts < o.created - 120) return fail(400, 'That payment was made before this order. Contact us with the transaction ID.');
   // exactly another order's unique amount: that order's payment (seen on the chain by anyone), applied there
   if (p.units !== Pay.toUnits(o.amount, Pay.NETS[o.net].decimals)) {
     const owner = Pay.exactOwner((await env.DB.prepare(Pay.SQL.others).bind(o.net, o.address, o.id, t - 25 * 3600).all()).results, p);
@@ -501,8 +543,10 @@ async function payTxid(request, env, url, id) {
         : 'That payment matches another order\'s amount exactly, so it belongs to that order. Check the transaction ID.');
     }
   }
-  await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t);
-  return json({ ok: true, order: Pay.publicOrder(await env.DB.prepare(Pay.SQL.get).bind(id).first(), t) });
+  // the exact amount pays the order; any other amount goes to the admin's check (Pay.fulfil)
+  const r = await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t);
+  if (r.status === 'txid_used') return fail(409, 'That transaction was already used for an order');
+  return json({ ok: true, order: await current() });
 }
 async function adminOrders(request, env, url) {
   const t = now(), m = request.method, path = url.pathname;
@@ -522,8 +566,9 @@ async function adminOrders(request, env, url) {
     o = await env.DB.prepare(Pay.SQL.get).bind(o.id).first();
   }
   if (b.action === 'cancel') {
-    if (!['pending', 'expired', 'review'].includes(o.status)) return fail(409, 'Only an open, expired or review order can be cancelled');
-    await env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?1").bind(o.id).run();
+    // only while it is still open: a payment applied a moment ago is never overwritten
+    const c = await env.DB.prepare(Pay.SQL.cancel).bind(o.id).run();
+    if (!(c.meta && c.meta.changes === 1)) return fail(409, 'Only an open, expired or review order can be cancelled (reload: it may have just been paid)');
     return json({ ok: true });
   }
   if (b.action === 'approve') {
@@ -552,7 +597,7 @@ async function route(request, env, ctx) {
     if (po && !po[2] && m === 'GET') return payStatus(env, po[1]);
     if (po && po[2] && m === 'POST') return payTxid(request, env, url, po[1]);
     const w = await who(request, env);
-    if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user) }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
+    if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user), now: now() }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (path === '/api/history' && m === 'GET') return history(url, env, ctx);
     if (path === '/api/account/password' && m === 'POST') return changePassword(request, env, url, w.user);
@@ -574,7 +619,7 @@ async function route(request, env, ctx) {
   if (path === '/performance') return page(env, request, url, 'perf.html', { 'aurum-site': publicSite(await siteSettings(env)) });
   // the USDT checkout (public; a signed-in customer renews their own account)
   if (path === '/pay' || /^\/pay\/[A-Za-z0-9_-]{22}$/.test(path)) {
-    const w = await who(request, env), metas = { 'aurum-site': publicSite(await siteSettings(env)) };
+    const w = await who(request, env), metas = { 'aurum-site': { ...publicSite(await siteSettings(env)), turnstile: turnstileKey(env) } };
     if (w.user) metas['aurum-account'] = account(w.user);
     return page(env, request, url, 'pay.html', metas);
   }
@@ -617,9 +662,12 @@ export default {
       const report = await collect(env, null, daily);
       if (daily) await env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400).run();
       // the performance record, one mode per call (each call is its own invocation with its own CPU budget)
+      // (a call that fails on its way, e.g. "Network connection lost", is tried once more)
       for (const mode of ['scalp', 'intraday']) {
-        try { report['perf-' + mode] = await env.PERF.get(env.PERF.idFromName('perf')).track(mode); }
-        catch (e) { report['perf-' + mode] = 'error: ' + (e && e.message); }
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try { report['perf-' + mode] = await env.PERF.get(env.PERF.idFromName('perf')).track(mode); break; }
+          catch (e) { report['perf-' + mode] = 'error: ' + (e && e.message); if (!attempt) await new Promise(r => setTimeout(r, 500)); }
+        }
       }
       // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
       for (const net of ['trc20', 'bep20']) {

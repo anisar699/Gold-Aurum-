@@ -39,8 +39,9 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
     await p.route(/biquote\.io\/api\//, r => { const k = KEYS[new URL(r.request().url()).searchParams.get('interval')]; return r.fulfill({ json: k ? { bars: snapshot.candles[k] } : snapshot.quote, headers: { 'Access-Control-Allow-Origin': '*' } }); });
     await p.routeWebSocket(/biquote\.io/, ws => ws.onMessage(m => { const o = JSON.parse(String(m).slice(0, -1)); if (o.protocol) ws.send(frame({})); }));
-    await p.routeWebSocket(/\/api\/session\/ws$/, ws => { sockets.push(ws); if (opts.refuse) ws.close({ code: 1006 }); else ws.onMessage(m => { if (m === 'ping') ws.send('pong'); }); });
-    await p.route('**/api/session', r => { calls.push('session'); return r.fulfill({ status: opts.refuse ? 401 : 200, json: opts.refuse ? { ok: false, reason: opts.refuse } : opts.session || { ok: true } }); });
+    await p.routeWebSocket(/\/api\/session\/ws$/, ws => { sockets.push(ws); if (opts.refuse) ws.close({ code: 1006 }); else ws.onMessage(m => { calls.push('ws:' + m); if (m === 'ping') ws.send('pong'); }); });
+    await p.route('**/api/session', r => { calls.push('session'); if (opts.sessionAbort) return r.abort();
+      return r.fulfill({ status: opts.refuse ? 401 : opts.sessionStatus || 200, json: opts.refuse ? { ok: false, reason: opts.refuse } : opts.session || { ok: true } }); });
     await p.route('**/api/logout', r => { calls.push('logout:' + r.request().method()); return r.fulfill({ json: { ok: true } }); });
     await p.route('**/api/account/password', r => { const b = JSON.parse(r.request().postData() || '{}'); calls.push('password:' + b.current + '>' + b.password);
       return r.fulfill(b.current === 'right-pass' ? { json: { ok: true } } : { status: 403, json: { ok: false, error: 'Your current password is not right' } }); });
@@ -57,6 +58,12 @@ const frame = m => JSON.stringify(m) + '\x1e';
     brief: !document.getElementById('briefWrap').hidden, install: !document.getElementById('installWrap').hidden }));
   ok('the status bar shows the account and its access date; no Admin link or Daily brief for a user; Install appears only when the browser offers it',
     /Signed in as sara · access until \d+ \w+ \d{4}/.test(bar.text) && !bar.admin && !bar.brief && !bar.install && U.sockets.length === 1, { bar, sockets: U.sockets.length });
+  // back to the tab: an open socket is pinged at once (a half-open link is found in 15 s, not 45 s)
+  await U.p.waitForTimeout(300);
+  const pings0 = U.calls.filter(c => c === 'ws:ping').length;
+  await U.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await U.p.waitForTimeout(500);
+  ok('coming back to the tab pings the session socket at once', U.calls.filter(c => c === 'ws:ping').length === pings0 + 1, U.calls);
   const sb = await U.p.evaluate(() => { const r = document.querySelector('.statusbar').getBoundingClientRect(), a = document.getElementById('signOut').getBoundingClientRect();
     return { top: Math.round(r.top), h: Math.round(r.height), bottom: Math.round(r.bottom), vh: innerHeight, signOut: Math.round(a.bottom), banner: !document.getElementById('renewBanner').hidden }; });
   ok('the status bar (account, Renew, Password, Sign out) is fully inside the window when no notice is shown; no renewal reminder 40 days ahead',
@@ -99,10 +106,20 @@ const frame = m => JSON.stringify(m) + '\x1e';
   await R.ctx.close();
 
   // the access date has passed
-  const E = await open({ u: 'sara', role: 'user', exp: Math.floor(Date.now() / 1000) - 60 });
+  const E = await open({ u: 'sara', role: 'user', exp: Math.floor(Date.now() / 1000) - 60 }, { sessionStatus: 401, session: { ok: false, reason: 'expired' } });
   await E.p.waitForURL(/\/login\?r=expired$/, { timeout: 8000 }).catch(() => {});
-  ok('an access date in the past signs the page out', /\/login\?r=expired$/.test(E.p.url()) && E.calls.includes('session'), { url: E.p.url(), calls: E.calls });
+  ok('an access date in the past: the page asks the server and signs out with its reason', /\/login\?r=expired$/.test(E.p.url()) && E.calls.includes('session'), { url: E.p.url(), calls: E.calls });
   await E.ctx.close();
+  // this device's clock runs 5 minutes ahead: the server says 4 minutes are left, so the page stays
+  const cnow = Math.floor(Date.now() / 1000);
+  const SK = await open({ u: 'sara', role: 'user', exp: cnow - 60 }, { session: { ok: true, account: { u: 'sara', role: 'user', exp: cnow - 60 }, now: cnow - 300 } });
+  await SK.p.waitForTimeout(2500);
+  // no answer from the server (offline for a moment): the page stays and asks again later
+  const NF = await open({ u: 'sara', role: 'user', exp: cnow - 60 }, { sessionAbort: true });
+  await NF.p.waitForTimeout(2500);
+  ok('a device clock running ahead, or no answer from the server, does not sign the page out early',
+    new URL(SK.p.url()).pathname === '/' && SK.calls.includes('session') && new URL(NF.p.url()).pathname === '/' && NF.calls.includes('session'), { sk: SK.p.url(), nf: NF.p.url() });
+  await SK.ctx.close(); await NF.ctx.close();
   // ...unless the account was renewed meanwhile (paid in another tab): the page keeps running with the new date
   const renewed = Math.floor(Date.now() / 1000) + 30 * 86400;
   const RN = await open({ u: 'sara', role: 'user', exp: Math.floor(Date.now() / 1000) - 60 }, { session: { ok: true, account: { u: 'sara', role: 'user', exp: renewed } } });

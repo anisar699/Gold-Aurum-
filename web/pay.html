@@ -99,6 +99,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (max-width: 520px) { .addr { grid-template-columns: 1fr; } .qr { margin: 0 auto; } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.ts { margin: 0 0 12px; min-height: 65px; }
 </style>
 </head>
 <body>
@@ -132,6 +133,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       <div class="choices" id="nets"></div>
       <p class="note">Send USDT only, on the network you choose here. Coins sent on another network or another token are lost.</p>
     </div>
+    <div id="ts" class="ts" hidden></div>
     <button class="btn gold block" id="go" type="submit">Continue to payment</button>
     <p class="note" id="resume" hidden></p>
   </form>
@@ -167,7 +169,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     <div class="card" id="txBox">
       <details id="txDetails">
         <summary id="txSummary">Paid, but it was not detected? Paste your transaction ID</summary>
-        <p class="note">Some exchanges take their fee from the amount, so a slightly different amount arrives. Paste the transaction ID (TxID or hash) from your wallet or exchange and we check that transaction directly.</p>
+        <p class="note">Paste the transaction ID (TxID or hash) from your wallet or exchange and we check that transaction directly. The exact amount opens your account at once. A different amount (for example an exchange took its fee from it) is checked by us by hand, usually within a few hours.</p>
         <label class="f" style="margin-top:10px"><span>Transaction ID</span><input type="text" id="txid" spellcheck="false" autocomplete="off" placeholder="e.g. 7c6ac5bd… or 0xca3ea0…"></label>
         <button class="btn" type="button" id="txGo">Check this transaction</button>
       </details>
@@ -238,6 +240,23 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     if (k === 'renew' && acct) { $('user').value = acct.u; $('user').readOnly = true; } else { $('user').readOnly = false; if (k === 'new' && acct && $('user').value === acct.u) $('user').value = ''; }
   }
   Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.addEventListener('click', function () { setKind(b.dataset.kind); }); });
+
+  // Cloudflare Turnstile (when the site has it): a check that a person, not a script, makes the order
+  var tsToken = null, tsId = null;
+  function tsReset() { tsToken = null; try { if (window.turnstile && tsId != null) window.turnstile.reset(tsId); } catch (e) {} }
+  if (site.turnstile && site.pay && site.pay.enabled && !/^\/pay\/[A-Za-z0-9_-]{22}$/.test(location.pathname)) {
+    $('ts').hidden = false;
+    window.onTurnstileReady = function () {
+      try {
+        tsId = window.turnstile.render('#ts', { sitekey: site.turnstile, action: 'order', theme: 'dark',
+          callback: function (t) { tsToken = t; }, 'expired-callback': function () { tsToken = null; }, 'error-callback': function () { tsToken = null; } });
+      } catch (e) {}
+    };
+    var tss = document.createElement('script');
+    tss.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileReady';
+    tss.async = true; tss.defer = true;
+    document.head.appendChild(tss);
+  }
   if (q.get('u')) $('user').value = q.get('u');
   setKind(q.get('renew') || acct ? 'renew' : 'new');
 
@@ -250,10 +269,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       if ($('pass').value.length < 8) return say($('msg'), 'The password needs at least 8 characters.');
       if ($('pass').value !== $('pass2').value) return say($('msg'), 'The two passwords differ.');
     }
+    if (site.turnstile && !tsToken) return say($('msg'), window.turnstile ? 'Wait a moment for the security check above to finish.' : 'The security check could not load. Check the connection or any content blocker, then reload.');
     $('go').disabled = true; say($('msg'), '');
-    api('POST', '/api/pay/order', { plan: +plan.value, net: net.value, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim() })
+    api('POST', '/api/pay/order', { plan: +plan.value, net: net.value, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), turnstile: tsToken || undefined })
       .then(function (j) {
         $('go').disabled = false;
+        tsReset();   // a token works once
         if (!j.ok) return say($('msg'), j.error || 'Could not start the order.');
         try { localStorage.setItem('xauusd.order', j.id); } catch (x) {}
         $('pass').value = ''; $('pass2').value = '';
@@ -264,7 +285,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
   // an order still open on this device
   try {
     var last = localStorage.getItem('xauusd.order');
-    if (last && /^\/pay\/?$/.test(location.pathname)) {
+    if (last && /^[A-Za-z0-9_-]{22}$/.test(last) && /^\/pay\/?$/.test(location.pathname)) {
       $('resume').hidden = false;
       $('resume').appendChild(document.createTextNode('You have an order on this device: '));
       $('resume').appendChild(el('a', { href: '/pay/' + last, text: 'open it' }));
@@ -284,7 +305,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       if (!j.ok) { say($('omsg'), j.error || 'Could not load the order.'); return; }
       show(j.order);
     }).then(function () {
-      if (cur && cur.status === 'pending') pollT = setTimeout(function () { if (!document.hidden) refresh(cur.id); else pollT = null; }, 15000);
+      // every 15 s for the first 10 minutes of the order, then every 30 s
+      if (cur && cur.status === 'pending') pollT = setTimeout(function () { if (!document.hidden) refresh(cur.id); else pollT = null; }, cur.now - cur.created < 600 ? 15000 : 30000);
     });
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && cur && cur.status === 'pending' && !pollT) refresh(cur.id); });

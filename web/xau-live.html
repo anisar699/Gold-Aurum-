@@ -3980,21 +3980,37 @@ details.sa-more summary:hover { color: var(--fg); }
         check().then(function (s) { if (s !== 'ended') later(); });
       };
     }
-    // the access period: at its end the page signs out (the server refuses the session from then on anyway),
-    // unless the account was renewed meanwhile (e.g. paid in another tab): then the new end date applies
-    if (ACCOUNT.exp) (function arm() {
-      var ms = ACCOUNT.exp * 1000 - Date.now();
-      if (ms > 0) { setTimeout(arm, Math.min(ms, 2e9)); return; }
-      fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
-        var a = j && j.ok && j.account;
-        if (a && (a.exp == null || a.exp * 1000 > Date.now())) {
-          ACCOUNT.exp = a.exp; ACCOUNT.trial = !!a.trial; showExp(); renewCheck();
-          if (a.exp == null) { $('acctExp').textContent = ''; $('renewWrap').hidden = true; } else arm();
-        } else end((j && j.reason) || 'expired');
-      }, function () { end('expired'); });
+    // the access period: at its end the page asks the server, whose clock decides (this device's clock may run ahead):
+    // - refused (expired, or anything else): the page signs out with the server's reason;
+    // - still valid (e.g. renewed meanwhile in another tab): the new end date applies, timed by the server's clock;
+    // - no answer: asked again in 30 s (the server refuses an expired session's data meanwhile anyway)
+    var armT = null;
+    if (ACCOUNT.exp) (function arm(wait) {
+      clearTimeout(armT);
+      var ms = wait != null ? wait : ACCOUNT.exp * 1000 - Date.now();
+      if (ms > 0) { armT = setTimeout(function () { arm(); }, Math.min(ms, 2e9)); return; }
+      fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+        return r.json().then(function (j) { return { status: r.status, j: j }; }, function () { return { status: r.status, j: null }; });
+      }).then(function (x) {
+        var j = x.j, a = j && j.ok && j.account;
+        if (x.status === 401) { end((j && j.reason) || 'expired'); return; }
+        if (!a) { arm(30000); return; }
+        ACCOUNT.exp = a.exp; ACCOUNT.trial = !!a.trial; showExp(); renewCheck();
+        if (a.exp == null) { $('acctExp').textContent = ''; $('renewWrap').hidden = true; return; }
+        var left = typeof j.now === 'number' ? a.exp - j.now : a.exp - Date.now() / 1000;
+        arm(Math.max(5000, left * 1000));
+      }, function () { arm(30000); });
     })();
-    // back from sleep or a hidden tab: a socket that died meanwhile is noticed at once
-    document.addEventListener('visibilitychange', function () { if (!document.hidden && !ended && (!ws || ws.readyState > 1)) { tries = 0; open(); } });
+    // back from sleep or a hidden tab: a socket that died meanwhile is noticed at once (one that looks open is pinged now,
+    // so a half-open link closes within 15 s instead of waiting for the next 30 s ping)
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || ended) return;
+      if (!ws || ws.readyState > 1) { tries = 0; open(); return; }
+      if (ws.readyState === 1) {
+        try { ws.send('ping'); } catch (e) {}
+        clearTimeout(waitT); waitT = setTimeout(function () { try { ws.close(); } catch (e) {} }, 15000);
+      }
+    });
     open();
 
     // ---- the access ends soon: a reminder with the way to renew, from 3 days before ("×" hides it until tomorrow) ----

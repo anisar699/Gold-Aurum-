@@ -23,7 +23,9 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionHub"] }, { "tag": "v2", "new_sqlite_classes": ["PerfHub"] }],
   "triggers": { "crons": ["*/15 * * * *"] },
   // the main address: the workers.dev address and www. send page visits here (the domains are attached to this Worker
-  // in the dashboard: Settings, Domains & Routes)
-  "vars": { "CANONICAL_HOST": "xauusdterminal.com" },
+  // in the dashboard: Settings, Domains & Routes).
+  // TURNSTILE_SITEKEY: the checkout's Cloudflare Turnstile widget (public); its secret is the Worker secret
+  // TURNSTILE_SECRET. Without the secret the checkout works without the check.
+  "vars": { "CANONICAL_HOST": "xauusdterminal.com", "TURNSTILE_SITEKEY": "0x4AAAAAAGcPyg2SobGYJUYj" },
   "observability": { "enabled": true }
 }

@@ -9,15 +9,28 @@ export const ENGINE_FUNCTIONS = ['clamp', 'tradingDay', 'tradingWeek', 'mergeSun
   'saSize', 'saTrack', 'saGrade', 'saStats', 'saRun', 'saFreeze'];
 export const ENGINE_CONSTS = ['LEVS', 'MMR', 'SA_TYPES', 'SA_TAGS'];
 
+// One function's source: from "  function name(" to its closing brace. Braces inside strings and comments are
+// skipped, and the end found must be where the page's layout puts it (the end of a one-line function, or a line that
+// is just "  }"), so a change that confuses the copy stops the build with a clear message instead of shipping a broken
+// engine. build_site.mjs then imports the generated module and checks every function is there.
 function grab(src, name) {
-  const i = src.indexOf('  function ' + name + '(');
-  if (i < 0) throw new Error('engine: function not found in the page: ' + name);
-  let d = 0; const j = src.indexOf('{', i);
-  for (let k = j; k < src.length; k++) {
-    if (src[k] === '{') d++;
-    else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); }
+  const i = src.indexOf('\n  function ' + name + '(') + 1;
+  if (i < 1) throw new Error('engine: function not found in the page: ' + name);
+  let d = 0, k = src.indexOf('{', src.indexOf(')', i));
+  for (; k < src.length; k++) {
+    const c = src[k], n = src[k + 1];
+    if (c === '/' && n === '/') { k = src.indexOf('\n', k); continue; }
+    if (c === '/' && n === '*') { k = src.indexOf('*/', k + 2) + 1; continue; }
+    if (c === "'" || c === '"' || c === '`') { for (k++; k < src.length && src[k] !== c; k++) if (src[k] === '\\') k++; continue; }
+    if (c === '{') d++;
+    else if (c === '}' && !--d) break;
   }
-  throw new Error('engine: unbalanced braces in ' + name);
+  if (d) throw new Error('engine: unbalanced braces in ' + name);
+  const lineStart = src.lastIndexOf('\n', k) + 1, oneLine = lineStart === i, after = src[k + 1];
+  if (!(oneLine || src.slice(lineStart, k + 1) === '  }') || !(after === '\n' || after === '\r' || after === undefined)) {
+    throw new Error('engine: the end of ' + name + ' is not where expected (keep it closing with "  }" on its own line)');
+  }
+  return src.slice(i, k + 1);
 }
 
 export function engineModule(src) {

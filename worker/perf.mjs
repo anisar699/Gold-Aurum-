@@ -28,7 +28,16 @@ export const SQL = {
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
     ON CONFLICT (id) DO UPDATE SET status = excluded.status, r = excluded.r, done = excluded.done, filled = excluded.filled,
       exit_t = excluded.exit_t, rec = excluded.rec, updated = excluded.updated`,
-  list: 'SELECT mode, type, d, tf, sig, entry, sl, tp1, tp2, tp3, grade, status, r, done, filled, exit_t FROM perf WHERE sig >= ?1 ORDER BY sig DESC LIMIT 1000'
+  // the public summary, worked out in the database over every setup since the start (no row limit): totals per mode
+  // and type of the finished trades, the setups still running per mode, and the latest 30 finished trades
+  groups: `SELECT mode, type, COUNT(*) AS n,
+      SUM(CASE WHEN status GLOB 'TP*' OR (status = 'BE' AND r > 0) THEN 1 ELSE 0 END) AS tp1,
+      SUM(r) AS total, SUM(CASE WHEN r > 0 THEN r ELSE 0 END) AS win, SUM(CASE WHEN r < 0 THEN -r ELSE 0 END) AS loss,
+      SUM(CASE WHEN r > 0 THEN 1 ELSE 0 END) AS wins, SUM(CASE WHEN r < 0 THEN 1 ELSE 0 END) AS losses
+    FROM perf WHERE sig >= ?1 AND done != 0 AND filled != 0 GROUP BY mode, type`,
+  running: 'SELECT mode, COUNT(*) AS n FROM perf WHERE sig >= ?1 AND done = 0 GROUP BY mode',
+  recent: `SELECT mode, type, d, tf, sig, entry, sl, tp1, grade, status, r, exit_t FROM perf
+    WHERE sig >= ?1 AND done != 0 AND filled != 0 ORDER BY sig DESC LIMIT 30`
 };
 
 // candles of one stored snapshot (biquote shape) -> the engine's closed rows, oldest first
@@ -94,21 +103,36 @@ export async function trackMode(db, E, modeId, zc, now) {
 
 // the public summary: overall, per mode, per mode and type; recent finished trades (no open setups: those are
 // for signed-in users)
-function agg(rows) {
-  const t = rows.filter(r => r.done && r.filled), n = t.length;
-  const win = t.reduce((a, r) => a + Math.max(0, r.r), 0), loss = -t.reduce((a, r) => a + Math.min(0, r.r), 0);
-  const tp1 = t.filter(r => /^TP/.test(r.status) || (r.status === 'BE' && r.r > 0)).length;
-  return { n, tp1, tp1Rate: n ? tp1 / n : null, totalR: +t.reduce((a, r) => a + r.r, 0).toFixed(2), avgR: n ? +(t.reduce((a, r) => a + r.r, 0) / n).toFixed(3) : null,
-    pf: loss ? +(win / loss).toFixed(2) : null, wins: t.filter(r => r.r > 0).length, losses: t.filter(r => r.r < 0).length };
+const ZERO = { n: 0, tp1: 0, total: 0, win: 0, loss: 0, wins: 0, losses: 0 };
+const plus = (a, b) => ({ n: a.n + (b.n || 0), tp1: a.tp1 + (b.tp1 || 0), total: a.total + (b.total || 0), win: a.win + (b.win || 0),
+  loss: a.loss + (b.loss || 0), wins: a.wins + (b.wins || 0), losses: a.losses + (b.losses || 0) });
+function agg(g) {
+  const n = g.n;
+  return { n, tp1: g.tp1, tp1Rate: n ? g.tp1 / n : null, totalR: +g.total.toFixed(2), avgR: n ? +(g.total / n).toFixed(3) : null,
+    pf: g.loss ? +(g.win / g.loss).toFixed(2) : null, wins: g.wins, losses: g.losses };
 }
-export function summary(rows, start, now) {
-  const modes = {};
+// groups (the SQL `groups` rows), running setups per mode, the latest finished trades -> the public summary
+export function summaryOf(groups, running, recentRows, start, now) {
+  const sum = list => list.reduce(plus, ZERO), modes = {};
   for (const mode of ['scalp', 'intraday']) {
-    const R = rows.filter(r => r.mode === mode), types = {};
-    for (const ty of ['A', 'B', 'C']) types[ty] = agg(R.filter(r => r.type === ty));
-    modes[mode] = { ...agg(R), types, open: R.filter(r => !r.done).length };
+    const G = groups.filter(g => g.mode === mode), types = {};
+    for (const ty of ['A', 'B', 'C']) types[ty] = agg(sum(G.filter(g => g.type === ty)));
+    const op = running.find(x => x.mode === mode);
+    modes[mode] = { ...agg(sum(G)), types, open: op ? op.n : 0 };
   }
-  const recent = rows.filter(r => r.done && r.filled).slice(0, 30).map(r => ({ mode: r.mode, type: r.type, d: r.d, tf: r.tf, sig: r.sig, entry: r.entry, sl: r.sl,
+  const recent = recentRows.slice(0, 30).map(r => ({ mode: r.mode, type: r.type, d: r.d, tf: r.tf, sig: r.sig, entry: r.entry, sl: r.sl,
     tp1: r.tp1, grade: r.grade, status: r.status, r: +(+r.r).toFixed(2), exit: r.exit_t }));
-  return { start, updated: now, all: agg(rows), modes, recent, settings: { spread: 0.25, split: [50, 30, 20], breakeven: true, types: ['A', 'B', 'C'] } };
+  return { start, updated: now, all: agg(sum(groups)), modes, recent, settings: { spread: 0.25, split: [50, 30, 20], breakeven: true, types: ['A', 'B', 'C'] } };
+}
+// the same from plain rows (newest first), as the SQL would group them
+export function summary(rows, start, now) {
+  const fin = rows.filter(r => r.done && r.filled), groups = [], key = {};
+  for (const r of fin) {
+    const k = r.mode + '|' + r.type;
+    if (!key[k]) groups.push(key[k] = { mode: r.mode, type: r.type, ...ZERO });
+    key[k] = Object.assign(key[k], plus(key[k], { n: 1, tp1: /^TP/.test(r.status) || (r.status === 'BE' && r.r > 0) ? 1 : 0, total: r.r,
+      win: Math.max(0, r.r), loss: -Math.min(0, r.r), wins: r.r > 0 ? 1 : 0, losses: r.r < 0 ? 1 : 0 }));
+  }
+  const running = ['scalp', 'intraday'].map(m => ({ mode: m, n: rows.filter(r => r.mode === m && !r.done).length }));
+  return summaryOf(groups, running, fin, start, now);
 }

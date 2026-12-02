@@ -44,11 +44,18 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
         const j = JSON.parse(body), p = j.params || [];
         let result = null;
         if (j.method === 'eth_blockNumber') result = '0x' + chain.block.toString(16);
+        if (j.method === 'eth_getBlockByNumber' && p[0] === 'finalized') result = { number: '0x' + (chain.block - 2).toString(16) };
         if (j.method === 'eth_getLogs') { const f = p[0], lo = parseInt(f.fromBlock, 16), hi = parseInt(f.toBlock, 16);
           result = chain.logs.filter(l => l.topics[2] === f.topics[2].toLowerCase() && parseInt(l.blockNumber, 16) >= lo && parseInt(l.blockNumber, 16) <= hi); }
         if (j.method === 'eth_getTransactionReceipt') { const l = chain.logs.filter(x => x.transactionHash === p[0]); result = l.length ? { status: '0x1', blockNumber: l[0].blockNumber, logs: l } : null; }
         r.end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result }));
       });
+      return;
+    }
+    // a stand-in for Cloudflare Turnstile's siteverify: only the token "good-token" with the test secret passes
+    if (u.pathname === '/turnstile') {
+      let body = ''; q.on('data', d => body += d); q.on('end', () => { const f = new URLSearchParams(body);
+        r.end(JSON.stringify({ success: f.get('secret') === 'test-secret' && f.get('response') === 'good-token', hostname: '127.0.0.1' })); });
       return;
     }
     const k = KEYS[u.searchParams.get('interval')];
@@ -63,7 +70,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-d1-'));
   const dev = spawn('npx', ['-y', 'wrangler@4', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', state,
     '--var', 'BIQUOTE:http://127.0.0.1:' + mock.address().port + '/api', '--var', 'SETUP_TOKEN:' + SETUP,
-    '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc',
+    '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = ''; dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   // requests as a browser on the site would send them (same Origin), with an optional session cookie
   const get = async (p, cookie, opts = {}) => {
@@ -196,7 +204,11 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       (await get('/pay')).status === 200);
 
     // ---- USDT payments ----
-    const payOrder = async (body, cookie) => { const r = await post('/api/pay/order', { plan: 0, ...body }, cookie); return r; };
+    const payOrder = async (body, cookie) => { const r = await post('/api/pay/order', { plan: 0, turnstile: 'good-token', ...body }, cookie); return r; };
+    const noTs = await post('/api/pay/order', { plan: 0, net: 'trc20', kind: 'new', username: 'tsuser', password: 'tsuser-pass-1' });
+    const badTs = await payOrder({ net: 'trc20', kind: 'new', username: 'tsuser', password: 'tsuser-pass-1', turnstile: 'bad-token' });
+    ok('an order needs a passed Turnstile check (none, or a failed one, is refused); the checkout page gets the site key',
+      noTs.status === 403 && noTs.json.turnstile === true && badTs.status === 403 && /&quot;turnstile&quot;:&quot;0x4AAAAAAGcPyg2SobGYJUYj&quot;/.test((await get('/pay')).text), { noTs: noTs.json, badTs: badTs.json });
     const payStat = async id => (await get('/api/pay/order/' + id)).json.order;
     const tronUnits = a => BigInt(Math.round(parseFloat(a) * 1e6)), bscUnits = a => BigInt(Math.round(parseFloat(a) * 1e4)) * 10n ** 14n;
     const po1 = await payOrder({ net: 'trc20', kind: 'new', username: 'cust1', password: 'cust1-password', contact: 'cust1@example.com' });
@@ -205,6 +217,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('the order page sees the amount, address and timer', ps1.status === 'pending' && /^10\.0\d{3}$/.test(ps1.amount) && ps1.address === TRON && ps1.closes - ps1.created === 3600 && !('pass' in ps1), ps1);
     ok('the same username cannot be ordered twice, nor an existing one', (await payOrder({ net: 'trc20', kind: 'new', username: 'cust1', password: 'cust1-password' })).status === 409 &&
       (await payOrder({ net: 'trc20', kind: 'new', username: 'boss', password: 'cust1-password' })).status === 409);
+    const rnNo = await payOrder({ net: 'trc20', kind: 'renew', username: 'nobody1' }), rnAdmin = await payOrder({ net: 'trc20', kind: 'renew', username: 'boss' });
+    ok('a renewal of a missing account and of an account without an end date (the admin) get the same answer', rnNo.status === 404 && rnAdmin.status === 404 && rnNo.json.error === rnAdmin.json.error, { rnNo: rnNo.json, rnAdmin: rnAdmin.json });
     ok('a renewal needs an existing account; a short password is refused; payments need same-origin JSON', (await payOrder({ net: 'trc20', kind: 'renew', username: 'nobody1' })).status === 404 &&
       (await payOrder({ net: 'trc20', kind: 'new', username: 'cust9', password: 'short' })).status === 400 &&
       (await post('/api/pay/order', { plan: 0, net: 'trc20', kind: 'new', username: 'cust8', password: 'cust8-password' }, null, { origin: 'https://evil.example' })).status === 403);
@@ -228,11 +242,17 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     payTron(9500000n, 'c3'.repeat(32));
     const pt3 = await post('/api/pay/order/' + po3.json.id + '/txid', { txid: 'C3'.repeat(32) });
     ok('a transaction ID paying less than the plan goes to the admin to check', pt3.json.ok && pt3.json.order.status === 'review' && pt3.json.order.received === '9.5', pt3.json);
+    // someone else pastes the same transaction into their order: that claim joins the admin's check too
+    const po3b = await payOrder({ net: 'trc20', kind: 'new', username: 'cust2b', password: 'cust2b-password' });
+    const pd = await post('/api/pay/order/' + po3b.json.id + '/txid', { txid: 'c3'.repeat(32) });
+    ok('a second claim on a transaction under review goes to the admin as well (both claims visible)', pd.json.ok && pd.json.order.status === 'review', pd.json);
     const pol = (await get('/api/admin/orders?status=review', A)).json;
-    ok('the admin sees it among the orders to check; a user cannot see orders', pol.orders.length === 1 && pol.orders[0].username === 'cust2' && /received 9\.5/.test(pol.orders[0].note) &&
-      (await get('/api/admin/orders', T1)).status === 403, pol.orders[0]);
+    ok('the admin sees them among the orders to check; a user cannot see orders', pol.orders.length === 2 && pol.orders.some(o => o.username === 'cust2' && /received 9\.5/.test(o.note)) &&
+      pol.orders.some(o => o.username === 'cust2b' && /claims the same transaction as order/.test(o.note)) && (await get('/api/admin/orders', T1)).status === 403, pol.orders);
     const pap = await post('/api/admin/orders/' + po3.json.id, { action: 'approve' }, A);
     ok('the admin approves it: the account is created with the customer\'s password', pap.json.ok && (await post('/api/login', { username: 'cust2', password: 'cust2-password' })).status === 200, pap.json);
+    ok('the admin cancels the other claim; a paid order cannot be cancelled', (await post('/api/admin/orders/' + po3b.json.id, { action: 'cancel' }, A)).status === 200 &&
+      (await post('/api/admin/orders/' + po3.json.id, { action: 'cancel' }, A)).status === 409);
     const po4 = await payOrder({ net: 'trc20', kind: 'new', username: 'cust3', password: 'cust3-password' });
     ok('a transaction already used for an order is refused; a malformed ID too', (await post('/api/pay/order/' + po4.json.id + '/txid', { txid: 'c3'.repeat(32) })).status === 409 &&
       (await post('/api/pay/order/' + po4.json.id + '/txid', { txid: '0x' + 'c3'.repeat(32) })).status === 400);
@@ -312,6 +332,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const cctx = await browser.newContext({ viewport: { width: 420, height: 900 } }), cpg = await cctx.newPage(), perr = [];
     cpg.on('pageerror', e => perr.push(e.message));
     await cctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+    await cctx.route(/challenges\.cloudflare\.com\/turnstile/, r => r.fulfill({ contentType: 'application/javascript',
+      body: 'window.turnstile={render:function(el,o){setTimeout(function(){o.callback("good-token")},50);return "w1"},reset:function(){}};window.onTurnstileReady&&window.onTurnstileReady();' }));
     await cctx.route(/qrcode-generator/, r => r.fulfill({ contentType: 'application/javascript', body: 'window.qrcode=function(){return{addData:function(){},make:function(){},createDataURL:function(){return "data:image/gif;base64,R0lGODlhAQABAAAAACw="}}}' }));
     await cpg.goto(base + '/pay');
     await cpg.fill('#user', 'webbuyer'); await cpg.fill('#pass', 'webbuyer-pass'); await cpg.fill('#pass2', 'webbuyer-pass');
@@ -323,6 +345,23 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const ready = await cpg.waitForFunction(() => !document.getElementById('paidBox').hidden && /ready/.test(document.getElementById('paidTitle').textContent), null, { timeout: 45000 }).then(() => true, () => false);
     ok('in a browser: the checkout shows the amount and address, and after the payment the account is ready (no reload)', ready && shown.addr === TRON && /^\/pay\/[A-Za-z0-9_-]{22}$/.test(shown.url) &&
       /^\d+:\d\d$/.test(shown.timer) && (await post('/api/login', { username: 'webbuyer', password: 'webbuyer-pass' })).status === 200 && perr.length === 0, { shown, perr });
+    // one address: at most 3 open orders at a time (counted in the database, so every Worker instance agrees)
+    const lim1 = await payOrder({ net: 'trc20', kind: 'new', username: 'limit1', password: 'limit1-password' });
+    const lim2 = await payOrder({ net: 'trc20', kind: 'new', username: 'limit2', password: 'limit2-password' });
+    const lim3 = await payOrder({ net: 'trc20', kind: 'new', username: 'limit3', password: 'limit3-password' });
+    ok('one address can hold 3 open orders; the next is refused until one closes', lim1.status === 200 && lim2.status === 200 && lim3.status === 429 && /open orders/.test(lim3.json.error), { lim1: lim1.json, lim3: lim3.json });
+    // requests marked by the browser as coming from another site are refused even with our Origin; posts must be JSON
+    const sfs = await post('/api/logout', {}, null, { 'sec-fetch-site': 'cross-site' });
+    const formLogout = await get('/api/logout', null, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=1' });
+    const ses = (await get('/api/session', (await post('/api/login', { username: 'webbuyer', password: 'webbuyer-pass' })).cookie)).json;
+    ok('Sec-Fetch-Site cross-site is refused; sign-out takes JSON only; /api/session tells the server time', sfs.status === 403 && formLogout.status === 415 &&
+      typeof ses.now === 'number' && Math.abs(ses.now - now()) < 60, { sfs: sfs.status, formLogout: formLogout.status, ses });
+    // each page's policy allows only what that page uses
+    const cspOf = async p => (await get(p)).headers.get('content-security-policy') || '';
+    const cLogin = await cspOf('/login'), cPay = await cspOf('/pay'), cHome = await cspOf('/');
+    ok('the sign-in and home pages allow no outside scripts or price feed; the checkout allows its QR library and Turnstile (script and frame)',
+      !/jsdelivr|biquote|challenges/.test(cLogin) && !/jsdelivr|biquote|challenges/.test(cHome) && /qrcode-generator/.test(cPay) && /script-src[^;]*https:\/\/challenges\.cloudflare\.com/.test(cPay) &&
+      /frame-src https:\/\/challenges\.cloudflare\.com/.test(cPay) && !/biquote|lightweight-charts/.test(cPay), { cLogin, cPay });
   } finally {
     if (browser) await browser.close().catch(() => {});
     try { process.kill(-dev.pid); } catch {}

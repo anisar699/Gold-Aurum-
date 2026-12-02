@@ -140,6 +140,17 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
   {
     const os = require('node:os');
     const { engineModule } = await import(path.resolve(__dirname, '../tools/engine.mjs'));
+    {
+      // braces in strings and comments do not confuse the copy; a function whose end is not where the layout puts it
+      // stops the build with its name
+      const page = fs.readFileSync(env.html, 'utf8'), head = '  function retryDelay(header, nowMs) {\n';
+      const tricky = page.replace(head, head + "    var bracesInText = '{{ }'; // a comment with } and {\n    /* and } here */\n");
+      const g = engineModule(tricky), fn = g.slice(g.indexOf('  function retryDelay('), g.indexOf('\n  function ', g.indexOf('  function retryDelay(') + 5));
+      let msg = '';
+      try { engineModule(page.replace('    return clamp(isFinite(s) ? s : 30000, 1000, 300000);\n  }', '    return clamp(isFinite(s) ? s : 30000, 1000, 300000); }')); } catch (e) { msg = e.message; }
+      ok('the analyzer copy skips braces in strings and comments, and stops the build on a function it cannot end safely',
+        /'\{\{ \}'; \/\/ a comment with \} and \{/.test(fn) && /return clamp\(isFinite\(s\) \? s : 30000, 1000, 300000\);\n  \}$/.test(fn.trimEnd()) && /retryDelay/.test(msg), { msg, fn: fn.slice(0, 200) });
+    }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-engine-')), file = path.join(tmp, 'engine.gen.mjs');
     fs.writeFileSync(file, engineModule(fs.readFileSync(env.html, 'utf8')));
     const E = await import(file), Lp = require('./audit/load.js')(env.html);
@@ -189,6 +200,17 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('the public summary counts finished, filled trades only: TP1 share, total and average R, profit factor; open setups are not listed',
       sm.all.n === 3 && sm.all.tp1 === 2 && Math.abs(sm.all.totalR - 0.9) < 1e-9 && sm.all.pf === 1.9 && sm.modes.scalp.n === 2 && sm.modes.scalp.types.A.n === 2 &&
       sm.modes.scalp.open === 1 && sm.recent.length === 3 && !sm.recent.some(r => r.status === 'ACTIVE' || r.status === 'EXPIRED'), sm.all);
+    if (sqlite) {
+      // the live summary is worked out in SQL over every row (no limit): it must equal the summary of the rows
+      const pdb = new sqlite.DatabaseSync(':memory:'); Pf.SQL.schema.forEach(q => pdb.exec(q));
+      const many = [];
+      for (let i = 0; i < 1300; i++) many.push({ ...rowsP[i % rowsP.length], sig: 1000 + i, r: [1.4, -1, 0.5, 0, 0][i % 5] });
+      many.forEach((r, i) => pdb.prepare(Pf.SQL.upsert).run('id' + i, r.mode, r.type, r.d, r.tf, r.sig, r.entry, r.sl, r.tp1, null, null, r.grade, r.status, r.r, r.done, r.filled, r.exit_t, '{}', 1));
+      const viaSql = Pf.summaryOf(pdb.prepare(Pf.SQL.groups).all(1).map(r => ({ ...r })), pdb.prepare(Pf.SQL.running).all(1).map(r => ({ ...r })), pdb.prepare(Pf.SQL.recent).all(1).map(r => ({ ...r })), 1, 100);
+      const viaRows = Pf.summary(many.slice().sort((a, b) => b.sig - a.sig), 1, 100);
+      ok('the public summary from SQL equals the one from the rows, and counts all 1,300 setups (no 1,000-row cut)',
+        JSON.stringify(viaSql) === JSON.stringify(viaRows) && viaSql.all.n === 780 && viaSql.modes.scalp.open === 260 && viaSql.recent.length === 30, { sql: viaSql.all, rows: viaRows.all });
+    }
 
     const Si = await import(path.resolve(__dirname, '../../worker/site.mjs'));
     const good = Si.cleanSite({ whatsapp: '+92 300-1234567', trial: true, plans: [{ name: 'Monthly', price: 'Rs 3,000', period: 'per month', features: 'Live chart\n\nAlerts', best: true }] });
@@ -237,8 +259,11 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('amounts: the plan price plus a unique part under 10 cents, 4 decimals; base units exact for 6 and 18 decimals',
       Pay.amountFor(10, 347) === '10.0347' && Pay.amountFor(9.99, 1) === '9.9901' && Pay.toUnits('10.0347', 6) === 10034700n && Pay.toUnits('10.0347', 18) === 10034700000000000000n &&
       Pay.fromUnits(10034700n, 6) === '10.0347' && Pay.fromUnits(9000000000000000000n, 18) === '9');
-    let seq = 0; const taken = new Set(['10.0001', '10.0002']), pick = Pay.pickAmount(10, taken, () => (seq++ % 3) / 999);
-    ok('a new order never gets an amount another recent order has', pick === '10.0003', pick);
+    const taken = new Set(['10.0001', '10.0002']), pick = Pay.pickAmount(10, taken, () => 0), all = new Set();
+    for (let k = 1; k <= 999; k++) all.add(Pay.amountFor(10, k));
+    const last = new Set(all); last.delete('10.0500');
+    ok('a new order gets a free amount (picked among the free ones, never by luck); none free -> none', pick === '10.0003' && Pay.pickAmount(10, all) === null &&
+      Pay.pickAmount(10, last, Math.random) === '10.0500', pick);
     ok('addresses: Tron (T…, 34, its checksum) and BNB Smart Chain (0x + 40 hex); transaction IDs per network',
       Pay.validAddress('trc20', TRON) && await Pay.tronChecksumOk(TRON) && !(await Pay.tronChecksumOk(TRON.slice(0, -1) + 'u')) && !Pay.validAddress('trc20', '0x' + 'a'.repeat(40)) &&
       Pay.validAddress('bep20', BEP) && !Pay.validAddress('bep20', BEP + 'a') && Pay.validTxid('trc20', 'a'.repeat(64)) && !Pay.validTxid('trc20', '0x' + 'a'.repeat(64)) &&
@@ -269,7 +294,8 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         first: async col => { const r = db.prepare(sql).get(...args); return col ? (r ? r[col] : null) : r || null; },
         all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }),
         run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; } });
-      const D1 = { prepare: sql => st(sql), batch: async list => Promise.all(list.map(x => x.run())) };
+      // D1's batch is one transaction: all statements apply, or none
+      const D1 = { prepare: sql => st(sql), batch: async list => { db.exec('BEGIN'); try { const out = []; for (const x of list) out.push(await x.run()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
       Au2.SQL.schema.forEach(q => db.exec(q)); Pay.SQL.schema.forEach(q => db.exec(q));
       const now = 1800000000, hash = await Au2.hashPassword('customer-pass-1');
       const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, extra.contact || '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1');
@@ -302,7 +328,10 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       const ok2 = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('n2'), { txid: 't4', units: units('9.0500') }, now, { approved: true });
       ok('the admin approves it: the account is created', ok2.status === 'paid' && !!db.prepare('SELECT 1 FROM users WHERE username = ?1').get('buyer2'));
       const plain = await Pay.fulfil(D1, Au2, order('n3', 'new', 'buyer3', '10.0601'), { txid: 't5', units: units('10') }, now);
-      ok('the plan price without the unique digits (paid by transaction ID) is enough', plain.status === 'paid');
+      const noUser3 = !db.prepare('SELECT 1 FROM users WHERE username = ?1').get('buyer3');
+      const plainOk = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('n3'), { txid: 't5', units: units('10') }, now, { approved: true });
+      ok('any amount but the exact one (here the plan price without the unique digits) waits for the admin, who can approve it',
+        plain.status === 'review' && /received 10 USDT, expected 10\.0601/.test(plain.note) && noUser3 && plainOk.status === 'paid', { plain, plainOk });
       db.prepare(Au2.SQL.create).run('taken1', 'x', 'user', null, '', now, 0);
       ok('a username taken before the payment arrived goes to the admin', (await Pay.fulfil(D1, Au2, order('n4', 'new', 'taken1', '10.0701'), { txid: 't6', units: units('10.0701') }, now)).status === 'review');
       db.prepare("UPDATE users SET disabled = 1 WHERE username = 'buyer3'").run();
@@ -320,7 +349,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         (order('rv1', 'new', 'reviewed1', '10.0222', { status: 'review' }), !!db.prepare(Pay.SQL.reserved).get('reviewed1', now)) &&
         (order('cx1', 'new', 'cancel1', '10.0223', { status: 'cancelled' }), !db.prepare(Pay.SQL.reserved).get('cancel1', 0)));
       // the database fails half-way: the order goes to the admin's check, never stays stuck as 'paying'
-      const flaky = { prepare: sql => /INSERT INTO users/.test(sql) || /UPDATE users SET expires/.test(sql) ? { bind: () => ({ run: async () => { throw new Error('D1 unavailable'); } }) } : D1.prepare(sql) };
+      const flaky = { prepare: sql => /INSERT INTO users/.test(sql) || /UPDATE users SET expires/.test(sql) ? { bind: () => ({ run: async () => { throw new Error('D1 unavailable'); } }) } : D1.prepare(sql), batch: list => D1.batch(list) };
       db.prepare("UPDATE users SET expires = ?2, disabled = 0 WHERE username = 'buyer1'").run('buyer1', now + 86400);
       const fl = await Pay.fulfil(flaky, Au2, order('fl1', 'renew', 'buyer1', '10.0333'), { txid: 'tfl', units: units('10.0333') }, now);
       ok('a failure while applying a payment leaves the order to the admin (review, with the reason), not stuck', fl.status === 'review' &&
@@ -332,6 +361,29 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       const stale = db.prepare(Pay.SQL.unstick).run('st1', now - 600).changes;
       ok('an order left "paying" for over 10 minutes can be taken over by the admin (it goes to review); a fresh one cannot',
         Number(fresh) === 0 && Number(stale) === 1 && db.prepare(Pay.SQL.get).get('st1').status === 'review');
+      // the account and the paid order are one transaction: if marking the order fails, no account is left behind,
+      // and a renewal is not applied (so an admin's later approval cannot extend it twice)
+      const paidFails = { prepare: sql => ({ bind: (...a) => (sql === Pay.SQL.donePaidNew || (sql === Pay.SQL.done && a[1] === 'paid')) ? { run: async () => { throw new Error('D1 unavailable'); } } : D1.prepare(sql).bind(...a) }),
+        batch: list => D1.batch(list) };
+      const at1 = await Pay.fulfil(paidFails, Au2, order('at1', 'new', 'atomic1', '10.0555'), { txid: 'tat1', units: units('10.0555') }, now);
+      const before = db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires;
+      const at2 = await Pay.fulfil(paidFails, Au2, order('at2', 'renew', 'buyer1', '10.0556'), { txid: 'tat2', units: units('10.0556') }, now);
+      ok('creating the account and marking the order paid happen together: a failure leaves no account and no extension, the order goes to review',
+        at1.status === 'review' && !db.prepare('SELECT 1 FROM users WHERE username = ?1').get('atomic1') && at2.status === 'review' &&
+        db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === before && db.prepare(Pay.SQL.get).get('at2').status === 'review', { at1, at2 });
+      // a transaction already held by another order: the claim reports it instead of failing
+      order('dup1', 'new', 'dupuser', '10.0557');
+      const dup = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('dup1'), { txid: 't1', units: units('10.0557') }, now);
+      ok('a transaction already used by another order is reported (not an error), and the order stays open', dup.status === 'txid_used' && db.prepare(Pay.SQL.get).get('dup1').status === 'pending', dup);
+      // the admin's cancel only touches an open order; a second claim on a transaction under review joins that review
+      const cancelPaid = db.prepare(Pay.SQL.cancel).run('n1').changes, cancelOpen = db.prepare(Pay.SQL.cancel).run('dup1').changes;
+      order('dp1', 'new', 'disputer', '10.0558');
+      const dispute = db.prepare(Pay.SQL.dispute).run('dp1', 'claims the same transaction as order x').changes;
+      ok('cancel never overwrites a paid order; a disputed claim goes to review with a note',
+        Number(cancelPaid) === 0 && db.prepare(Pay.SQL.get).get('n1').status === 'paid' && Number(cancelOpen) === 1 && Number(dispute) === 1 &&
+        db.prepare(Pay.SQL.get).get('dp1').status === 'review' && /same transaction/.test(db.prepare(Pay.SQL.get).get('dp1').note));
+      const ipc = db.prepare(Pay.SQL.byIp).get('1.1.1.1', now - 3600);
+      ok('orders per address are counted in the database (all of them in the last hour, and the open ones)', ipc.n > 10 && ipc.open >= 1, ipc);
       // a scan against a stand-in TronGrid
       order('n5', 'new', 'buyer5', '10.0901');
       const realFetch = globalThis.fetch, seen = [];
@@ -340,6 +392,35 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       globalThis.fetch = realFetch;
       ok('a scan asks TronGrid for confirmed USDT transfers to our address and pays the matching order', n === 1 && db.prepare(Pay.SQL.get).get('n5').status === 'paid' &&
         /api\.trongrid\.io\/v1\/accounts\/TR7N.*only_confirmed=true.*contract_address=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t/.test(seen[0]), seen[0]);
+      // BNB Smart Chain: the logs are read in chunks the public RPCs accept, up to the final block (or 60 below the head)
+      {
+        const calls = []; let fin = true;
+        globalThis.fetch = async (u, init) => {
+          const j = JSON.parse(init.body); calls.push(j); let result = null;
+          if (j.method === 'eth_blockNumber') result = '0x' + (100000).toString(16);
+          if (j.method === 'eth_getBlockByNumber') { if (!fin) return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: 'unsupported' } })); result = { number: '0x' + (99998).toString(16) }; }
+          if (j.method === 'eth_getLogs') result = [];
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }));
+        };
+        const cfg = { bsc: ['http://rpc.test'] }, BEPA = '0x' + 'ab'.repeat(20), ranges = () => calls.filter(c => c.method === 'eth_getLogs').map(c => [parseInt(c.params[0].fromBlock, 16), parseInt(c.params[0].toBlock, 16)]);
+        const b1 = await Pay.bscTransfers(cfg, BEPA, 88000), r1 = ranges(); calls.length = 0;
+        const b2 = await Pay.bscTransfers(cfg, BEPA, -Infinity), r2 = ranges(); calls.length = 0;
+        fin = false; const b3 = await Pay.bscTransfers(cfg, BEPA, 99000), r3 = ranges();
+        globalThis.fetch = realFetch;
+        ok('BSC logs: chunks of at most 5,000 blocks from the order to the final block; no order block -> the last 20,000 blocks; no "finalized" -> 60 below the head',
+          b1.final === 99998 && JSON.stringify(r1) === '[[88000,92999],[93000,97999],[98000,99998]]' && r2.length === 5 && r2[0][0] === 79998 && r2[4][1] === 99998 &&
+          r2.every(([a, b]) => b - a < 5000) && b3.final === 99940 && JSON.stringify(r3) === '[[99000,99940]]', { r1, r2, r3 });
+      }
+      // Tron: a pasted transaction is looked for on further pages of TronGrid's list
+      {
+        const urls = [], tx = id => ({ transaction_id: id, token_info: { address: Pay.NETS.trc20.token }, block_timestamp: now * 1000, to: TRON, type: 'Transfer', value: '10000000' });
+        globalThis.fetch = async u => { urls.push(String(u)); const second = /fingerprint=fp1/.test(String(u));
+          return new Response(JSON.stringify({ data: second ? [tx('d'.repeat(64))] : [tx('c'.repeat(64))], meta: second ? {} : { fingerprint: 'fp1' } })); };
+        const found = await Pay.txPayment(Pay.chainConfig({}), 'trc20', TRON, 'd'.repeat(64), now - 120), u1 = urls.length; urls.length = 0;
+        const firstOnly = await Pay.tronTransfers(Pay.chainConfig({}), TRON, now - 120);
+        globalThis.fetch = realFetch;
+        ok('Tron: a transaction ID is found on the second page of transfers; a scan reads one page', found.found && found.ts === now && u1 === 2 && urls.length === 1 && firstOnly.length === 1, { found: found.found, ts: found.ts, units: String(found.units), u1 });
+      }
       const pub = Pay.publicOrder(db.prepare(Pay.SQL.get).get('n5'), now);
       ok('what the customer\'s page sees has no password hash or customer address, and links the transaction', !('pass' in pub) && !('ip' in pub) && /tronscan\.org\/#\/transaction\/f{64}/.test(pub.explorer));
     }

@@ -95,9 +95,22 @@ ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
   "Sign out now" (`admin`) and an expiry set in the past (`expired`). The page then goes to `/login?r=<reason>`,
   which shows the reason. If its socket drops, the page reconnects. If the server then refuses the socket, the page
   asks `/api/session` why.
-- **Forgery.** POST, DELETE and the socket must come from the site's own origin, and posts must be JSON (no
-  cross-site form can send that). Together with SameSite=Lax cookies this closes cross-site request forgery. Pages
-  send `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+- **Forgery.**
+  - POST and DELETE must come from the site's own origin. A request the browser marks `Sec-Fetch-Site` other than
+    `same-origin` (or `none`) is refused.
+  - Posts must be JSON, sign-out included; no cross-site form can send that.
+  - The session socket needs our `Origin`, which browsers always send with a WebSocket.
+  - Together with SameSite=Lax cookies this closes cross-site request forgery.
+  - Pages send `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+  - Each page's CSP allows only the outside scripts and connections that page uses. It is worked out from the page
+    (`worker/security.mjs` `needs()`), so the sign-in and admin pages allow nothing from outside.
+- **The page's end date.** At the access end date the chart asks `/api/session`, and the server's answer decides:
+  - a 401 signs the page out with its reason;
+  - a valid session (renewed meanwhile) is timed again from the server's clock (`now` in the answer), so a device
+    clock running ahead never signs out early;
+  - no answer: it asks again in 30 s.
+
+  Coming back to a hidden tab pings the socket at once.
 - **Own password.** `POST /api/account/password {current, password}` (signed in, same origin, JSON). The current
   password is verified, and wrong ones count towards the same 5-try lock as sign-in. The session stays signed in.
   Both outcomes go into the sign-in history.
@@ -113,7 +126,9 @@ ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
 - **First admin.** `/setup` works only while no admin exists, and only with the Worker secret `SETUP_TOKEN`. Set the
   secret in the Cloudflare dashboard (Worker → Settings → Variables and Secrets) or with the API. Once an admin
   exists, `/setup` redirects to `/login`. The secret can be deleted afterwards.
-- **Tables** (in the existing D1 database `aurum-history`, created on first use): `users` (username unique, case-
+- **Tables** (in the existing D1 database `aurum-history`, created on first use; a new Worker instance only reads the
+  `schema` setting to see they are current, and runs the CREATE statements when `SCHEMA_VERSION` in
+  `worker/index.mjs` is higher): `users` (username unique, case-
   insensitive; role `user`/`admin`; `expires` as unix seconds or NULL; `disabled`; `note`; session hash; last login,
   address and browser; failure count and lock) and `logins` (every attempt with its result and reason, kept 90 days,
   trimmed by the daily cron).

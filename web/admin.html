@@ -588,6 +588,9 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
       return { name: v('name'), price: v('price'), period: v('period'), features: v('features').split('\n'), best: b.querySelector('[data-k=best]').checked,
         usd: v('usd') === '' ? null : +v('usd'), days: v('days') === '' ? null : +v('days') };
     }).filter(function (p) { return p.name || p.price; });
+    // a USDT price or days that is not a number is said, not silently dropped
+    var badNum = plans.find(function (p) { return (p.usd !== null && !isFinite(p.usd)) || (p.days !== null && !isFinite(p.days)); });
+    if (badNum) return say($('smsg'), (badNum.name || 'A plan') + ': the USDT price and the days of access must be numbers (e.g. 10 and 30).');
     $('sSave').disabled = true;
     api('POST', '/api/admin/settings', { whatsapp: $('sWa').value.trim(), trial: $('sTrial').checked, support: $('sSupport').value.trim(), plans: plans,
       pay: { enabled: $('pOn').checked, trc20: $('pTrc').value.trim(), bep20: $('pBep').value.trim() } }).then(function (j) {

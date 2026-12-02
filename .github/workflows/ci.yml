@@ -6,6 +6,30 @@ on:
   workflow_dispatch:
 
 jobs:
+  # the live site (xauusdterminal.com): the Cloudflare build, every check of web/tests, and the real Worker under
+  # wrangler dev. Cloudflare Workers Builds deploys the branch on its own; this job shows whether a push is sound.
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Cloudflare build (pages, headers, analyzer module)
+        run: node web/tools/build_site.mjs
+      - name: Install the test tools
+        working-directory: web/tests
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: npm test (indicators, analysis, Worker logic, pages in a browser)
+        working-directory: web/tests
+        run: npm test
+      - name: The Worker end to end (wrangler dev, local D1 and Durable Objects)
+        working-directory: web/tests
+        run: npm run worker-dev
+
   backend:
     runs-on: ubuntu-latest
     steps:

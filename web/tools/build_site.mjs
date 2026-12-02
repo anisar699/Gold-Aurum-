@@ -14,9 +14,9 @@
 // Build command: node web/tools/build_site.mjs  (output: dist)   usage: node web/tools/build_site.mjs [OUTDIR]
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LIB, inlineScripts, pageHeaders } from '../../worker/security.mjs';
-import { engineModule } from './engine.mjs';
+import { engineModule, ENGINE_FUNCTIONS, ENGINE_CONSTS } from './engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
@@ -48,4 +48,9 @@ rules.push('/img/*', '  Cache-Control: public, max-age=86400', '  X-Content-Type
 writeFileSync(join(out, '_headers'), rules.join('\n'));
 const engine = engineModule(readFileSync(join(root, 'web', 'xau-live.html'), 'utf8'));
 writeFileSync(join(root, 'worker', 'engine.gen.mjs'), engine);
-console.log('built worker/engine.gen.mjs (' + engine.length + ' bytes)');
+// the generated module must load and export every function and constant (a failed check stops the build, so the
+// live version stays as it is)
+const gen = await import(pathToFileURL(join(root, 'worker', 'engine.gen.mjs')).href + '?t=' + Date.now());
+const missing = ENGINE_FUNCTIONS.filter(n => typeof gen[n] !== 'function').concat(ENGINE_CONSTS.filter(n => gen[n] === undefined));
+if (missing.length) throw new Error('worker/engine.gen.mjs is missing ' + missing.join(', '));
+console.log('built worker/engine.gen.mjs (' + engine.length + ' bytes, ' + ENGINE_FUNCTIONS.length + ' functions checked)');

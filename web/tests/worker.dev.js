@@ -10,7 +10,7 @@
 //    socket is told to sign out, its cookie stops working); expired and disabled accounts cannot sign in;
 //    a user cannot reach the admin API; cross-site posts are refused
 //  - in a browser: the first device's open chart goes to the sign-in page when the account signs in elsewhere
-//  - 1-day trials, the landing page's settings (WhatsApp, plans), the performance record after a cron run
+//  - 1-day trials, the landing page's settings (support email, plans), the performance record after a cron run
 //  - USDT payments against stand-in Tron and BNB Smart Chain APIs: a new account by an exact TRC20 payment, a
 //    renewal by an exact BEP20 payment, an underpaid transaction ID checked and approved by the admin, a used
 //    transaction refused, a payment found by the cron run, and the whole checkout in a browser
@@ -188,17 +188,18 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('a trial becomes a paid account by unticking trial and extending it', (await post('/api/admin/users/' + tr.id, { trial: false, expires: now() + 30 * 86400 }, A)).json.ok &&
       (await get('/api/admin/users?status=trial', A)).json.total === 0);
     // the landing page's settings
-    const bad = await post('/api/admin/settings', { whatsapp: 'abc' }, A);
+    const bad = await post('/api/admin/settings', { support: 'not an email' }, A);
     const badAddr = await post('/api/admin/settings', { plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }], pay: { enabled: true, trc20: TRON.slice(0, -1) + 'u' } }, A);
     ok('a TRC20 address that fails its checksum is refused', badAddr.status === 400 && /checksum/.test(badAddr.json.error), badAddr.json);
-    const site = await post('/api/admin/settings', { whatsapp: '+92 300 1234567', trial: true, plans: [{ name: 'Monthly', price: "Rs 3,000 $& $' $1", period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
+    const site = await post('/api/admin/settings', { whatsapp: '+92 300 1234567', support: 'help@example.com', trial: true, plans: [{ name: 'Monthly', price: "Rs 3,000 $& $' $1", period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
       pay: { enabled: true, trc20: TRON, bep20: BEP } }, A);
-    ok('the admin sets the WhatsApp number and plans (a bad number is refused); a user cannot', bad.status === 400 && site.json.ok && site.json.site.whatsapp === '923001234567' &&
+    ok('the admin sets the support email and plans (a bad address is refused, a WhatsApp number is no longer kept); a user cannot', bad.status === 400 && site.json.ok &&
+      site.json.site.support === 'help@example.com' && !('whatsapp' in site.json.site) &&
       (await get('/api/admin/settings', A)).json.site.plans[0].name === 'Monthly' && (await get('/api/admin/settings', T1)).status === 403);
     await wait(61000);   // the landing page's settings are cached for a minute per isolate
     const land = (await get('/')).text, meta = /<meta name="aurum-site" content="([^"]*)">/.exec(land);
     const siteMeta = meta && JSON.parse(meta[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
-    ok('the landing page carries the settings intact, "$" in a price included', siteMeta && siteMeta.whatsapp === '923001234567' && siteMeta.plans[0].price === "Rs 3,000 $& $' $1" &&
+    ok('the landing page carries the settings intact, "$" in a price included', siteMeta && siteMeta.support === 'help@example.com' && !('whatsapp' in siteMeta) && siteMeta.plans[0].price === "Rs 3,000 $& $' $1" &&
       (land.match(/<head>/g) || []).length === 1, siteMeta);
     ok('the public pages say which networks are on, but not the addresses', siteMeta.pay && siteMeta.pay.enabled && siteMeta.pay.nets.join() === 'trc20,bep20' && !land.includes(TRON) && !land.includes(BEP) &&
       (await get('/pay')).status === 200);
@@ -278,9 +279,9 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const pwu = await post('/api/admin/users', { username: 'pwuser', password: 'pwuser-pass-1', expires: now() + 86400 }, A);
     const PW = (await post('/api/login', { username: 'pwuser', password: 'pwuser-pass-1' })).cookie;
     const chart = (await get('/', PW)).text, loginPage = (await get('/login')).text;
-    ok('the chart and the sign-in page carry the support email (the default until the admin sets one)',
-      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;xauusdterminal\.support@gmail\.com&quot;\}">/.test(chart) &&
-      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;xauusdterminal\.support@gmail\.com&quot;\}">/.test(loginPage));
+    ok('the chart and the sign-in page carry the support email the admin set',
+      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;help@example\.com&quot;\}">/.test(chart) &&
+      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;help@example\.com&quot;\}">/.test(loginPage));
     const pwWrong = await post('/api/account/password', { current: 'not-it-1234', password: 'pwuser-pass-2' }, PW);
     const pwShort = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'short' }, PW);
     const pwEvil = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'pwuser-pass-2' }, PW, { origin: 'https://evil.example' });

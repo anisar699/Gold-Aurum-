@@ -219,14 +219,13 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 
   <section class="card" id="siteCard">
     <h2>Landing page</h2>
-    <p class="hint" style="margin:0 0 14px">What visitors see at <a href="/" target="_blank" rel="noopener" id="siteLink">the home page</a> (signed-out visitors) and where its buttons lead. The "Free trial" and plan buttons open WhatsApp with a ready message to this number.</p>
+    <p class="hint" style="margin:0 0 14px">What visitors see at <a href="/" target="_blank" rel="noopener" id="siteLink">the home page</a> (signed-out visitors) and where its buttons lead. The "Free trial" and plan buttons open an email with a ready message to the support address below, which the home page also shows.</p>
     <p class="msg" id="smsg" role="alert" hidden></p>
     <div class="grid" style="grid-template-columns:minmax(0,320px) minmax(0,1fr)">
       <div>
-        <label><span>WhatsApp number (country code + number, digits only)</span><input id="sWa" inputmode="numeric" placeholder="e.g. 923001234567" maxlength="20"></label>
         <label class="check"><input id="sTrial" type="checkbox" checked> Show "Start 1-day free trial" buttons</label>
-        <label><span>Customer support email</span><input id="sSupport" type="email" spellcheck="false" maxlength="120" placeholder="e.g. support@example.com"></label>
-        <p class="hint" style="margin-top:-6px">"Forgot your password?" on the sign-in page and in the chart's Password box writes to this address. Leave it empty to hide those links.</p>
+        <label><span>Customer support email (every customer contact)</span><input id="sSupport" type="email" spellcheck="false" maxlength="120" placeholder="e.g. support@example.com"></label>
+        <p class="hint" style="margin-top:-6px">The free trial and plan buttons, "Forgot your password?", the chart's Password box and the checkout all write to this address. Leave it empty to hide those links.</p>
         <div class="paybox">
           <span class="lbl">USDT payments (automatic accounts)</span>
           <label class="check"><input id="pOn" type="checkbox"> Accept USDT: customers pay and get their account (or renewal) automatically</label>
@@ -237,7 +236,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
         <button class="btn gold" id="sSave" type="button">Save landing page and payments</button>
       </div>
       <div>
-        <span class="lbl">Plans (up to 4; leave empty to show "Ask on WhatsApp")</span>
+        <span class="lbl">Plans (up to 4; leave empty to show "Ask by email")</span>
         <div id="plansEd"></div>
         <button class="btn sm" id="planAdd" type="button">Add a plan</button>
       </div>
@@ -373,7 +372,8 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   function details(user, pass, exp, trial) {
     return 'XAUUSD Terminal' + (trial ? ' (1-day free trial)' : '') + '\nLink: ' + LINK + '\nUsername: ' + user + (pass ? '\nPassword: ' + pass : '') +
       '\nAccess until: ' + (exp == null ? 'no expiry' : trial ? fmtTime(exp) : fmtDate(exp)) + '\nOne device at a time: signing in elsewhere signs the other device out.' +
-      '\nInstall it like an app: open the link, then "Install" (Android) or Share → "Add to Home Screen" (iPhone).';
+      '\nInstall it like an app: open the link, then "Install" (Android) or Share → "Add to Home Screen" (iPhone).' +
+      ($('sSupport').value.trim() ? '\nQuestions: ' + $('sSupport').value.trim() : '');
   }
 
   // ---- who am I ----
@@ -578,7 +578,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   $('planAdd').addEventListener('click', function () { planEditor(); });
   api('GET', '/api/admin/settings').then(function (j) {
     if (!j || !j.ok) return;
-    $('sWa').value = j.site.whatsapp || ''; $('sTrial').checked = j.site.trial !== false; $('sSupport').value = j.site.support || '';
+    $('sTrial').checked = j.site.trial !== false; $('sSupport').value = j.site.support || '';
     var pay = j.site.pay || {}; $('pOn').checked = !!pay.enabled; $('pTrc').value = pay.trc20 || ''; $('pBep').value = pay.bep20 || '';
     (j.site.plans || []).forEach(planEditor);
   });
@@ -592,7 +592,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     var badNum = plans.find(function (p) { return (p.usd !== null && !isFinite(p.usd)) || (p.days !== null && !isFinite(p.days)); });
     if (badNum) return say($('smsg'), (badNum.name || 'A plan') + ': the USDT price and the days of access must be numbers (e.g. 10 and 30).');
     $('sSave').disabled = true;
-    api('POST', '/api/admin/settings', { whatsapp: $('sWa').value.trim(), trial: $('sTrial').checked, support: $('sSupport').value.trim(), plans: plans,
+    api('POST', '/api/admin/settings', { trial: $('sTrial').checked, support: $('sSupport').value.trim(), plans: plans,
       pay: { enabled: $('pOn').checked, trc20: $('pTrc').value.trim(), bep20: $('pBep').value.trim() } }).then(function (j) {
       $('sSave').disabled = false;
       if (!j || !j.ok) return say($('smsg'), (j && j.error) || 'Could not save.');

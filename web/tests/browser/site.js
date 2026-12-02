@@ -39,6 +39,9 @@ const frame = m => JSON.stringify(m) + '\x1e';
     let body = pg ? fs.readFileSync(path.join(out, pg), 'utf8') : html;
     // the Worker adds the support email to the sign-in page (here: when asked with ?sup=1)
     if (pg === 'login.html' && /[?&]sup=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="{&quot;support&quot;:&quot;help@example.com&quot;}">');
+    // the landing page with a support email, a plan and payments on (here: when asked with ?mail=1)
+    if (pg === 'home.html' && /[?&]mail=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro Plan', price: '$10', period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
+      pay: { enabled: true, nets: ['trc20', 'bep20'] }, trial: true, support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
     // the checkout with payments on and Turnstile (here: when asked with ?ts=1)
     if (pg === 'pay.html' && /[?&]ts=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
       pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key', support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
@@ -134,16 +137,27 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const D = await open('admin');
   await D.p.waitForURL(/\/login\?next=\/admin/, { timeout: 5000 }).catch(() => {});
   ok('the admin page runs under its CSP and sends a signed-out visitor to sign in', /\/login\?next=\/admin/.test(D.p.url()) && D.log.violations.length === 0 && D.log.errors.length === 0, { url: D.p.url(), log: D.log });
-  // the landing page: plans fall back to "ask on WhatsApp" without settings; the record summary is shown
+  // the landing page: without settings the plans say to sign in; the record summary is shown
   const Hm = await open('home');
   await Hm.p.waitForFunction(() => !document.getElementById('perfStats').hidden, null, { timeout: 5000 }).catch(() => {});
   const hm = await Hm.p.evaluate(() => ({ plans: document.querySelectorAll('.plan').length, n: document.getElementById('pN').textContent, r: document.getElementById('pR').textContent,
     imgs: [...document.images].filter(i => i.complete && i.naturalWidth > 0).length, manifest: !!document.querySelector('link[rel=manifest]') }));
   await Hm.p.waitForTimeout(800);
   const swOk = await Hm.p.evaluate(() => navigator.serviceWorker.getRegistration().then(r => !!r));
-  ok('the landing page runs under its CSP: screenshots load, the record summary shows, a plan card asks on WhatsApp, the service worker registers',
+  ok('the landing page runs under its CSP: screenshots load, the record summary shows, a plan card, the service worker registers',
     hm.plans === 1 && hm.n === '3' && hm.r === '+0.9' && hm.imgs >= 2 && hm.manifest && swOk && Hm.log.violations.length === 0 && Hm.log.errors.length === 0, { hm, swOk, log: Hm.log });
   await Hm.p.close();
+  // with a support email: every contact on the landing page is an email to it (no WhatsApp anywhere)
+  const Hmail = await open('home?mail=1');
+  await Hmail.p.waitForTimeout(400);
+  const hmail = await Hmail.p.evaluate(() => ({ trial: [...document.querySelectorAll('[data-mail="trial"]')].map(a => a.getAttribute('href')),
+    buttons: [...document.querySelectorAll('.plan a')].map(a => a.textContent + ' ' + a.getAttribute('href')), foot: document.querySelector('footer').innerText,
+    faq: document.getElementById('faqMail').textContent, wa: /wa\.me|whatsapp/i.test(document.documentElement.outerHTML.replace(/<script>[\s\S]*<\/script>/, '')) || /whatsapp/i.test(document.body.innerText) }));
+  ok('the landing page: trial and plan buttons open an email to support with a ready subject; the address is shown in the footer and the FAQ; no WhatsApp',
+    hmail.trial.length === 2 && hmail.trial.every(h => /^mailto:help@example\.com\?subject=1-day%20free%20trial/.test(h)) &&
+    hmail.buttons.some(b => /^Pay 10 USDT · instant access \/pay\?plan=0$/.test(b)) && hmail.buttons.some(b => /^Or email us mailto:help@example\.com\?subject=Pro%20Plan/.test(b)) &&
+    /help@example\.com/.test(hmail.foot) && / at help@example\.com/.test(hmail.faq) && !hmail.wa && Hmail.log.violations.length === 0 && Hmail.log.errors.length === 0, hmail);
+  await Hmail.p.close();
   const Pp = await open('performance');
   await Pp.p.waitForFunction(() => document.querySelectorAll('#recent tr td').length > 3, null, { timeout: 5000 }).catch(() => {});
   const pp = await Pp.p.evaluate(() => ({ types: document.querySelectorAll('#byType tr').length, recent: document.getElementById('recent').textContent, pf: document.getElementById('sPf').textContent }));

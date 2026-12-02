@@ -15,17 +15,24 @@ aata hai (pehle seedha login khulta tha). Is mein ye hain:
 Sign-in kiya hua user `/` par seedha chart dekhta hai.
 
 **Landing page settings:** `/admin` mein neeche **Landing page** wala hissa hai:
-- **WhatsApp number:** country code ke saath, sirf digits, jaise `923001234567`. "Free trial" aur plan wale buttons
-  isi number par WhatsApp kholte hain, aur message pehle se likha hota hai.
+- **Customer support email** (abhi `xauusdterminal.support@gmail.com`): customer se har rabta isi email par hota hai.
+  - "Free trial" aur plan wale buttons customer ka email app is address par kholte hain, aur subject aur message
+    pehle se likhe hote hain. Trial ki email mein customer apna pasandeeda username bhi likhta hai.
+  - Home page ke footer aur FAQ ("How do I contact you?") mein ye address likha bhi nazar aata hai, taake jis phone
+    ya computer par email app na ho wahan bhi customer use copy kar sake.
+  - Yahi address "Forgot your password?", chart ke Password box aur checkout ("Email us about this order") mein bhi
+    istemal hota hai.
+  - Pehle wala WhatsApp number ab kahin istemal nahi hota.
 - **Plans:** zyada se zyada 4. Har plan ke liye naam, qeemat (jaise `Rs 3,000`), muddat (jaise `per month`) aur
   khoobiyan (har line par ek) likhein. Jis plan par "Most popular" lagayenge, wo chamakta hua dikhega.
-- Koi plan na ho to landing page par "Ask on WhatsApp" aata hai.
+- Koi plan na ho to landing page par "Ask by email" aata hai.
 - "Save landing page" dabane ke baad tabdeeli zyada se zyada ek minute mein home page par aa jati hai.
 
 **1-day trial:** admin page par **Create 1-day trial** dabayein. Is se:
 - username (`trial-1234`) aur password khud ban jate hain, aur access theek 24 ghante ka hota hai;
 - upar username likh dein to wahi naam istemal hota hai;
-- neeche *Copy details* wala message ban jata hai, use WhatsApp par bhej dein.
+- neeche *Copy details* wala message ban jata hai (us ke aakhir mein support email bhi hota hai). Use customer ki email
+  ke jawab mein bhej dein.
 
 Trial accounts par "Trial" ka nishan hota hai, aur upar "Trials running" ka dabba aur "Trials" filter hai. Jab
 customer paise de de, to *Manage* mein "Trial account" ka tick hata dein aur +1 month (ya koi aur muddat) laga dein.

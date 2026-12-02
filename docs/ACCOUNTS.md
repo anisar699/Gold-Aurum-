@@ -18,7 +18,7 @@ username aur password chunein. Admin ban jane ke baad `/setup` band ho jata hai.
    ke aakhir tak chalta hai.
 4. Note (naam, phone, plan) sirf aap dekhte hain.
 5. *Create account* dabayein. Neeche link, username, password aur date wala message ban jata hai. *Copy details*
-   dabayein aur WhatsApp par bhej dein.
+   dabayein aur customer ko email (ya jahan wo ho) par bhej dein.
 
 **User manage karna:** list mein *Manage* dabayein:
 - **+7 days / +1 month / +3 months / +1 year**: purani end date mein mazeed waqt jorta hai (agar date guzar chuki
@@ -51,7 +51,7 @@ history mein "changed the password" likha aata hai.
 link customer ka email app khol deta hai. Email support address par jati hai (admin page → Landing page → *Customer
 support email*; abhi `xauusdterminal.support@gmail.com`), aur us mein username pehle se likha hota hai.
 1. Pehle tasalli karein ke email karne wala hi account ka malik hai. Accounts list mein us account ka note dekhein
-   (khareedte waqt diya gaya email/Telegram/WhatsApp wahan hota hai), ya us se payment ki transaction ID maangein aur
+   (khareedte waqt diya gaya email ya contact wahan hota hai), ya us se payment ki transaction ID maangein aur
    USDT orders mein milayein. Sirf username par kabhi naya password na dein.
 2. Phir *Manage* → *New password* → *Set*, aur naya password usi email par jawab mein bhej dein.
 

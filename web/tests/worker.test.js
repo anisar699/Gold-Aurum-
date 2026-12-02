@@ -214,11 +214,12 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
 
     const Si = await import(path.resolve(__dirname, '../../worker/site.mjs'));
     const good = Si.cleanSite({ whatsapp: '+92 300-1234567', trial: true, plans: [{ name: 'Monthly', price: 'Rs 3,000', period: 'per month', features: 'Live chart\n\nAlerts', best: true }] });
-    ok('landing settings: the WhatsApp number is cleaned to digits; plans keep name, price, period and features', good.value && good.value.whatsapp === '923001234567' &&
+    ok('landing settings: plans keep name, price, period and features; a WhatsApp number from an older version is dropped (email is the contact)', good.value && !('whatsapp' in good.value) &&
+      !('whatsapp' in Si.publicSite(Si.parseSite(JSON.stringify({ whatsapp: '923001234567' })))) &&
       good.value.plans[0].features.join() === 'Live chart,Alerts' && good.value.plans[0].best === true, good);
-    ok('landing settings: a bad number, a plan without a price, or more than 4 plans are refused', !!Si.cleanSite({ whatsapp: '12ab' }).error &&
+    ok('landing settings: a plan without a price, or more than 4 plans are refused', 
       !!Si.cleanSite({ plans: [{ name: 'X' }] }).error && !!Si.cleanSite({ plans: [1, 2, 3, 4, 5].map(n => ({ name: 'P' + n, price: '1' })) }).error);
-    ok('landing settings: stored text that is broken falls back to the defaults', Si.parseSite('nope').whatsapp === '' && Si.parseSite(null).plans.length === 0);
+    ok('landing settings: stored text that is broken falls back to the defaults', Si.parseSite('nope').support === 'xauusdterminal.support@gmail.com' && Si.parseSite(null).plans.length === 0);
     const px = v => Si.cleanSite({ plans: [{ name: 'Pro', price: v }] }).value.plans[0].price;
     ok('prices written "10$" or "10 USD" read "$10"; other currencies are kept as written', px('10$') === '$10' && px('12.5 usd') === '$12.5' && px('$10') === '$10' &&
       px('Rs 3,000') === 'Rs 3,000' && px('10 EUR') === '10 EUR' && Si.parseSite(JSON.stringify({ plans: [{ name: 'Pro', price: '10$' }] })).plans[0].price === '$10');

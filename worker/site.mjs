@@ -1,11 +1,12 @@
-// What the public pages show that the admin sets (no code change needed): the WhatsApp number that the "Start
-// free trial" and "Buy" buttons open, up to four plans, and USDT payments (the receiving addresses; each plan's
-// price in USDT and its days of access), and the customer support email (the sign-in page's "Forgot password?" and
-// the chart's password box write to it). Stored in D1 settings under "site".
+// What the public pages show that the admin sets (no code change needed): up to four plans, whether the free trial is
+// offered, USDT payments (the receiving addresses; each plan's price in USDT and its days of access), and the customer
+// support email, which is every customer contact: the trial and plan buttons, "Forgot password?", the chart's password
+// box and the checkout write to it. Stored in D1 settings under "site". (A WhatsApp number stored by an older version
+// is ignored and dropped at the next save.)
 import { validAddress } from './pay.mjs';
 
 export const SUPPORT_EMAIL = 'xauusdterminal.support@gmail.com';
-export const DEFAULT_SITE = { whatsapp: '', plans: [], trial: true, pay: { enabled: false, trc20: '', bep20: '' }, support: SUPPORT_EMAIL };
+export const DEFAULT_SITE = { plans: [], trial: true, pay: { enabled: false, trc20: '', bep20: '' }, support: SUPPORT_EMAIL };
 const EMAIL = /^[^\s@<>"'(),;:\\]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 
 const num = (v, lo, hi) => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
@@ -13,8 +14,6 @@ const num = (v, lo, hi) => { const n = Number(v); return v !== '' && v != null &
 // admin input -> clean settings, or { error }
 export function cleanSite(b) {
   if (!b || typeof b !== 'object') return { error: 'Bad settings' };
-  const wa = String(b.whatsapp == null ? '' : b.whatsapp).replace(/[\s()+-]/g, '');
-  if (wa && !/^\d{8,15}$/.test(wa)) return { error: 'WhatsApp number: country code and number, digits only (e.g. 923001234567)' };
   const plans = Array.isArray(b.plans) ? b.plans : [];
   if (plans.length > 4) return { error: 'At most 4 plans' };
   const clean = [];
@@ -40,7 +39,7 @@ export function cleanSite(b) {
   // settings saved before the support email existed get the default; an empty one turns the links off
   const support = b.support === undefined ? SUPPORT_EMAIL : String(b.support == null ? '' : b.support).trim().toLowerCase();
   if (support && !(support.length <= 120 && EMAIL.test(support))) return { error: 'Support email: an address like name@example.com' };
-  return { value: { whatsapp: wa, plans: clean, trial: b.trial !== false, pay, support } };
+  return { value: { plans: clean, trial: b.trial !== false, pay, support } };
 }
 
 export function parseSite(text) {
@@ -50,5 +49,5 @@ export function parseSite(text) {
 // what the public pages get: everything but the receiving addresses (the checkout shows the one an order uses)
 export function publicSite(s) {
   const nets = s.pay && s.pay.enabled ? ['trc20', 'bep20'].filter(n => s.pay[n]) : [];
-  return { whatsapp: s.whatsapp, plans: s.plans, trial: s.trial, pay: { enabled: nets.length > 0, nets }, support: s.support || '' };
+  return { plans: s.plans, trial: s.trial, pay: { enabled: nets.length > 0, nets }, support: s.support || '' };
 }

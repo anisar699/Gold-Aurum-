@@ -18,8 +18,8 @@ API keys.
 
 **Customer ke liye kaise chalta hai:**
 1. Landing page par plan ke neeche **"Pay 10 USDT · instant access"** dabata hai, ya seedha `/pay` kholta hai.
-2. Naya account ho to username aur password khud chunta hai; renewal ho to apna username likhta hai. Contact (email,
-   Telegram ya WhatsApp) optional hai. Phir network chunta hai.
+2. Naya account ho to username aur password khud chunta hai; renewal ho to apna username likhta hai. Apna email
+   (optional) deta hai. Phir network chunta hai.
 3. Site **exact amount** dikhati hai, jaise `10.0347 USDT`. Aakhri ankon se order pehchana jata hai.
 4. Site address aur QR code bhi dikhati hai, aur 60 minute ka timer chalta hai.
 5. Payment aate hi (TRC20 ~1 minute, BEP20 ~15 second) page khud "Your account is ready" dikha deta hai. Customer

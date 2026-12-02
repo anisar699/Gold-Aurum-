@@ -128,7 +128,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
         <label class="f"><span>Choose a password (at least 8 characters)</span><input type="password" id="pass" autocomplete="new-password" maxlength="128"></label>
         <label class="f"><span>Repeat the password</span><input type="password" id="pass2" autocomplete="new-password" maxlength="128"></label>
       </div>
-      <label class="f" style="margin:0"><span>Email, Telegram or WhatsApp (optional, so we can reach you if anything goes wrong)</span><input type="text" id="contact" maxlength="100"></label>
+      <label class="f" style="margin:0"><span>Your email (optional, so we can reach you if anything goes wrong)</span><input type="email" id="contact" maxlength="100" autocomplete="email" spellcheck="false"></label>
     </div>
     <div class="card">
       <span class="lbl">Network</span>
@@ -365,11 +365,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     } else if (o.status === 'review') {
       $('oTitle').textContent = 'We are checking your payment';
       $('paidTitle').textContent = 'Payment received, checking it';
-      $('paidLead').textContent = 'Your payment needs a quick check by us (for example the amount differs). We will finish it shortly' + (site.whatsapp ? '; you can also message us on WhatsApp.' : '.');
+      $('paidLead').textContent = 'Your payment needs a quick check by us (for example the amount differs). We will finish it shortly' + (site.support ? '; you can also email us at ' + site.support + '.' : '.');
       $('paidBox').querySelector('.tick').textContent = '…';
       $('paidKv').replaceChildren(el('dt', { text: 'Order' }), el('dd', { text: o.id }));
-      $('paidGo').textContent = site.whatsapp ? 'Message us on WhatsApp' : 'Back to the home page';
-      $('paidGo').href = site.whatsapp ? 'https://wa.me/' + site.whatsapp + '?text=' + encodeURIComponent('Hello! My USDT payment for order ' + o.id + ' is being checked.') : '/';
+      $('paidGo').textContent = site.support ? 'Email us about this order' : 'Back to the home page';
+      $('paidGo').href = site.support ? 'mailto:' + site.support + '?subject=' + encodeURIComponent('USDT order ' + o.id + ' · XAUUSD Terminal') +
+        '&body=' + encodeURIComponent('Hello,\n\nMy USDT payment for order ' + o.id + ' (username ' + o.username + ') is being checked.\n\nThank you.') : '/';
     } else {
       $('oTitle').textContent = 'This order was cancelled';
       $('payBox').hidden = true;

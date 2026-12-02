@@ -175,7 +175,7 @@ input:focus-visible { outline: none; }
     $('forgot').addEventListener('click', function (e) {
       var u = $('user').value.trim();
       var body = 'Hello,\n\nI forgot my password for XAUUSD Terminal.\n\nUsername: ' + (u || '(your username)') +
-        '\nTo show it is my account: (the email, Telegram or WhatsApp you gave when buying, or the transaction ID of your payment)\n\nThank you.';
+        '\nTo show it is my account: (the email or contact you gave when buying, or the transaction ID of your payment)\n\nThank you.';
       this.href = 'mailto:' + site.support + '?subject=' + encodeURIComponent('Password reset' + (u ? ' for ' + u : '') + ' · XAUUSD Terminal') + '&body=' + encodeURIComponent(body);
       $('forgotMsg').textContent = 'Email ' + site.support + ' with your username and something that shows the account is yours (the contact you gave when buying, or your payment\'s transaction ID). We reply with a new password.';
       $('forgotMsg').hidden = false;

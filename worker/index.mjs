@@ -5,19 +5,21 @@
 //           GET /login  sign-in;  GET /admin  admin page;  GET /setup  first admin
 //           /manifest.webmanifest, /sw.js, /icons/*, /img/*, /offline.html  public files
 //   auth    POST /api/login, POST /api/logout, GET /api/session, GET /api/session/ws (the page's session socket)
+//           POST /api/login/code  an admin's sign-in finishes with the 6-digit code emailed to the owner (guard.mjs)
 //           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
 //           POST /api/account/password  the signed-in customer changes their own password
 //           POST /api/trial  a visitor starts their own 1-day trial (GET /trial is its page)
 //   help    GET /help (Help & Support), POST /api/support (its contact form), GET /api/public/status (price data age),
 //           GET /legal (terms, privacy, refunds, risk; /terms, /privacy, /refund, /risk lead there)
 //   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv,
-//           /api/admin/tickets[/<id>] (the support inbox)
+//           /api/admin/tickets[/<id>] (the support inbox), /api/admin/sales (the sales dashboard)
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
 //           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
 //           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed.
-//           Then the USDT scan: payments that arrived while nobody had the order page open.
+//           Then the USDT scan: payments that arrived while nobody had the order page open; and the price data
+//           watchdog (watch.mjs): an email to the owner when prices stop during market hours, and when they are back.
 //
 // One device per account: each login stores a new session hash in users.sid, so the older device's cookie stops
 // matching at once, and its open page is signed out through the user's SessionHub (session-hub.mjs).
@@ -33,6 +35,9 @@ import * as Ex from './export.mjs';
 import * as Tr from './trial.mjs';
 import * as Sup from './support.mjs';
 import * as Mail from './mail.mjs';
+import * as G from './guard.mjs';
+import * as W from './watch.mjs';
+import * as Sales from './sales.mjs';
 import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
 
@@ -48,12 +53,12 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   try { if (+(await env.DB.prepare(SETTINGS_SQL.get).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   await env.DB.prepare(SETTINGS_SQL.put).bind('schema', String(SCHEMA_VERSION)).run();
@@ -221,7 +226,40 @@ async function login(request, env, ctx, url) {
     await env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, why).run();
     return fail(403, A.REASONS[why], { reason: why });
   }
+  // an admin needs the code emailed to the owner as well (where the email binding exists)
+  if (row.role === 'admin' && env.NOTIFY && env.NOTIFY_TO) return adminCode(env, row, request);
   return json({ ok: true, account: account(row) }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, null) });
+}
+// the admin's second step: a 6-digit code by email (10 minutes, 5 tries, 5 codes an hour)
+async function adminCode(env, row, request) {
+  const { ip, ua } = client(request), t = now();
+  if ((await env.DB.prepare(G.SQL.recent).bind(row.id, t - 3600).first('n')) >= G.CODES_PER_HOUR) return fail(429, 'Too many sign-in codes in the last hour. Try again later.');
+  const id = A.randomToken(16), code = G.newCode();
+  await env.DB.prepare(G.SQL.add).bind(id, row.id, await G.codeHash(id, code), t + G.CODE_MINUTES * 60, t, ip).run();
+  if (!(await notify(env, G.codeNotice(code, row.username, ip, ua, siteUrl(env))))) {
+    await env.DB.prepare(G.SQL.remove).bind(id).run();
+    return fail(503, 'The sign-in code could not be sent. Try again in a minute.');
+  }
+  await env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, 'password right, code sent').run();
+  return json({ ok: false, code: true, challenge: id, sentTo: G.mask(env.NOTIFY_TO), minutes: G.CODE_MINUTES }, 202);
+}
+async function loginCode(request, env, ctx, url) {
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  const b = await readJson(request, 512), t = now(), { ip, ua } = client(request);
+  const id = String(b.challenge || ''), code = String(b.code || '').replace(/\s/g, '');
+  if (!/^[A-Za-z0-9_-]{22}$/.test(id) || !/^\d{6}$/.test(code)) return fail(400, 'Enter the 6-digit code from the email.');
+  const c = await env.DB.prepare(G.SQL.get).bind(id).first();
+  if (!c || c.expires < t) return fail(410, 'This code has expired. Sign in again to get a new one.', { again: true });
+  if (c.tries >= G.CODE_TRIES) { await env.DB.prepare(G.SQL.remove).bind(id).run(); return fail(429, 'Too many wrong codes. Sign in again to get a new one.', { again: true }); }
+  const enc = new TextEncoder();
+  if (!A.sameBytes(enc.encode(await G.codeHash(id, code)), enc.encode(c.code_hash))) {
+    await env.DB.batch([env.DB.prepare(G.SQL.wrong).bind(id), env.DB.prepare(A.SQL.logLogin).bind(c.user_id, t, ip, ua, 0, 'wrong admin code')]);
+    return fail(401, 'Wrong code. Check the newest email and try again.');
+  }
+  await env.DB.prepare(G.SQL.remove).bind(id).run();
+  const row = await env.DB.prepare(A.SQL.byId).bind(c.user_id).first();
+  if (!row || row.disabled) return fail(403, A.REASONS.disabled, { reason: 'disabled' });
+  return json({ ok: true, account: account(row) }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, 'admin code') });
 }
 // a new session for the account: its hash replaces the old one (one device at a time), the sign-in is recorded, and
 // the account's other device is signed out; returns the cookie
@@ -364,9 +402,15 @@ async function setup(request, env, url) {
 const ROLES = ['user', 'admin'];
 const STATUSES = ['all', 'active', 'expiring', 'expired', 'disabled', 'trial'];
 const TRIAL_SECONDS = 86400;   // a trial account: 24 hours from its creation
-async function admin(request, env, url, me) {
+async function admin(request, env, ctx, url, me) {
   const path = url.pathname, m = request.method, t = now(), cut = t - A.SESSION_DAYS * 86400;
   if (m !== 'GET' && !sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  if (path === '/api/admin/sales' && m === 'GET') {
+    const since = Date.UTC(new Date(t * 1000).getUTCFullYear(), new Date(t * 1000).getUTCMonth() - 5, 1) / 1000;
+    const [mo, tot, cu, tr, op] = await env.DB.batch([env.DB.prepare(Sales.SQL.months).bind(since), env.DB.prepare(Sales.SQL.total),
+      env.DB.prepare(Sales.SQL.customers).bind(t), env.DB.prepare(Sales.SQL.trials).bind(t - 30 * 86400), env.DB.prepare(Sales.SQL.open)]);
+    return json({ ok: true, sales: Sales.summary(t, mo.results, tot.results[0], cu.results[0].n, tr.results[0], op.results[0]) });
+  }
   if (path === '/api/admin/stats' && m === 'GET') return json({ ok: true, now: t, stats: await env.DB.prepare(A.SQL.stats).bind(t, cut).first() });
   if (path === '/api/admin/users' && m === 'GET') {
     const q = A.likePattern(url.searchParams.get('q')), st = STATUSES.includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'all';
@@ -387,7 +431,13 @@ async function admin(request, env, url, me) {
     if (m !== 'POST') return fail(405, 'Method not allowed');
     const c = cleanSite(await readJson(request, 16384)); if (c.error) return fail(400, c.error);
     if (c.value.pay.trc20 && !(await Pay.tronChecksumOk(c.value.pay.trc20))) return fail(400, 'That TRC20 address fails its checksum: copy it again from the wallet');
+    const before = (await siteSettings(env, true)).pay || {};
     await env.DB.prepare(SETTINGS_SQL.put).bind('site', JSON.stringify(c.value)).run();
+    // a changed receiving address is emailed to the owner (it decides where the money goes)
+    if ((before.trc20 || '') !== c.value.pay.trc20 || (before.bep20 || '') !== c.value.pay.bep20) {
+      const { ip, ua } = client(request);
+      ctx.waitUntil(notify(env, G.addressNotice({ trc20: before.trc20 || '', bep20: before.bep20 || '' }, c.value.pay, ip, ua, siteUrl(env))));
+    }
     siteMem = null;
     return json({ ok: true, site: c.value });
   }
@@ -403,6 +453,7 @@ async function admin(request, env, url, me) {
     const role = !trial && ROLES.includes(b.role) ? b.role : 'user', note = String(b.note || (trial ? '1-day trial' : '')).slice(0, 200);
     if (await taken(name)) return fail(409, 'That username is taken');
     const r = await env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), role, ex.value, note, t, trial ? 1 : 0).run();
+    if (role === 'admin') { const { ip, ua } = client(request); ctx.waitUntil(notify(env, G.adminNotice(name, me.username, ip, ua, siteUrl(env)))); }
     return json({ ok: true, id: r.meta && r.meta.last_row_id, username: name, expires: ex.value, trial });
   }
   const mm = /^\/api\/admin\/users\/(\d{1,9})(\/logins|\/logout)?$/.exec(path);
@@ -445,6 +496,7 @@ async function admin(request, env, url, me) {
     if (!ROLES.includes(b.role)) return fail(400, 'Bad role');
     if (self && b.role !== 'admin') return fail(400, 'You cannot remove your own admin role');
     set.push('role'); vals.push(b.role);
+    if (b.role === 'admin' && row.role !== 'admin') { const { ip, ua } = client(request); ctx.waitUntil(notify(env, G.adminNotice(row.username, me.username, ip, ua, siteUrl(env)))); }
   }
   if ('password' in b) {
     const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
@@ -678,6 +730,7 @@ async function route(request, env, ctx) {
   await ensureSchema(env);
   if (path.startsWith('/api/')) {
     if (path === '/api/login' && m === 'POST') return login(request, env, ctx, url);
+    if (path === '/api/login/code' && m === 'POST') return loginCode(request, env, ctx, url);
     if (path === '/api/logout' && m === 'POST') return logout(request, env, url);
     if (path === '/api/setup' && m === 'POST') return setup(request, env, url);
     if (path === '/api/session/ws' && m === 'GET') return sessionSocket(request, env, url);
@@ -697,7 +750,7 @@ async function route(request, env, ctx) {
     if (path === '/api/history/status' && m === 'GET') return isAdmin ? historyStatus(env) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/tickets')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminTickets(request, env, url)) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/orders')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminOrders(request, env, url)) : fail(403, 'Admins only');
-    if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, url, w.user) : fail(403, 'Admins only');
+    if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, ctx, url, w.user) : fail(403, 'Admins only');
     return fail(404, 'Not found');
   }
   if (!get) return new Response('Method not allowed', { status: 405, headers: NO_STORE });
@@ -772,13 +825,22 @@ export default {
     const d = new Date(event.scheduledTime), daily = d.getUTCHours() === 0 && d.getUTCMinutes() < 15;
     ctx.waitUntil((async () => {
       const report = await collect(env, null, daily);
-      if (daily) await env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400).run();
+      if (daily) await env.DB.batch([env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400), env.DB.prepare(G.SQL.trim).bind(now() - 86400)]);
       // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
       for (const net of ['trc20', 'bep20']) {
         try { report['pay-' + net] = await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now(), onPayment(env, ctx)); }
         catch (e) { report['pay-' + net] = 'error: ' + (e && e.message); }
       }
       await env.DB.prepare(Pay.SQL.expire).bind(now() - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).run();
+      // the price data watchdog: told once when prices stop in market hours, once when they are back (the state is
+      // saved only after the email went out, so a failed send is tried again on the next run)
+      try {
+        const last = await env.DB.prepare("SELECT MAX(t) AS t FROM bars WHERE tf = '1m'").first('t');
+        let st = null; try { st = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('watchdog').first('v')); } catch {}
+        const w = W.check(st, now(), last);
+        report.watchdog = w.tell ? 'tell ' + w.tell : w.state.down ? 'down' : 'ok';
+        if (w.tell && await notify(env, W.notice(w, siteUrl(env)))) await env.DB.prepare(SETTINGS_SQL.put).bind('watchdog', JSON.stringify(w.state)).run();
+      } catch (e) { report.watchdog = 'error: ' + (e && e.message); }
       console.log('history', JSON.stringify(report));
     })());
   }

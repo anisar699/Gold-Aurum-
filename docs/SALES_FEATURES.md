@@ -155,3 +155,23 @@ no signed-in content stays on a shared device. The CSP allows `worker-src 'self'
   zikr hai.
 - **Zaroori:** ye aam istemal ke liye ek mazboot draft hai, wakeel ki likhi hui cheez nahi. Refund ke din (7) aur
   shartein aap ka faisla hain. Kisi wakeel se ek nazar dekh lein, khaas taur par ye ke kis mulk ka qanoon lagega.
+
+## Sales dashboard aur price data ka pehredar
+
+**Sales (admin page ke sab se upar):**
+- is mahine, pichhle mahine aur ab tak ki kamai (USDT jo paid orders mein aaya), sales ki ginti (naye aur renewals);
+- paying customers (active accounts jo trial nahi);
+- pichhle 30 din ke free trials mein se kitne paid bane (%);
+- "Payments to check" (sunehri ho jata hai jab koi payment aap ke check ka intezar kar rahi ho);
+- pichhle 6 mahine ki kamai ke bars.
+
+Admin ke haath se banaye accounts (jinhon ne USDT ke baghair paise diye) kamai mein nahi gine jate, lekin "Paying
+customers" mein aate hain.
+
+**Price data ka pehredar (har 15 minute, cron ke saath):**
+- Agar market khula ho (khulne ke 45 minute baad se) aur 30 minute tak naya price data na aaye, to aap ki Gmail par
+  "Price data stopped: the chart is frozen" ki email aati hai, aur data wapas aane par "Price data is back".
+- Har tabdeeli ki email ek hi dafa aati hai.
+- Market ki chhutti (25 December, 1 January waghera) ke din ye email aa sakti hai; email mein yahi likha hota hai.
+- Code: `worker/watch.mjs` (market ke auqaat New York ke waqt se, daylight saving samet), haalat D1 settings ke
+  `watchdog` mein; sales: `worker/sales.mjs`, `GET /api/admin/sales`.

@@ -94,6 +94,24 @@ const frame = m => JSON.stringify(m) + '\x1e';
     L.log.violations.length === 0 && L.log.errors.length === 0, { lg, sent, log: L.log });
   const noForgot = await (async () => { const p2 = await open('login'); await p2.p.waitForTimeout(300); const v = await p2.p.evaluate(() => document.getElementById('forgotWrap').hidden); await p2.p.close(); return v; })();
   await L.p.close();
+  // an admin's sign-in: after the password, the code emailed to the owner
+  {
+    const C = await open('login'); let codeSent = null;
+    await C.p.route(u => new URL(u).pathname === '/', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>chart</title>' }));
+    await C.p.route('**/api/login', r => r.fulfill({ status: 202, json: { ok: false, code: true, challenge: 'C'.repeat(22), sentTo: 'ow…@example.com', minutes: 10 } }));
+    await C.p.route('**/api/login/code', r => { codeSent = JSON.parse(r.request().postData() || '{}'); return r.fulfill({ json: { ok: true, account: { u: 'boss', role: 'admin', exp: null } } }); });
+    await C.p.fill('#user', 'boss'); await C.p.fill('#pass', 'boss-password-1'); await C.p.click('#go');
+    await C.p.waitForFunction(() => !document.getElementById('codeForm').hidden, null, { timeout: 5000 }).catch(() => {});
+    const step = await C.p.evaluate(() => ({ lead: document.getElementById('codeLead').textContent, signinHidden: document.getElementById('signin').hidden, focus: document.activeElement.id }));
+    await C.p.fill('#code', '12345'); await C.p.click('#cgo');
+    const short = await C.p.textContent('#cmsg');
+    await C.p.fill('#code', '123 456'); await C.p.click('#cgo');
+    await C.p.waitForURL(u => new URL(u).pathname === '/', { timeout: 5000 }).catch(() => {});
+    ok('an admin sign-in asks for the emailed code (where it went, how long it works), checks it has 6 digits, sends it with the challenge and opens the site',
+      /ow…@example\.com/.test(step.lead) && /10 minutes/.test(step.lead) && step.signinHidden && step.focus === 'code' && /6 digits/.test(short) &&
+      codeSent && codeSent.code === '123456' && codeSent.challenge === 'C'.repeat(22) && new URL(C.p.url()).pathname === '/' && C.log.errors.length === 0, { step, short, codeSent, url: C.p.url() });
+    await C.p.close();
+  }
   // "Forgot your password?": an email to support with the username (not sent anywhere by the page itself)
   const F = await open('login?sup=1');
   await F.p.evaluate(() => document.addEventListener('click', e => { if (e.target.closest('#forgot')) e.preventDefault(); }));

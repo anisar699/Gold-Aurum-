@@ -1,0 +1,49 @@
+// Protection for the admin account and the money:
+// - an admin's sign-in needs, after the password, a 6-digit code emailed to the owner's verified address (the
+//   notification binding), so a stolen admin password alone opens nothing;
+// - the owner gets an email when the USDT receiving addresses change or an account becomes an admin.
+
+export const CODE_MINUTES = 10;     // a code works this long
+export const CODE_TRIES = 5;        // wrong codes before it stops working
+export const CODES_PER_HOUR = 5;    // codes sent per admin and hour
+
+export const SQL = {
+  schema: [
+    `CREATE TABLE IF NOT EXISTS login_codes (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, code_hash TEXT NOT NULL,
+      expires INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, ip TEXT)`,
+    'CREATE INDEX IF NOT EXISTS login_codes_user ON login_codes (user_id, created)'
+  ],
+  add: 'INSERT INTO login_codes (id, user_id, code_hash, expires, created, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+  get: 'SELECT * FROM login_codes WHERE id = ?1',
+  recent: 'SELECT COUNT(*) AS n FROM login_codes WHERE user_id = ?1 AND created > ?2',
+  wrong: 'UPDATE login_codes SET tries = tries + 1 WHERE id = ?1',
+  remove: 'DELETE FROM login_codes WHERE id = ?1',
+  trim: 'DELETE FROM login_codes WHERE created < ?1'
+};
+
+// six random digits, and what is stored of them (the code itself never is)
+export function newCode() { return String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0'); }
+export async function codeHash(id, code) {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id + ':' + code)));
+  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+// an address shown in part: xa…@gmail.com
+export const mask = e => String(e || '').replace(/^(.{2}).*(@.*)$/, '$1…$2');
+
+const where = (ip, ua) => `From: ${ip || 'unknown address'}${ua ? ' · ' + String(ua).slice(0, 120) : ''}`;
+export function codeNotice(code, username, ip, ua, site) {
+  return { subject: `Admin sign-in code: ${code}`,
+    text: [`Your XAUUSD Terminal admin sign-in code is:`, '', `    ${code}`, '', `It works for ${CODE_MINUTES} minutes, for ${username}.`, where(ip, ua), '',
+      `If you did not just sign in, someone knows the admin password: change it now on ${site}/admin (Manage your account → New password).`].join('\n') };
+}
+export function addressNotice(before, after, ip, ua, site) {
+  const line = (n, a, b) => a === b ? null : `${n}: ${a || '(none)'} → ${b || '(none)'}`;
+  return { subject: 'USDT receiving address changed',
+    text: ['The USDT receiving address on the payment settings was changed.', '', line('TRC20', before.trc20, after.trc20), line('BEP20', before.bep20, after.bep20),
+      '', where(ip, ua), '', `New payments now go to the address above. If you did not make this change, sign in at ${site}/admin, put your own`,
+      'addresses back, turn payments off and change the admin password at once.'].filter(x => x !== null).join('\n') };
+}
+export function adminNotice(username, by, ip, ua, site) {
+  return { subject: `New admin account: ${username}`,
+    text: [`The account ${username} was made an admin by ${by}.`, where(ip, ua), '', `An admin can change everything, including the payment addresses. If this was not you, open ${site}/admin and remove the role.`].join('\n') };
+}

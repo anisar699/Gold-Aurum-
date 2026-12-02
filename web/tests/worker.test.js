@@ -218,6 +218,79 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       pr.subject === 'Payment to check: cust2 · Monthly (BEP20)' && /received 9\.5 USDT/.test(pr.text) && /Approve or Cancel/.test(pr.text), { sn, pn, pr });
   }
 
+  // ---- the admin's sign-in code and security alerts (worker/guard.mjs) ----
+  {
+    const G = await import(path.resolve(__dirname, '../../worker/guard.mjs'));
+    const codes = new Set(); for (let i = 0; i < 50; i++) codes.add(G.newCode());
+    const h1 = await G.codeHash('abc', '123456'), h2 = await G.codeHash('abd', '123456');
+    ok('sign-in codes: 6 digits, random; only a hash bound to the challenge is stored; the address is shown in part',
+      [...codes].every(c => /^\d{6}$/.test(c)) && codes.size > 45 && /^[0-9a-f]{64}$/.test(h1) && h1 !== h2 && G.mask('xauusdterminal.support@gmail.com') === 'xa…@gmail.com');
+    const cn = G.codeNotice('654321', 'boss', '1.2.3.4', 'Firefox', 'https://xauusdterminal.com');
+    const an = G.addressNotice({ trc20: 'TOLD', bep20: '0xsame' }, { trc20: 'TNEW', bep20: '0xsame' }, '1.2.3.4', 'Chrome', 'https://xauusdterminal.com');
+    const nn = G.adminNotice('eve', 'boss', '1.2.3.4', 'Chrome', 'https://xauusdterminal.com');
+    ok('alerts: the code email (with where the sign-in came from), a changed payment address (old and new, only what changed), a new admin',
+      cn.subject === 'Admin sign-in code: 654321' && /654321/.test(cn.text) && /1\.2\.3\.4/.test(cn.text) && /change it now/.test(cn.text) &&
+      an.subject === 'USDT receiving address changed' && /TRC20: TOLD → TNEW/.test(an.text) && !/BEP20:/.test(an.text) &&
+      nn.subject === 'New admin account: eve' && /made an admin by boss/.test(nn.text), { cn, an, nn });
+    if (sqlite) {
+      const gdb = new sqlite.DatabaseSync(':memory:'); G.SQL.schema.forEach(q => gdb.exec(q));
+      gdb.prepare(G.SQL.add).run('c1', 1, h1, 2000, 1000, '1.2.3.4'); gdb.prepare(G.SQL.add).run('c2', 1, h2, 2000, 1500, '1.2.3.4');
+      gdb.prepare(G.SQL.wrong).run('c1');
+      ok('sign-in codes in the database: counted per admin and hour, wrong tries counted, removed when used and trimmed after a day',
+        gdb.prepare(G.SQL.recent).get(1, 1200).n === 1 && gdb.prepare(G.SQL.get).get('c1').tries === 1 && Number(gdb.prepare(G.SQL.remove).run('c1').changes) === 1 &&
+        Number(gdb.prepare(G.SQL.trim).run(1600).changes) === 1 && !gdb.prepare(G.SQL.get).get('c2'));
+    }
+  }
+
+  // ---- the price data watchdog (worker/watch.mjs) ----
+  {
+    const W = await import(path.resolve(__dirname, '../../worker/watch.mjs'));
+    const at = (y, mo, d, h, mi) => Date.UTC(y, mo - 1, d, h, mi) / 1000;
+    // December: New York is UTC-5. Wed 2 Dec 15:00 UTC = 10:00 NY; 22:30 UTC = 17:30 NY (break); 23:20 UTC = 18:20 NY
+    const wed = at(2026, 12, 2, 15, 0), brk = at(2026, 12, 2, 22, 30), after = at(2026, 12, 2, 23, 20), sat = at(2026, 12, 5, 12, 0), sun = at(2026, 12, 6, 23, 30), fri = at(2026, 12, 4, 22, 30);
+    const july = at(2026, 7, 15, 21, 30);   // summer: UTC-4, 17:30 NY = break
+    ok('market hours (New York time, daylight saving included): open on weekdays, closed in the daily break, on Saturday, Friday evening and Sunday before 18:00',
+      W.market(wed).open && !W.market(brk).open && W.market(after).open && W.market(after).since === 20 && !W.market(sat).open && W.market(sun).open &&
+      W.market(sun).since === 30 && !W.market(fri).open && !W.market(july).open && W.market(july - 3600).open, [W.market(wed), W.market(after), W.market(sun)]);
+    const d1 = W.check({ down: false }, wed, wed - 40 * 60), up = W.check(d1.state, wed + 900, wed + 840);
+    ok('watchdog: prices older than 30 minutes in open hours -> one "stopped" email; not again while still down; "back" once fresh; no alarm in the 45 minutes after an opening, at weekends, or with fresh data',
+      d1.tell === 'down' && W.check(d1.state, wed + 900, wed - 40 * 60).tell === null && up.tell === 'up' && up.state.down === false &&
+      W.check({ down: false }, after, after - 90 * 60).tell === null && W.check({ down: false }, sat, sat - 86400).tell === null && W.check({ down: false }, wed, wed - 120).tell === null &&
+      W.check(null, wed, null).tell === 'down');
+    const nd = W.notice(d1, 'https://xauusdterminal.com'), nu = W.notice(up, 'https://xauusdterminal.com');
+    ok('watchdog emails say how old the data is, what to do, and about market holidays', /40 minutes old/.test(nd.text) && /holiday/.test(nd.text) && nd.subject === 'Price data stopped: the chart is frozen' && nu.subject === 'Price data is back', { nd, nu });
+  }
+
+  // ---- the sales dashboard (worker/sales.mjs) ----
+  {
+    const Sales = await import(path.resolve(__dirname, '../../worker/sales.mjs')), Pay2 = await import(path.resolve(__dirname, '../../worker/pay.mjs'));
+    const Au4 = await import(path.resolve(__dirname, '../../worker/auth.mjs')), Tr2 = await import(path.resolve(__dirname, '../../worker/trial.mjs'));
+    const now = Date.UTC(2026, 11, 15) / 1000;
+    ok('sales months: the last 6 months up to now, oldest first, across a year', Sales.lastMonths(Date.UTC(2027, 1, 10) / 1000, 6).join() === '2026-09,2026-10,2026-11,2026-12,2027-01,2027-02');
+    if (sqlite) {
+      const sdb = new sqlite.DatabaseSync(':memory:'); Pay2.SQL.schema.forEach(q => sdb.exec(q)); Au4.SQL.schema.forEach(q => sdb.exec(q)); Tr2.SQL.schema.forEach(q => sdb.exec(q));
+      const ord = (id, kind, user, amount, received, status, paid) => { sdb.prepare(Pay2.SQL.create).run(id, kind, user, null, '', 'Monthly', 10, 30, 'trc20', 'T', amount, null, paid || now, '1.1.1.1');
+        sdb.prepare('UPDATE orders SET status = ?2, received = ?3, paid_at = ?4 WHERE id = ?1').run(id, status, received, paid); };
+      ord('a', 'new', 'ann', '10.0101', '10.0101', 'paid', now - 86400);              // this month
+      ord('b', 'renew', 'ann', '27.0202', '27.0202', 'paid', now - 3 * 86400);       // this month
+      ord('c', 'new', 'bob', '10.0303', null, 'paid', Date.UTC(2026, 10, 20) / 1000); // last month (approved, no received)
+      ord('d', 'new', 'cat', '10.0404', '9.5', 'review', null);
+      ord('e', 'new', 'dan', '10.0505', null, 'pending', null);
+      ord('f', 'new', 'old', '10.0606', '10.0606', 'paid', Date.UTC(2026, 0, 5) / 1000); // 11 months ago: only in the total
+      for (const [u, role, trial, exp, dis] of [['ann', 'user', 0, now + 9e5, 0], ['bob', 'user', 0, now + 9e5, 0], ['tri', 'user', 1, now + 3600, 0], ['boss', 'admin', 0, null, 0], ['gone', 'user', 0, now - 10, 0]])
+        sdb.prepare(Au4.SQL.create).run(u, 'x', role, exp, '', now, trial), dis;
+      sdb.prepare(Tr2.SQL.add).run('ann@x.com', '1.1.1.1', 'ann', now - 5 * 86400); sdb.prepare(Tr2.SQL.add).run('tri@x.com', '2.2.2.2', 'tri', now - 3600);
+      sdb.prepare(Tr2.SQL.add).run('old@x.com', '3.3.3.3', 'old', now - 60 * 86400);
+      const since = Date.UTC(2026, 6, 1) / 1000, q = (sql, ...a) => sdb.prepare(sql).all(...a).map(r => ({ ...r }));
+      const s = Sales.summary(now, q(Sales.SQL.months, since), q(Sales.SQL.total)[0], q(Sales.SQL.customers, now)[0].n, q(Sales.SQL.trials, now - 30 * 86400)[0], q(Sales.SQL.open)[0]);
+      ok('sales dashboard: USDT received this month and last (the order amount when the admin approved without one), all time, paying customers, trials that paid, payments to check',
+        s.thisMonth.ym === '2026-12' && s.thisMonth.sales === 2 && s.thisMonth.usdt === 37.03 && s.thisMonth.new_accounts === 1 && s.thisMonth.renewals === 1 &&
+        s.lastMonth.sales === 1 && s.lastMonth.usdt === 10.03 && s.months.length === 6 && s.months[0].ym === '2026-07' && s.months[0].usdt === 0 &&
+        s.total.sales === 4 && s.total.usdt === 57.12 && s.customers === 2 && s.trials30.started === 2 && s.trials30.paid === 1 && s.trials30.rate === 0.5 &&
+        s.review === 1 && s.waiting === 1, s);
+    }
+  }
+
   // ---- the admin's backup (worker/export.mjs) ----
   {
     const Ex = await import(path.resolve(__dirname, '../../worker/export.mjs'));

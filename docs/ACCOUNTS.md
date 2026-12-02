@@ -40,6 +40,18 @@ sign-in page par chala jata hai, aur wahan likha aata hai ke account doosri jaga
 barhane ke baad user dobara sign in kar leta hai. Agar user ne beech mein renew kar liya ho (doosre tab mein USDT se),
 to khuli hui site band nahi hoti, nayi date dikha deti hai.
 
+**Admin sign-in code (2 Dec 2026 se):** admin account ka password sahi hone ke baad site aap ki Gmail par 6 hindson
+ka code bhejti hai (subject "Admin sign-in code: 123456"). Wo code sign-in page par likhein, tab admin khulta hai.
+- Code 10 minute chalta hai, 5 ghalat koshishon ke baad band ho jata hai, aur ghante mein 5 codes tak bheje jate hain.
+- Code ke baghair, sirf password se, admin account nahi khulta. Is liye password chori bhi ho jaye to koi wallet
+  address nahi badal sakta.
+- Agar aisi code wali email aaye jab aap ne sign in na kiya ho, to koi aap ka password jaanta hai: foran password
+  badlein.
+- Customers (aam users) ke liye koi code nahi, sirf password.
+
+**Security alerts (email):** USDT wallet address badalne par, aur kisi account ko admin banane par, aap ki Gmail par
+foran email aati hai.
+
 **Galat password:** 5 dafa ghalat password par account 15 minute ke liye lock ho jata hai. Admin naya password
 laga de to lock foran khul jata hai.
 

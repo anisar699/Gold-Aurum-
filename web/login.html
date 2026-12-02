@@ -98,6 +98,16 @@ input:focus-visible { outline: none; }
     <p class="msg info" id="forgotMsg" role="status" hidden style="margin:12px 0 0"></p>
   </form>
 
+  <!-- an admin's second step: the code emailed to the owner -->
+  <form class="card" id="codeForm" novalidate hidden>
+    <h2>Enter the sign-in code</h2>
+    <p class="lead" id="codeLead">We emailed a 6-digit code. It works for 10 minutes.</p>
+    <p class="msg" id="cmsg" role="alert" hidden></p>
+    <label><span>Code</span><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="7" placeholder="123456" required style="letter-spacing:.3em;font-size:20px;text-align:center"></label>
+    <button class="primary" id="cgo" type="submit">Verify and sign in</button>
+    <p class="forgot"><a href="/login" id="codeAgain">Did not get it? Sign in again for a new code</a></p>
+  </form>
+
   <form class="card" id="setup" novalidate hidden>
     <h2>Create the admin account</h2>
     <p class="lead">One time only: enter the setup code, then choose the admin's username and password. Keep them safe; you will create every other account from the admin page.</p>
@@ -161,6 +171,7 @@ input:focus-visible { outline: none; }
     $('go').disabled = true; $('go').textContent = 'Signing in…';
     post('/api/login', { username: u, password: p }).then(function (j) {
       if (j && j.ok) { location.replace(next); return; }
+      if (j && j.code && j.challenge) { askCode(j); return; }
       $('go').disabled = false; $('go').textContent = 'Sign in';
       say($('msg'), (j && j.error) || 'Could not sign in.');
       if (j && j.reason === 'expired') {
@@ -168,6 +179,28 @@ input:focus-visible { outline: none; }
         $('msg').appendChild(document.createTextNode(' ')); $('msg').appendChild(a);
       }
       $('pass').value = ''; $('pass').focus();
+    });
+  });
+
+  // ---- an admin's sign-in code (emailed to the owner) ----
+  var challenge = null;
+  function askCode(j) {
+    challenge = j.challenge;
+    $('signin').hidden = true; $('codeForm').hidden = false;
+    $('codeLead').textContent = 'For the admin account, we emailed a 6-digit code to ' + (j.sentTo || 'the owner\'s email') + '. It works for ' + (j.minutes || 10) + ' minutes.';
+    $('code').value = ''; $('code').focus();
+  }
+  $('codeForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var c = $('code').value.replace(/\s/g, '');
+    if (!/^\d{6}$/.test(c)) { say($('cmsg'), 'Enter the 6 digits from the email.'); $('code').focus(); return; }
+    $('cgo').disabled = true; say($('cmsg'), '');
+    post('/api/login/code', { challenge: challenge, code: c }).then(function (j) {
+      if (j && j.ok) { location.replace(next); return; }
+      $('cgo').disabled = false;
+      say($('cmsg'), (j && j.error) || 'Could not check the code.');
+      if (j && j.again) $('codeAgain').textContent = 'Sign in again for a new code';
+      $('code').select();
     });
   });
 

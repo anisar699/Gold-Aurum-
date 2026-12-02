@@ -104,6 +104,21 @@ td .note, td .sub { color: var(--muted); font-size: 12px; margin-top: 2px; overf
 .planed textarea { min-height: 70px; }
 .paybox { border-top: 1px solid var(--line); margin: 6px 0 14px; padding-top: 14px; }
 #ordersCard, #backupCard, #inboxCard { margin-top: 18px; }
+#salesCard { margin-bottom: 18px; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; }
+.kpi span { display: block; color: var(--muted); font-size: 11.5px; }
+.kpi b { display: block; font: 600 22px/1.2 var(--font-mono); color: var(--fg); margin-top: 2px; }
+.kpi small { color: var(--sub); font-size: 11.5px; }
+.kpi.warn { border-color: rgba(255,167,38,.5); }
+.kpi.warn b { color: #ffd59a; }
+.bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: end; height: 130px; margin-top: 16px; }
+.bar { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+.bar i { display: block; width: 70%; min-height: 2px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, var(--gold-soft), var(--gold-deep)); }
+.bar b { font: 600 11.5px/1 var(--font-mono); color: var(--sub); }
+.bar span { font-size: 11px; color: var(--muted); }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .badge { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--gold); color: #17130a; font: 700 12px/18px var(--font-body); text-align: center; vertical-align: 3px; margin-left: 6px; }
 .ticket { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0 0 10px; background: var(--panel); }
 .ticket.done { opacity: .7; }
@@ -162,6 +177,19 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     <h1>XAUUSD Terminal<small>ADMIN</small></h1>
     <div class="who"><span id="me"></span><a class="btn" href="/">Open chart</a><button class="btn" id="signout" type="button">Sign out</button></div>
   </header>
+
+  <section class="card" id="salesCard">
+    <h2>Sales</h2>
+    <div class="kpis">
+      <div class="kpi"><span>This month</span><b id="kMonth">–</b><small id="kMonthN"></small></div>
+      <div class="kpi"><span>Last month</span><b id="kLast">–</b><small id="kLastN"></small></div>
+      <div class="kpi"><span>All time</span><b id="kTotal">–</b><small id="kTotalN"></small></div>
+      <div class="kpi"><span>Paying customers</span><b id="kCust">–</b><small>active, not trials</small></div>
+      <div class="kpi"><span>Free trials → paid (30 days)</span><b id="kConv">–</b><small id="kConvN"></small></div>
+      <div class="kpi" id="kCheckBox"><span>Payments to check</span><b id="kCheck">–</b><small id="kWait"></small></div>
+    </div>
+    <div class="bars" id="kBars" aria-label="USDT received in the last 6 months"></div>
+  </section>
 
   <section class="stats" aria-label="Accounts">
     <button class="stat" type="button" data-status="all" aria-pressed="true"><b id="sTotal">–</b><span>All accounts</span></button>
@@ -622,6 +650,30 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     });
   });
 
+  // ---- Sales ----
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function usd(x) { var d = x >= 1000 ? 0 : 2; return '$' + (Math.round(x * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  function sales(n) { return n + (n === 1 ? ' sale' : ' sales'); }
+  function loadSales() {
+    return api('GET', '/api/admin/sales').then(function (j) {
+      if (!j || !j.ok) return;
+      var s = j.sales;
+      $('kMonth').textContent = usd(s.thisMonth.usdt); $('kMonthN').textContent = sales(s.thisMonth.sales) + ' · ' + s.thisMonth.new_accounts + ' new, ' + s.thisMonth.renewals + ' renewals';
+      $('kLast').textContent = usd(s.lastMonth.usdt); $('kLastN').textContent = sales(s.lastMonth.sales);
+      $('kTotal').textContent = usd(s.total.usdt); $('kTotalN').textContent = sales(s.total.sales) + ' (USDT)';
+      $('kCust').textContent = s.customers;
+      $('kConv').textContent = s.trials30.rate == null ? '–' : Math.round(100 * s.trials30.rate) + '%';
+      $('kConvN').textContent = s.trials30.paid + ' of ' + s.trials30.started + ' trials';
+      $('kCheck').textContent = s.review; $('kWait').textContent = s.waiting + ' waiting for payment';
+      $('kCheckBox').classList.toggle('warn', s.review > 0);
+      var max = Math.max.apply(null, s.months.map(function (m) { return m.usdt; }).concat([1]));
+      $('kBars').replaceChildren.apply($('kBars'), s.months.map(function (m) {
+        var i = h('i'); i.style.height = Math.round(100 * m.usdt / max) + '%';
+        return h('div', { cls: 'bar', title: m.ym + ': ' + usd(m.usdt) + ', ' + sales(m.sales) }, [h('b', { text: m.usdt ? usd(m.usdt) : '' }), i, h('span', { text: MONTHS[+m.ym.slice(5) - 1] })]);
+      }));
+    });
+  }
+
   // ---- Support inbox ----
   var TS = { status: 'new', offset: 0 };
   function replyLink(t) {
@@ -718,13 +770,13 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     api('POST', '/api/admin/orders/' + b.dataset.id, { action: act }).then(function (j) {
       if (!j || !j.ok) { say($('omsg'), (j && j.error) || 'Could not do that.'); b.disabled = false; return; }
       say($('omsg'), act === 'approve' ? 'Order approved: the account is ready.' : 'Order cancelled.', 'ok');
-      loadOrders(); loadStats(); load();
+      loadOrders(); loadStats(); load(); loadSales();
     });
   });
 
   period($('cPeriod').children[2]);
   $('cPass').value = gen();
-  loadStats(); load(); loadOrders(); loadTickets();
+  loadStats(); load(); loadOrders(); loadTickets(); loadSales();
 })();
 </script>
 </body>

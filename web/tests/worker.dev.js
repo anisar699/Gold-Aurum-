@@ -17,6 +17,7 @@
 //  - a customer changes their own password; the support email on the sign-in and chart pages; the admin's CSV backup
 //  - a visitor's own free trial: Turnstile, email, one per network a day, signed in at once
 //  - Help & Support: the page, the public status, the contact form, the admin's inbox, the legal page
+//  - an admin's sign-in code by email; alerts (payment address changed, new admin); the sales dashboard; the watchdog
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -82,6 +83,11 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc',
     '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = ''; dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
+  // the emails wrangler dev would have sent: it logs the .eml file of each one
+  const emails = () => [...new Set([...log.matchAll(/(\/[^\s'"]+\.eml)/g)].map(m => m[1]))].filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
+  const subjectOf = t => { const m = /^Subject: (.*)$/m.exec(t); if (!m) return ''; const e = /^=\?UTF-8\?B\?([^?]+)\?=$/.exec(m[1].trim()); return e ? Buffer.from(e[1], 'base64').toString() : m[1].trim(); };
+  const bodyOf = t => Buffer.from((t.split('\r\n\r\n')[1] || '').replace(/\r\n/g, ''), 'base64').toString();
+  const findMail = async (re, not) => { for (let i = 0; i < 25; i++) { const hit = emails().find(t => re.test(subjectOf(t)) && !(not && not.includes(t))); if (hit) return hit; await wait(300); } return null; };
   // requests as a browser on the site would send them (same Origin), with an optional session cookie
   const get = async (p, cookie, opts = {}) => {
     const r = await fetch(base + p, { redirect: 'manual', ...opts, headers: { origin: base, ...(cookie ? { cookie } : {}), ...(opts.headers || {}) } });
@@ -117,7 +123,15 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('setup creates the first admin with the code', (await post('/api/setup', { token: SETUP, username: 'boss', password: 'boss-password-1' })).json.ok === true);
     ok('setup is closed once an admin exists', (await post('/api/setup', { token: SETUP, username: 'boss2', password: 'boss-password-1' })).status === 409 &&
       (await get('/setup')).headers.get('location') === '/login');
-    const adm = await post('/api/login', { username: 'boss', password: 'boss-password-1' }), A = adm.cookie;
+    // an admin signs in with the password, then the 6-digit code emailed to the owner
+    const adm1 = await post('/api/login', { username: 'boss', password: 'boss-password-1' });
+    const codeMail = await findMail(/^Admin sign-in code: \d{6}$/), theCode = codeMail ? /(\d{6})/.exec(subjectOf(codeMail))[1] : '';
+    const wrongCode = await post('/api/login/code', { challenge: adm1.json && adm1.json.challenge, code: theCode === '000000' ? '111111' : '000000' });
+    const adm = await post('/api/login/code', { challenge: adm1.json && adm1.json.challenge, code: theCode }), A = adm.cookie;
+    const reuse = await post('/api/login/code', { challenge: adm1.json && adm1.json.challenge, code: theCode });
+    ok('an admin sign-in needs the 6-digit code emailed to the owner: the password alone gives no session, a wrong code is refused, a code works once',
+      adm1.status === 202 && adm1.json.code === true && !adm1.cookie && adm1.json.sentTo === 'ow…@example.com' && /^To: <owner@example\.com>/m.test(codeMail || '') &&
+      wrongCode.status === 401 && adm.status === 200 && !!A && reuse.status === 410, { adm1: adm1.json, wrong: wrongCode.json, adm: adm.json, reuse: reuse.status });
     ok('the admin signs in: an HttpOnly session cookie', adm.status === 200 && /^aurum_session=1\./.test(A) && /HttpOnly/.test(adm.headers.get('set-cookie') || ''), adm.json);
     ok('a bad timeframe is a 400; near-miss API paths are 404', (await get('/api/history?tf=2h', A)).status === 400 &&
       (await get('/api/historyX?tf=15m', A)).status === 404 && (await get('/api/history/other', A)).status === 404);
@@ -202,6 +216,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('a TRC20 address that fails its checksum is refused', badAddr.status === 400 && /checksum/.test(badAddr.json.error), badAddr.json);
     const site = await post('/api/admin/settings', { whatsapp: '+92 300 1234567', support: 'help@example.com', trial: true, plans: [{ name: 'Monthly', price: "Rs 3,000 $& $' $1", period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
       pay: { enabled: true, trc20: TRON, bep20: BEP } }, A);
+    const addrMail = await findMail(/^USDT receiving address changed$/);
+    ok('changing the USDT receiving addresses emails the owner with the old and new address', !!addrMail && new RegExp('TRC20: \\(none\\) → ' + TRON).test(bodyOf(addrMail || '')), addrMail && bodyOf(addrMail));
     ok('the admin sets the support email and plans (a bad address is refused, a WhatsApp number is no longer kept); a user cannot', bad.status === 400 && site.json.ok &&
       site.json.site.support === 'help@example.com' && !('whatsapp' in site.json.site) &&
       (await get('/api/admin/settings', A)).json.site.plans[0].name === 'Monthly' && (await get('/api/admin/settings', T1)).status === 403);
@@ -431,6 +447,20 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('the legal page is public with no outside scripts; /terms and /refund lead to its sections', lgl.status === 200 && /id="terms"/.test(lgl.text) && /id="privacy"/.test(lgl.text) &&
       /id="refunds"/.test(lgl.text) && /id="risk"/.test(lgl.text) && !/challenges|jsdelivr/.test(lgl.headers.get('content-security-policy') || '') &&
       rTerms.status === 301 && rTerms.headers.get('location') === '/legal#terms' && rRefund.headers.get('location') === '/legal#refunds');
+    // ---- the sales dashboard, the new-admin alert, the price data watchdog ----
+    const sd = (await get('/api/admin/sales', A)).json;
+    ok('the sales dashboard counts the paid orders and their USDT, this month and in all, and the free trials (none paid yet); users cannot see it',
+      sd.ok && sd.sales.total.sales === 6 && sd.sales.thisMonth.sales === 6 && sd.sales.total.usdt > 55 && sd.sales.total.usdt < 70 && sd.sales.thisMonth.new_accounts === 5 && sd.sales.thisMonth.renewals === 1 && sd.sales.months.length === 6 &&
+      sd.sales.trials30.started === 1 && sd.sales.trials30.paid === 0 && sd.sales.review === 0 && (await get('/api/admin/sales', trOk.cookie)).status === 403, sd.sales);
+    const na = await post('/api/admin/users', { username: 'admin2', password: 'admin2-password', role: 'admin', expires: now() + 86400 }, A);
+    const naMail = await findMail(/^New admin account: admin2$/);
+    ok('making an account an admin emails the owner', na.json.ok && !!naMail && /made an admin by boss/.test(bodyOf(naMail || '')), naMail && bodyOf(naMail));
+    await get('/api/admin/users/' + na.json.id, A, { method: 'DELETE' });
+    const Wd = await import(path.join(root, 'worker/watch.mjs')), mk = Wd.market(now());
+    const wd = [...log.matchAll(/history (\{.*\})/g)].map(m => { try { return JSON.parse(m[1]).watchdog; } catch { return null; } });
+    const stopMail = await findMail(/^Price data stopped/);
+    ok('the watchdog runs with each cron run: with the old test prices in open market hours it emails "price data stopped" once, otherwise it stays quiet',
+      wd.length >= 2 && (mk.open && mk.since >= 50 ? wd[0] === 'tell down' && wd.slice(1).every(x => x === 'down') && !!stopMail : wd.every(x => x === 'ok' || x === 'tell down' || x === 'down')), { mk, wd });
   } finally {
     if (browser) await browser.close().catch(() => {});
     try { process.kill(-dev.pid); } catch {}

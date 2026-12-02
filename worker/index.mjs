@@ -6,6 +6,7 @@
 //           GET /setup    first admin;  /manifest.webmanifest, /sw.js, /icons/*, /img/*, /offline.html  public files
 //   auth    POST /api/login, POST /api/logout, GET /api/session, GET /api/session/ws (the page's session socket)
 //           POST /api/account/password  the signed-in customer changes their own password
+//           POST /api/trial  a visitor starts their own 1-day trial (GET /trial is its page)
 //           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)
 //   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv
 //   public  GET /api/public/perf   the performance summary (finished trades only)
@@ -25,9 +26,10 @@ import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFr
 import * as A from './auth.mjs';
 import { pageHeaders, canonicalRedirect } from './security.mjs';
 import * as P from './perf.mjs';
-import { cleanSite, parseSite, publicSite } from './site.mjs';
+import { cleanSite, parseSite, publicSite, validEmail } from './site.mjs';
 import * as Pay from './pay.mjs';
 import * as Ex from './export.mjs';
+import * as Tr from './trial.mjs';
 export { SessionHub } from './session-hub.mjs';
 export { PerfHub } from './perf-hub.mjs';
 
@@ -43,12 +45,12 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   try { if (+(await env.DB.prepare(P.SQL.getSetting).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema, ...Pay.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...P.SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   await env.DB.prepare(P.SQL.putSetting).bind('schema', String(SCHEMA_VERSION)).run();
@@ -197,11 +199,47 @@ async function login(request, env, ctx, url) {
     await env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, why).run();
     return fail(403, A.REASONS[why], { reason: why });
   }
-  const token = A.randomToken(), hash = await A.tokenHash(token);
-  await env.DB.batch([env.DB.prepare(A.SQL.signIn).bind(row.id, hash, t, ip, ua), env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 1, null)]);
-  // the account's other device (if any) is signed out now
-  ctx.waitUntil(kick(env, row.id, hash, 'other-device'));
-  return json({ ok: true, account: account(row) }, 200, { 'set-cookie': A.sessionCookie(row.id, token, url.protocol === 'https:') });
+  return json({ ok: true, account: account(row) }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, null) });
+}
+// a new session for the account: its hash replaces the old one (one device at a time), the sign-in is recorded, and
+// the account's other device is signed out; returns the cookie
+async function startSession(env, ctx, id, request, url, why) {
+  const { ip, ua } = client(request), t = now(), token = A.randomToken(), hash = await A.tokenHash(token);
+  await env.DB.batch([env.DB.prepare(A.SQL.signIn).bind(id, hash, t, ip, ua), env.DB.prepare(A.SQL.logLogin).bind(id, t, ip, ua, 1, why)]);
+  ctx.waitUntil(kick(env, id, hash, 'other-device'));
+  return A.sessionCookie(id, token, url.protocol === 'https:');
+}
+
+// ---------------------------------------------------------------- the visitor's own free trial --------------
+async function trialStart(request, env, ctx, url) {
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  const b = await readJson(request, 6144), { ip } = client(request), t = now(), site = await siteSettings(env, true);
+  if (!site.trial) return fail(403, 'Free trials are not available right now.');
+  const mail = site.support ? ' Email ' + site.support + ' if this is a mistake.' : '';
+  // the cheap limits first: per network address, and all visitors together
+  if ((await env.DB.prepare(Tr.SQL.byIp).bind(ip, t - 86400).first('n')) >= Tr.TRIALS_PER_IP_DAY) return fail(429, 'A free trial was already started from this network in the last 24 hours.' + mail);
+  if ((await env.DB.prepare(Tr.SQL.today).bind(t - 86400).first('n')) >= Tr.TRIALS_PER_DAY) return fail(503, 'Too many free trials today. Please try again tomorrow.' + mail);
+  const name = A.cleanUsername(b.username);
+  if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces)');
+  const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
+  const email = String(b.email || '').trim().toLowerCase();
+  if (!validEmail(email)) return fail(400, 'Enter your email address (we send nothing but answers to your questions).');
+  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname, 'trial'))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+  const key = Tr.normEmail(email);
+  if (await env.DB.prepare(Tr.SQL.byEmail).bind(key).first()) return fail(409, 'This email already had its free trial. Choose a plan to keep using the terminal.' + mail, { used: true });
+  if (await env.DB.prepare('SELECT id FROM users WHERE username = ?1').bind(name).first() ||
+    await env.DB.prepare(Pay.SQL.reserved).bind(name, t - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).first()) return fail(409, 'That username is taken. Choose another one.');
+  // the account and the trial record together; the note shows the admin how to reach the visitor
+  const exp = t + Tr.TRIAL_SECONDS;
+  try {
+    await env.DB.batch([env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), 'user', exp, ('free trial (self-serve) · ' + email).slice(0, 200), t, 1),
+      env.DB.prepare(Tr.SQL.add).bind(key, ip, name, t)]);
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e && e.message))) return fail(409, 'That username is taken. Choose another one.');
+    throw e;
+  }
+  const row = await env.DB.prepare(A.SQL.byName).bind(name).first();
+  return json({ ok: true, account: account({ ...row, trial: 1 }), expires: exp }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, 'started a free trial') });
 }
 
 async function logout(request, env, url) {
@@ -435,14 +473,14 @@ const SCAN_MS = 15000;
 // Cloudflare Turnstile on the checkout (when TURNSTILE_SITEKEY and the TURNSTILE_SECRET secret are set): a token
 // from the widget on /pay is checked with Cloudflare before an order is made
 const turnstileKey = env => env.TURNSTILE_SITEKEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITEKEY : '';
-async function turnstileOk(env, token, ip, host) {
+async function turnstileOk(env, token, ip, host, action) {
   if (!turnstileKey(env)) return true;
   if (typeof token !== 'string' || !token || token.length > 4096) return false;
   try {
     const r = await fetch(env.TURNSTILE_VERIFY || 'https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
       body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, ...(ip ? { remoteip: ip } : {}) }), signal: AbortSignal.timeout(FETCH_MS) });
     const j = await r.json();
-    return !!(j && j.success && (!j.hostname || !host || j.hostname === host));
+    return !!(j && j.success && (!j.hostname || !host || j.hostname === host) && (!j.action || !action || j.action === action));
   } catch { return false; }
 }
 const ORDERS_PER_HOUR = 10, OPEN_PER_IP = 3, OPEN_MAX = 300;
@@ -462,7 +500,7 @@ async function payCreate(request, env, url) {
   const kind = b.kind === 'renew' ? 'renew' : 'new', name = A.cleanUsername(b.username);
   if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces)');
   if (kind === 'new') { const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp); }
-  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname, 'order'))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
   // the checks that cost nothing come before the password's hashing
   if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
   const taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, t - 25 * 3600).all()).results.map(r => r.amount));
@@ -593,6 +631,7 @@ async function route(request, env, ctx) {
     if (path === '/api/session/ws' && m === 'GET') return sessionSocket(request, env, url);
     if (path === '/api/public/perf' && m === 'GET') return json(await perfSummary(env), 200, { 'cache-control': 'public, max-age=120' });
     if (path === '/api/pay/order' && m === 'POST') return payCreate(request, env, url);
+    if (path === '/api/trial' && m === 'POST') return trialStart(request, env, ctx, url);
     const po = /^\/api\/pay\/order\/([A-Za-z0-9_-]{22})(\/txid)?$/.exec(path);
     if (po && !po[2] && m === 'GET') return payStatus(env, po[1]);
     if (po && po[2] && m === 'POST') return payTxid(request, env, url, po[1]);
@@ -622,6 +661,13 @@ async function route(request, env, ctx) {
     const w = await who(request, env), metas = { 'aurum-site': { ...publicSite(await siteSettings(env)), turnstile: turnstileKey(env) } };
     if (w.user) metas['aurum-account'] = account(w.user);
     return page(env, request, url, 'pay.html', metas);
+  }
+  // the visitor's own free trial (a signed-in visitor goes to the chart)
+  if (path === '/trial') {
+    const w = await who(request, env);
+    if (w.user) return redirect('/');
+    const site = await siteSettings(env);
+    return page(env, request, url, 'trial.html', { 'aurum-site': { trial: site.trial, support: site.support, turnstile: turnstileKey(env) } });
   }
   if (path === '/offline.html') return page(env, request, url, 'offline.html');
   if (path === '/manifest.webmanifest' || path === '/sw.js' || /^\/icons\/[a-z0-9-]{1,40}\.png$/.test(path) || /^\/img\/[a-z0-9-]{1,40}\.(jpg|png|webp)$/.test(path)) return publicFile(env, url, path);

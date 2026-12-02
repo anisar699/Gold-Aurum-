@@ -15,6 +15,7 @@
 //    renewal by an exact BEP20 payment, an underpaid transaction ID checked and approved by the admin, a used
 //    transaction refused, a payment found by the cron run, and the whole checkout in a browser
 //  - a customer changes their own password; the support email on the sign-in and chart pages; the admin's CSV backup
+//  - a visitor's own free trial: Turnstile, email, one per network a day, signed in at once
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -363,6 +364,24 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('the sign-in and home pages allow no outside scripts or price feed; the checkout allows its QR library and Turnstile (script and frame)',
       !/jsdelivr|biquote|challenges/.test(cLogin) && !/jsdelivr|biquote|challenges/.test(cHome) && /qrcode-generator/.test(cPay) && /script-src[^;]*https:\/\/challenges\.cloudflare\.com/.test(cPay) &&
       /frame-src https:\/\/challenges\.cloudflare\.com/.test(cPay) && !/biquote|lightweight-charts/.test(cPay), { cLogin, cPay });
+    // ---- the visitor's own free trial ----
+    const tp = await get('/trial');
+    ok('the trial page carries its settings (trial on, support email, Turnstile key) and allows Turnstile in its CSP', tp.status === 200 && /&quot;trial&quot;:true/.test(tp.text) &&
+      /&quot;turnstile&quot;:&quot;0x4AAAAAAGcPyg2SobGYJUYj&quot;/.test(tp.text) && /frame-src https:\/\/challenges\.cloudflare\.com/.test(tp.headers.get('content-security-policy') || ''));
+    const trNo = await post('/api/trial', { username: 'freebie', password: 'freebie-pass-1', email: 'free.bie+x@gmail.com' });
+    const trBadMail = await post('/api/trial', { username: 'freebie', password: 'freebie-pass-1', email: 'nope', turnstile: 'good-token' });
+    const trTaken = await post('/api/trial', { username: 'boss', password: 'freebie-pass-1', email: 'x@example.com', turnstile: 'good-token' });
+    const trOk = await post('/api/trial', { username: 'freebie', password: 'freebie-pass-1', email: 'free.bie+x@gmail.com', turnstile: 'good-token' });
+    const trHist = await get('/api/history?tf=15m&limit=5', trOk.cookie), trSes = (await get('/api/session', trOk.cookie)).json;
+    ok('a visitor starts their own trial: Turnstile, an email and a free username needed; the account is signed in at once, for 24 hours, marked as a trial',
+      trNo.status === 403 && trBadMail.status === 400 && trTaken.status === 409 && trOk.status === 200 && !!trOk.cookie && trHist.status === 200 &&
+      trSes.account && trSes.account.trial === 1 && Math.abs(trSes.account.exp - now() - 86400) < 60, { trNo: trNo.json, trBadMail: trBadMail.json, trTaken: trTaken.json, trOk: trOk.json, trSes });
+    const tr2 = await post('/api/trial', { username: 'freebie2', password: 'freebie-pass-1', email: 'other@example.com', turnstile: 'good-token' });
+    const trAgain = await get('/trial', trOk.cookie);
+    ok('a second trial from the same network within 24 hours is refused; a signed-in visitor goes from /trial to the chart',
+      tr2.status === 429 && /network/.test(tr2.json.error) && trAgain.status === 302 && trAgain.headers.get('location') === '/', { tr2: tr2.json });
+    const fu = (await get('/api/admin/users?q=freebie', A)).json.users[0];
+    ok('the admin sees the trial among the accounts, with the visitor\'s email in its note', fu && fu.trial === 1 && /^free trial \(self-serve\) · free\.bie\+x@gmail\.com$/.test(fu.note), fu);
   } finally {
     if (browser) await browser.close().catch(() => {});
     try { process.kill(-dev.pid); } catch {}

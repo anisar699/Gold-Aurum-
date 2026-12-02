@@ -16,8 +16,8 @@ Sign-in kiya hua user `/` par seedha chart dekhta hai.
 
 **Landing page settings:** `/admin` mein neeche **Landing page** wala hissa hai:
 - **Customer support email** (abhi `xauusdterminal.support@gmail.com`): customer se har rabta isi email par hota hai.
-  - "Free trial" aur plan wale buttons customer ka email app is address par kholte hain, aur subject aur message
-    pehle se likhe hote hain. Trial ki email mein customer apna pasandeeda username bhi likhta hai.
+  - Plan wale "Or email us" buttons customer ka email app is address par kholte hain, aur subject aur message pehle
+    se likhe hote hain.
   - Home page ke footer aur FAQ ("How do I contact you?") mein ye address likha bhi nazar aata hai, taake jis phone
     ya computer par email app na ho wahan bhi customer use copy kar sake.
   - Yahi address "Forgot your password?", chart ke Password box aur checkout ("Email us about this order") mein bhi
@@ -28,7 +28,22 @@ Sign-in kiya hua user `/` par seedha chart dekhta hai.
 - Koi plan na ho to landing page par "Ask by email" aata hai.
 - "Save landing page" dabane ke baad tabdeeli zyada se zyada ek minute mein home page par aa jati hai.
 
-**1-day trial:** admin page par **Create 1-day trial** dabayein. Is se:
+**Khud-ba-khud free trial (`/trial`):** home page ke "Start 1-day free trial" buttons ab seedha trial page kholte
+hain.
+- Customer username, password aur apni email likhta hai, aur Cloudflare ka check pass karta hai.
+- Account **foran** ban jata hai (24 ghante, "Trial" ke nishan ke saath), aur customer seedha chart mein sign in ho
+  jata hai. Aap ko kuch nahi karna padta.
+- Account ke note mein `free trial (self-serve) · <email>` likha hota hai, taake aap customer ko email kar sakein.
+- Ghalat istemal ki rok:
+  - ek email se ek hi trial (Gmail ke dots aur `+` wale naam ek hi gine jate hain);
+  - ek internet address se 24 ghante mein ek trial;
+  - din mein kul 100 trials;
+  - device bhi yaad rakhta hai ke wahan trial ho chuka hai.
+- Trial khatam hone se pehle chart par "Your free trial ends in … Get full access" aata hai. Wahan se USDT payment
+  karne par **wahi account** paid ho jata hai (trial ka nishan hat jata hai).
+- Admin page → Landing page mein "Offer the free 1-day trial" ka tick hata dein to trial band ho jata hai.
+
+**Admin ka 1-day trial (pehle jaisa):** admin page par **Create 1-day trial** dabayein. Is ki koi hadd nahi. Is se:
 - username (`trial-1234`) aur password khud ban jate hain, aur access theek 24 ghante ka hota hai;
 - upar username likh dein to wahi naam istemal hota hai;
 - neeche *Copy details* wala message ban jata hai (us ke aakhir mein support email bhi hota hai). Use customer ki email

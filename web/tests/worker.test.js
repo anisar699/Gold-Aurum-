@@ -230,6 +230,23 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       Si.publicSite(Si.parseSite(null)).support === 'xauusdterminal.support@gmail.com');
   }
 
+  // ---- the visitor's own free trial (worker/trial.mjs) ----
+  {
+    const Tr = await import(path.resolve(__dirname, '../../worker/trial.mjs'));
+    ok('one mailbox, one trial: emails are compared without case, "+tags" and (for Gmail) dots',
+      Tr.normEmail('Ali.Khan+promo@GMail.com') === 'alikhan@gmail.com' && Tr.normEmail('alikhan@googlemail.com') === 'alikhan@gmail.com' &&
+      Tr.normEmail('John.Doe+x@Example.com') === 'john.doe@example.com' && Tr.normEmail('bad') === '');
+    if (sqlite) {
+      const tdb = new sqlite.DatabaseSync(':memory:'); Tr.SQL.schema.forEach(q => tdb.exec(q));
+      const now = 1800000000;
+      tdb.prepare(Tr.SQL.add).run('alikhan@gmail.com', '1.2.3.4', 'ali', now - 3600);
+      tdb.prepare(Tr.SQL.add).run('old@example.com', '1.2.3.4', 'old', now - 2 * 86400);
+      ok('trial limits: an email that had a trial is found; per network only the last 24 hours count; the day total counts everyone',
+        !!tdb.prepare(Tr.SQL.byEmail).get(Tr.normEmail('ali.khan@gmail.com')) && !tdb.prepare(Tr.SQL.byEmail).get('new@example.com') &&
+        tdb.prepare(Tr.SQL.byIp).get('1.2.3.4', now - 86400).n === 1 && tdb.prepare(Tr.SQL.byIp).get('5.6.7.8', now - 86400).n === 0 && tdb.prepare(Tr.SQL.today).get(now - 86400).n === 1);
+    }
+  }
+
   // ---- the admin's backup (worker/export.mjs) ----
   {
     const Ex = await import(path.resolve(__dirname, '../../worker/export.mjs'));

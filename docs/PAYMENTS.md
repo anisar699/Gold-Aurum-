@@ -11,7 +11,8 @@ API keys.
    - Ye apne **Binance Web3 Wallet** (ya Trust Wallet) ke address hon, Binance exchange ka deposit address nahi.
      Exchange ke andar ki transfer blockchain par nazar nahi aati, isliye site use pakad nahi sakti.
    - Address hamesha copy-paste karein. TRC20 address ka checksum site khud check karti hai, ghalat address save nahi hota.
-2. Har plan mein **USDT price** (jaise `10`) aur **Days of access** (jaise `30`) bharein. Purane "$10 / Per Month"
+2. Har plan mein **USDT price** (jaise `10`) aur **Days of access** (jaise `30`) bharein. Abhi teen plan hain: Monthly
+   ($10, 30 din), 3 Months ($27, 90 din, "Most popular") aur Yearly ($90, 365 din). Purane "$10 / Per Month"
    jaise plan mein ye khud bhar jate hain.
 3. **"Accept USDT"** par tick lagayein aur *Save* dabayein.
 4. **Zaroori:** pehle apne aap ko ek chhoti test payment bhej kar dekh lein ke address sahi hai.

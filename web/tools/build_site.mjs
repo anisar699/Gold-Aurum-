@@ -20,7 +20,7 @@ import { engineModule, ENGINE_FUNCTIONS, ENGINE_CONSTS } from './engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
-const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'perf.html': 'perf.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html' };
+const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'perf.html': 'perf.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html' };
 const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
 
 mkdirSync(out, { recursive: true });

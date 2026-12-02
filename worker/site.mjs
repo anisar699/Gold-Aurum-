@@ -7,6 +7,7 @@ import { validAddress } from './pay.mjs';
 
 export const SUPPORT_EMAIL = 'xauusdterminal.support@gmail.com';
 export const DEFAULT_SITE = { plans: [], trial: true, pay: { enabled: false, trc20: '', bep20: '' }, support: SUPPORT_EMAIL };
+export const validEmail = e => typeof e === 'string' && e.length <= 120 && EMAIL.test(e);
 const EMAIL = /^[^\s@<>"'(),;:\\]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 
 const num = (v, lo, hi) => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) && n >= lo && n <= hi ? n : null; };

@@ -157,7 +157,7 @@ footer .wrap { display: grid; gap: 10px; }
     <h1>Read gold like a <em>professional</em>.</h1>
     <p class="lead">A live gold chart with the analysis done for you: key levels, smart-money structure, liquidity and rule-based trade setups with entry, stop and targets. On your phone or your desktop.</p>
     <div class="ctas">
-      <a class="btn gold" data-mail="trial" href="#pricing">Start 1-day free trial</a>
+      <a class="btn gold" data-trial href="/trial">Start 1-day free trial</a>
       <a class="btn" href="/login">Sign in</a>
       <button class="btn install" id="install" type="button" hidden>Install the app</button>
     </div>
@@ -224,7 +224,7 @@ footer .wrap { display: grid; gap: 10px; }
   <div class="wrap">
     <div class="trial">
       <div><h2>Try it free for 1 day</h2><p>Full access to the live chart and every feature for 24 hours. No payment needed.</p></div>
-      <a class="btn gold" data-mail="trial" href="/login">Start free trial</a>
+      <a class="btn gold" data-trial href="/trial">Start free trial</a>
     </div>
   </div>
 </section>
@@ -232,7 +232,7 @@ footer .wrap { display: grid; gap: 10px; }
 <section id="faq">
   <div class="wrap" style="max-width:820px">
     <h2>Questions</h2>
-    <details><summary>How do I get access?</summary><p id="faqAccess">Pay with USDT under Plans and your account is ready in minutes, or email us and we create your account and send you the link, your username and password. Sign in on your phone or computer.</p></details>
+    <details><summary>How do I get access?</summary><p id="faqAccess">Start a free 1-day trial in a minute: choose a username and password, and the chart opens at once, no payment needed. To keep using it, pay with USDT under Plans and your account is ready in minutes (or extended, if you had a trial). Sign in on your phone or computer.</p></details>
     <details><summary>How do I contact you?</summary><p>By email<span id="faqMail"></span>. We usually answer within a few hours.</p></details>
     <details><summary>Can I use it on my phone?</summary><p>Yes. It works in any modern browser, and you can install it on your home screen like an app.</p></details>
     <details><summary>Can I use one account on two devices?</summary><p>One device at a time. Signing in on a new device signs the old one out automatically.</p></details>
@@ -271,12 +271,8 @@ footer .wrap { display: grid; gap: 10px; }
   }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
-  // trial buttons: an email to support when an address is set (else they lead to sign-in)
-  var trialLink = mail('1-day free trial · XAUUSD Terminal', 'I would like a 1-day free trial of XAUUSD Terminal.\nPreferred username: ');
-  Array.prototype.forEach.call(document.querySelectorAll('[data-mail="trial"]'), function (a) {
-    if (!site.trial) { a.hidden = true; return; }
-    if (trialLink) a.href = trialLink;
-  });
+  // trial buttons lead to the visitor's own 1-day trial (/trial); hidden when the admin turned trials off
+  Array.prototype.forEach.call(document.querySelectorAll('[data-trial]'), function (a) { if (!site.trial) a.hidden = true; });
   if (!site.trial) document.querySelector('.trial').parentNode.parentNode.hidden = true;
 
   // plans

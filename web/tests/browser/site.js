@@ -23,7 +23,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ['/app.html', '/home.html', '/perf.html', '/pay.html', '/login.html', '/admin.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
       blocks[k]['X-Content-Type-Options'] === 'nosniff' && blocks[k]['X-Frame-Options'] === 'DENY') && !fs.existsSync(path.join(out, 'index.html')), Object.keys(blocks));
   let html = fs.readFileSync(path.join(out, 'app.html'), 'utf8');
-  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/performance': 'perf.html', '/pay': 'pay.html' };
+  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/performance': 'perf.html', '/pay': 'pay.html', '/trial': 'trial.html' };
   const perfJson = JSON.stringify({ start: 1764000000, updated: 1764500000, all: { n: 3, tp1: 2, tp1Rate: 2 / 3, totalR: 0.9, avgR: 0.3, pf: 1.9, wins: 2, losses: 1 },
     modes: { scalp: { n: 2, types: { A: { n: 2, tp1: 1, tp1Rate: 0.5, totalR: 0.4, avgR: 0.2, pf: 1.4, wins: 1, losses: 1 } }, open: 1 }, intraday: { n: 1, types: { B: { n: 1, tp1: 1, tp1Rate: 1, totalR: 0.5, avgR: 0.5, pf: null, wins: 1, losses: 0 } }, open: 0 } },
     recent: [{ mode: 'scalp', type: 'A', d: 1, tf: '5m', sig: 1764400000, entry: 3600.5, sl: 3595, tp1: 3610, grade: 'B', status: 'TP2', r: 1.4, exit: 1764401000 }] });
@@ -42,6 +42,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
     // the landing page with a support email, a plan and payments on (here: when asked with ?mail=1)
     if (pg === 'home.html' && /[?&]mail=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro Plan', price: '$10', period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
       pay: { enabled: true, nets: ['trc20', 'bep20'] }, trial: true, support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
+    // the trial page with trials on, a support email and Turnstile
+    if (pg === 'trial.html') body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ trial: true, support: 'help@example.com', turnstile: 'test-site-key' }).replace(/"/g, '&quot;') + '">');
     // the checkout with payments on and Turnstile (here: when asked with ?ts=1)
     if (pg === 'pay.html' && /[?&]ts=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
       pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key', support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
@@ -105,6 +107,41 @@ const frame = m => JSON.stringify(m) + '\x1e';
     noForgot && /Type your username/.test(f1.msg) && f1.focus === 'user' && /^mailto:help@example\.com\?subject=Password%20reset%20for%20sara/.test(f2.href) &&
     /Username: sara/.test(body) && /transaction ID/.test(f2.msg) && F.log.violations.length === 0 && F.log.errors.length === 0, { noForgot, f1, f2, body, log: F.log });
   await F.p.close();
+  // the visitor's own free trial: the form under its CSP, Turnstile, the request, then the chart; a device remembers it
+  {
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } }), p = await ctx.newPage(), log = { violations: [], errors: [] };
+    let sent = null;
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/challenges\.cloudflare\.com\/turnstile/, r => r.fulfill({ contentType: 'application/javascript',
+      body: 'window.turnstile={render:function(el,o){setTimeout(function(){o.callback("good-token")},50);return "w1"},reset:function(){}};window.onTurnstileReady&&window.onTurnstileReady();' }));
+    // (the chart at / was altered by an earlier check on purpose: here / just has to be reached)
+    await p.route(u => new URL(u).pathname === '/', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>chart</title><p>chart</p>' }));
+    await p.route('**/api/trial', r => { sent = JSON.parse(r.request().postData() || '{}'); return r.fulfill({ json: { ok: true, account: { u: 'free.user', role: 'user', exp: 1, trial: 1 } } }); });
+    await p.goto(url + 'trial');
+    await p.fill('#user', 'free.user'); await p.fill('#pass', 'free-pass-1'); await p.fill('#pass2', 'free-pass-2');
+    await p.click('#go');
+    const mismatch = await p.textContent('#msg');
+    await p.fill('#pass2', 'free-pass-1'); await p.fill('#email', 'me@example.com');
+    await p.waitForTimeout(200); await p.click('#go');
+    await p.waitForURL(u => new URL(u).pathname === '/', { timeout: 5000 }).catch(() => {});
+    const landed = new URL(p.url()).pathname;
+    await p.goto(url + 'trial'); await p.waitForTimeout(300);
+    const again = await p.textContent('#msg');
+    await ctx.close();
+    ok('the trial page: checks the form, sends username, password, email and the Turnstile token, then opens the chart; the device remembers its trial',
+      /differ/.test(mismatch) && sent && sent.username === 'free.user' && sent.password === 'free-pass-1' && sent.email === 'me@example.com' && sent.turnstile === 'good-token' &&
+      landed === '/' && /already used a free trial/.test(again) && log.violations.length === 0 && log.errors.length === 0, { mismatch, sent, landed, again, log });
+  }
+  // the landing page's trial buttons lead to /trial
+  {
+    const H = await open('home?mail=1'); await H.p.waitForTimeout(300);
+    const hrefs = await H.p.evaluate(() => [...document.querySelectorAll('[data-trial]')].map(a => a.getAttribute('href')));
+    ok('the landing page\'s trial buttons open the trial page', hrefs.length === 2 && hrefs.every(h => h === '/trial'), hrefs);
+    await H.p.close();
+  }
   // Turnstile fails (Cloudflare cannot confirm the browser): the checkout says why and what to do, with a retry
   async function tsFailPage(ctxOpts) {
     const ctx = await browser.newContext(ctxOpts), p = await ctx.newPage(), log = { violations: [], errors: [] }, calls = [];
@@ -153,8 +190,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const hmail = await Hmail.p.evaluate(() => ({ trial: [...document.querySelectorAll('[data-mail="trial"]')].map(a => a.getAttribute('href')),
     buttons: [...document.querySelectorAll('.plan a')].map(a => a.textContent + ' ' + a.getAttribute('href')), foot: document.querySelector('footer').innerText,
     faq: document.getElementById('faqMail').textContent, wa: /wa\.me|whatsapp/i.test(document.documentElement.outerHTML.replace(/<script>[\s\S]*<\/script>/, '')) || /whatsapp/i.test(document.body.innerText) }));
-  ok('the landing page: trial and plan buttons open an email to support with a ready subject; the address is shown in the footer and the FAQ; no WhatsApp',
-    hmail.trial.length === 2 && hmail.trial.every(h => /^mailto:help@example\.com\?subject=1-day%20free%20trial/.test(h)) &&
+  ok('the landing page: plan buttons open an email to support with a ready subject; the address is shown in the footer and the FAQ; no WhatsApp',
+    hmail.trial.length === 0 &&
     hmail.buttons.some(b => /^Pay 10 USDT · instant access \/pay\?plan=0$/.test(b)) && hmail.buttons.some(b => /^Or email us mailto:help@example\.com\?subject=Pro%20Plan/.test(b)) &&
     /help@example\.com/.test(hmail.foot) && / at help@example\.com/.test(hmail.faq) && !hmail.wa && Hmail.log.violations.length === 0 && Hmail.log.errors.length === 0, hmail);
   await Hmail.p.close();

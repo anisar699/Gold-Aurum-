@@ -38,6 +38,8 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   await d.keyboard.press('Escape'); await d.waitForFunction(() => !document.body.classList.contains('full'));
   const back = await d.evaluate(() => ({ inert: document.querySelector('.side').inert, active: document.activeElement && document.activeElement.id }));
   ok('leaving full view restores the panel and focus', back.inert === false && back.active === 'tab-levels', back);
+  const dt = await d.evaluate(() => ({ strip: getComputedStyle(document.getElementById('strip')).display, more: document.getElementById('stripMore').hidden, tools: Math.round(document.querySelector('.tools').getBoundingClientRect().height) }));
+  ok('desktop: the tool bar stays one row; the phone strip and its "›" are not in use', dt.strip === 'contents' && dt.more && dt.tools < 60, dt);
   await d.close();
   // phone: touch measuring
   const t = await page(390, 844, true);
@@ -51,6 +53,26 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const tm = await t.evaluate(() => ({ m: review.S.measure, plog }));
   ok('touch drag measures to the end (no pointercancel)', tm.m && tm.m.t1 > tm.m.t0 && !tm.plog.includes('pointercancel') && tm.plog.includes('pointerup'), tm);
   await t.close();
+  // phone layout: a compact quote bar and two rows of controls, so the chart starts in the first screen
+  const q = await page(390, 844, true);
+  const lay = await q.evaluate(() => {
+    const h = s => Math.round(document.querySelector(s).getBoundingClientRect().height);
+    const notes = [...document.querySelectorAll('.notices .notice')].filter(n => !n.hidden).reduce((a, n) => a + n.getBoundingClientRect().height, 0);
+    const icon = id => document.querySelector('#' + id + ' svg').innerHTML;
+    return { hdr: h('.hdr'), tools: h('.tools'), chartTop: Math.round(document.querySelector('.chart-wrap').getBoundingClientRect().top - notes), sw: document.documentElement.scrollWidth,
+      sameIcon: icon('full') === icon('fit'), more: !document.getElementById('stripMore').hidden };
+  });
+  ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
+  ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
+  const swipe = [];
+  for (let i = 0; i < 8 && await q.evaluate(() => !document.getElementById('stripMore').hidden); i++) { await q.tap('#stripMore'); await q.waitForTimeout(450); swipe.push(await q.evaluate(() => Math.round(document.getElementById('strip').scrollLeft))); }
+  const end = await q.evaluate(() => { const s = document.getElementById('strip'); return { atEnd: s.scrollLeft + s.clientWidth >= s.scrollWidth - 4, clear: document.getElementById('tClear').getBoundingClientRect().right <= s.getBoundingClientRect().right + 1 }; });
+  ok('phone: "›" shows while more controls are off to the right, brings them in, and goes away at the end', lay.more && swipe.length > 0 && end.atEnd && end.clear, { swipe, end });
+  await q.waitForTimeout(400);   // the strip has settled at its end, with Indicators in view
+  await q.locator('.menu-btn').filter({ hasText: 'Indicators' }).tap();
+  const pp = await q.evaluate(() => { const r = document.getElementById('pop').getBoundingClientRect(); return { open: !document.getElementById('pop').hidden, l: r.left, r: r.right }; });
+  ok('phone: a menu in the strip opens inside the screen', pp.open && pp.l >= 0 && pp.r <= 390, pp);
+  await q.close();
   // short landscape phone: Indicators menu fits and its last switch is reachable
   const l = await page(568, 320, true);
   await l.tap('#full'); await l.locator('.menu-btn').filter({ hasText: 'Indicators' }).tap();

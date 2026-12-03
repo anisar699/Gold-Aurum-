@@ -161,6 +161,9 @@ a { color: var(--gold-soft); }
 .ghost.icon { padding: 5px 8px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tools .push { margin-left: auto; }
+/* the menus, presets and drawing tools: part of the tool bar on wider screens, one row that scrolls sideways on a phone */
+.strip { display: contents; }
+.strip > * { flex: none; }
 
 /* layer menu */
 .pop {
@@ -513,24 +516,42 @@ details.sa-more summary:hover { color: var(--fg); }
 }
 @media (max-width: 560px) {
   body { padding-block: 8px; }
-  .hdr { padding: 11px 12px; gap: 10px 16px; }
+  /* a compact quote bar so the chart starts in the first screen: name, then price and status, then
+     bid / ask / spread / ATR in one row and the day range under them */
+  .hdr { padding: 9px 12px 10px; gap: 7px 12px; }
+  .inst { gap: 10px; }
+  .au { width: 30px; height: 30px; }
+  .au b { font-size: 15px; }
+  .au span { font-size: 7px; top: 2px; left: 3px; }
+  .inst .sym { font-size: 17px; }
+  .inst .nm { font-size: 11px; }
+  .quote { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px 10px; width: 100%; }
   .price { font-size: 25px; }
-  .au { width: 36px; height: 36px; }
-  .au b { font-size: 18px; }
-  .inst .sym { font-size: 19px; }
-  .qstats { gap: 8px 16px; }
-  .rbar { width: 64px; }
+  .qstats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 7px 8px; }
+  .qstats dt { font-size: 9.5px; letter-spacing: .1em; }
+  .qstats dd { font-size: 12.5px; }
+  .qstats .range { grid-column: 1 / -1; order: 1; flex-direction: row; align-items: center; gap: 10px; }
+  .qstats .range dd { flex: 1 1 auto; min-width: 0; }
+  .rbar { flex: 1 1 auto; width: auto; min-width: 40px; }
   .legend { font-size: 10.5px; }
   .legend .ind { display: none; }
-  .tools { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
-  .tools { column-gap: 6px; }
+  /* the timeframes take the first row; the second row is the strip (swipe sideways for the rest) with Full view
+     and Reset view kept at its right end */
+  .tools { flex-wrap: wrap; overflow: visible; gap: 6px; padding: 7px 10px; }
   .tools .sep { display: none; }
+  .strip {
+    position: relative; display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+  }
+  .strip::-webkit-scrollbar { display: none; }
+  .strip::after { content: ""; flex: 0 0 18px; }
   #presets button { padding: 4px 6px; font-size: 11.5px; }
   #draw button { padding: 4px 6px; }
-  #menus { flex: 1 1 100%; flex-wrap: wrap; }
+  #menus { flex-wrap: nowrap; }
+  .menu-btn { padding-inline: 8px; gap: 6px; }
   #tfs { width: 100%; justify-content: space-between; }
   #tfs button { flex: 1; min-width: 0; }
-  .tools .push { margin-left: auto; }
+  .tools .push { margin-left: 0; }
   .statusbar .end { margin-left: 0; }
 }
 @media (pointer: coarse) {
@@ -568,6 +589,7 @@ details.sa-more summary:hover { color: var(--fg); }
   <nav class="tools" aria-label="Chart controls">
     <div class="seg" id="tfs" role="group" aria-label="Timeframe"></div>
     <span class="sep"></span>
+    <div class="strip" id="strip">
     <div id="menus"></div>
     <span class="sep"></span>
     <div class="seg" id="presets" role="group" aria-label="Layer presets"></div>
@@ -577,8 +599,10 @@ details.sa-more summary:hover { color: var(--fg); }
       <button type="button" id="tMeasure" aria-pressed="false" title="Measure (M, or hold Shift and drag)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M2 6v4h4M10 6V2H6"/></svg><span class="bt">Measure</span></button>
       <button type="button" id="tClear" title="Remove your levels and measurement"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 3.5h7M4.5 3.5V2h3v1.5M3.5 3.5l.5 7h4l.5-7"/></svg><span class="bt">Clear</span></button>
     </div>
+    </div>
+    <button class="ghost icon" id="stripMore" type="button" title="More controls" aria-label="More controls" hidden><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></button>
     <button class="ghost push" id="full" type="button" aria-pressed="false" title="Full view (F)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4.5 1H1v3.5M7.5 1H11v3.5M11 7.5V11H7.5M1 7.5V11h3.5"/></svg><span id="fullLabel">Full view</span></button>
-    <button class="ghost icon" id="fit" type="button" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg><span class="sr">Reset view</span></button>
+    <button class="ghost icon" id="fit" type="button" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.1 7.4a4.2 4.2 0 1 0 .9-4.3L1.5 4.6"/><path d="M1.5 1.6v3h3"/></svg><span class="sr">Reset view</span></button>
   </nav>
 
   <div class="notices">
@@ -697,7 +721,7 @@ details.sa-more summary:hover { color: var(--fg); }
                 </fieldset>
               </form>
             </details>
-            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are spot mid prices; your broker's prices and spread can differ. No setup type has passed the holdout validation yet, so every type is off until you turn it on, and every setup is marked “Unvalidated”.</p>
+            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are spot mid prices; your broker's prices and spread can differ.</p>
           </section>
         </div>
       </div>
@@ -3282,7 +3306,12 @@ details.sa-more summary:hover { color: var(--fg); }
     var out = SA.out[SA.mode], m = saMode(SA.mode);
     Array.prototype.forEach.call($('saMode').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.m === SA.mode)); });
     Array.prototype.forEach.call($('saViews').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === SA.view)); });
-    $('saFirst').hidden = !!load('saAck', false);
+    // the warning shows once: before it is read, the first-use note (joined to the "Setup types are off" card when
+    // that shows); after, only the short caption under the panel
+    var acked = !!load('saAck', false), anyType = ['A', 'B', 'C', 'D'].some(function (t) { return SA.set.types[t]; });
+    var offCard = SA.view === 'active' && !!out && !anyType;
+    $('saFirst').hidden = acked || offCard;
+    $('saDisc').hidden = !acked;
     // what the analyzer is doing, or exactly why it cannot publish now
     var st = $('saState'), g = out && out.gate, warn = !!(g && g.gate);
     var next = out && out.n ? Math.ceil((Date.now() / 1000) / m.sec) * m.sec : null;
@@ -3296,9 +3325,9 @@ details.sa-more summary:hover { color: var(--fg); }
       var act = out.setups.filter(function (s) { return !s.done && SA.hide.indexOf(s.id) < 0; }).reverse();
       if (SA.sel) { var sel = saFind(SA.sel); if (sel && act.indexOf(sel) < 0 && sel.mode === SA.mode && !sel.rej) act.unshift(sel); }
       h = act.map(saCard).join('');
-      var anyType = ['A', 'B', 'C', 'D'].some(function (t) { return SA.set.types[t]; });
       var vt = Object.keys(saValTypes());
-      if (!anyType) h = '<div class="sa-first"><b>Setup types are off.</b> ' + (vt.length ? 'The published backtest passed ' + vt.map(function (t) { return SA_TYPES[t]; }).join(', ') + '; the other types have not passed one,'
+      if (!anyType) h = '<div class="sa-first">' + (acked ? '' : '<b>Before you use setups:</b> they are rule-based observations from past prices, not financial advice and not a guarantee. ' +
+        'Prices are spot mid prices; your broker\'s prices and spread can differ. ') + '<b>Setup types are off.</b> ' + (vt.length ? 'The published backtest passed ' + vt.map(function (t) { return SA_TYPES[t]; }).join(', ') + '; the other types have not passed one,'
         : 'No type has passed a backtest yet,') + ' so each one is opt-in. The liquidity map works without them.<br>' +
         (vt.length ? '<button type="button" class="ghost" data-act="types-val">Turn on the validated types</button> ' : '') + '<button type="button" class="ghost" data-act="types-on">Turn on A, B and C' + (vt.length ? '' : ' (unvalidated)') + '</button></div>' + h;
       else if (!act.length) {
@@ -3480,8 +3509,8 @@ details.sa-more summary:hover { color: var(--fg); }
       return;
     }
     if (pool) { SA.hl = SA.hl === pool.dataset.pool ? null : pool.dataset.pool; SA.html = ''; renderSetups(); overlay.refresh(); return; }
-    if (a && a.dataset.act === 'types-val') { var vt = saValTypes(); Object.keys(vt).forEach(function (t) { SA.set.types[t] = true; }); saSave(); saFillForm(); saTick(); SA.html = ''; renderSetups(); return; }
-    if (a && a.dataset.act === 'types-on') { SA.set.types.A = SA.set.types.B = SA.set.types.C = true; saSave(); saFillForm(); saTick(); SA.html = ''; renderSetups(); return; }
+    if (a && a.dataset.act === 'types-val') { store('saAck', true); var vt = saValTypes(); Object.keys(vt).forEach(function (t) { SA.set.types[t] = true; }); saSave(); saFillForm(); saTick(); SA.html = ''; renderSetups(); return; }
+    if (a && a.dataset.act === 'types-on') { store('saAck', true); SA.set.types.A = SA.set.types.B = SA.set.types.C = true; saSave(); saFillForm(); saTick(); SA.html = ''; renderSetups(); return; }
     if (card && SA.view === 'hist') saSelect(card.dataset.id);
   });
   saFillForm();
@@ -4150,6 +4179,15 @@ details.sa-more summary:hover { color: var(--fg); }
   document.addEventListener('touchstart', function (e) { if (isFull() && e.touches[0] && e.touches[0].clientY < 72) wake(); }, { passive: true });
   window.addEventListener('resize', closeMenu);
   document.querySelector('.tools').addEventListener('scroll', closeMenu);
+  // on a phone the strip scrolls sideways: "›" shows while more controls are off to the right, and brings them in
+  var strip = $('strip'), stripMore = $('stripMore');
+  function stripHint() {
+    var more = getComputedStyle(strip).display === 'flex' && strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4;
+    if (stripMore.hidden === more) stripMore.hidden = !more;
+  }
+  strip.addEventListener('scroll', function () { closeMenu(); stripHint(); }, { passive: true });
+  window.addEventListener('resize', stripHint);
+  stripMore.addEventListener('click', function () { strip.scrollBy({ left: Math.max(120, strip.clientWidth * 0.7), behavior: 'smooth' }); });
 
   PRESETS.forEach(function (p) {
     var b = document.createElement('button'); b.type = 'button'; b.textContent = p[1]; b.dataset.preset = p[0];
@@ -4177,6 +4215,7 @@ details.sa-more summary:hover { color: var(--fg); }
     });
   }
   syncControls();
+  stripHint(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(stripHint);
 
   var TABS = ['overview', 'levels', 'liquidity', 'setups'];
   function selectTab(name) {

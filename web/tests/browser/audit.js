@@ -65,7 +65,27 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
   });
   ok('fresh storage: no setup type is on, the panel says why and offers to turn them on (audit 12)',
     !t12.types.A && !t12.types.B && !t12.types.C && !t12.types.D && t12.note && t12.setups === 0, t12);
+  // the setup warning shows once: which visible parts of the panel say "not financial advice"
+  const warn = (fn) => A.p.evaluate((fn) => {
+    if (fn) new Function(fn)();
+    review.SA.html = ''; review.renderSetups();
+    const vis = e => !!e && !e.hidden && e.offsetParent !== null, says = e => /not financial advice/.test(e.textContent);
+    const at = ['saFirst', 'saDisc'].filter(id => { const e = document.getElementById(id); return vis(e) && says(e); });
+    document.querySelectorAll('#saBody .sa-first').forEach(e => { if (vis(e)) at.push(says(e) ? 'off card with the warning' : 'off card'); });
+    return at;
+  }, fn);
+  const w0 = await warn();
+  ok('first visit with the types off: one warning, in the "Setup types are off" card', w0.join() === 'off card with the warning', w0);
   await A.p.click('#saBody [data-act="types-on"]');
+  const w1 = await warn();
+  ok('after turning the types on from that card: only the short caption', w1.join() === 'saDisc', w1);
+  const w2 = await warn("localStorage.removeItem('aurum.saAck')");
+  ok('types on before the warning was read: only the first-use note, until "I understand"', w2.join() === 'saFirst', w2);
+  await A.p.click('#saAck');
+  const w3 = await warn();
+  const w4 = await warn("review.SA.set.types.A = review.SA.set.types.B = review.SA.set.types.C = false");
+  ok('after "I understand": the caption; types off again: the short card and the caption, the warning still once', w3.join() === 'saDisc' && w4.join() === 'saDisc,off card', { w3, w4 });
+  await A.p.evaluate(() => { review.SA.set.types.A = review.SA.set.types.B = review.SA.set.types.C = true; review.SA.html = ''; review.renderSetups(); });
   const on12 = await A.p.evaluate(() => ({ types: review.SA.set.types, saved: JSON.parse(localStorage.getItem('aurum.sa')) }));
   ok('one tap turns on A, B and C and remembers the choice', on12.types.A && on12.types.B && on12.types.C && !on12.types.D && on12.saved.ver === 2 && on12.saved.types.A === true, on12.saved);
 

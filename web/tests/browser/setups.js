@@ -14,7 +14,8 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
   const app = await serve('S,SA,saAlerts,saFind,setLayers,overlay,candle,chart,selectTab,renderSetups');
   const browser = await chromium.launch();
   const errors = [];
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, timezoneId: 'UTC' });
+  // the dark theme: the box and band checks below look for its colours
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, timezoneId: 'UTC', colorScheme: 'dark' });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: app.url.replace(/\/$/, '') });
   await ctx.addInitScript(() => {
     if (!sessionStorage.getItem('seeded')) {   // first visit only: the reload below keeps what the page stored

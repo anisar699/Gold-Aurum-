@@ -40,6 +40,8 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   ok('leaving full view restores the panel and focus', back.inert === false && back.active === 'tab-levels', back);
   const dt = await d.evaluate(() => ({ strip: getComputedStyle(document.getElementById('strip')).display, more: document.getElementById('stripMore').hidden, tools: Math.round(document.querySelector('.tools').getBoundingClientRect().height) }));
   ok('desktop: the tool bar stays one row; the phone strip and its "›" are not in use', dt.strip === 'contents' && dt.more && dt.tools < 60, dt);
+  const dOn = await d.evaluate(() => ({ macd: review.S.on.macd, vp: review.S.on.vp, ob: review.S.on.ob, fib: review.S.on.fib }));
+  ok('desktop: a first visit keeps the usual layers (the phone default does not apply)', dOn.macd && dOn.vp && dOn.ob && !dOn.fib, dOn);
   await d.close();
   // phone: touch measuring
   const t = await page(390, 844, true);
@@ -79,6 +81,38 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const pp = await q.evaluate(() => { const r = document.getElementById('pop').getBoundingClientRect(); return { open: !document.getElementById('pop').hidden, l: r.left, r: r.right }; });
   ok('phone: a menu in the strip opens inside the screen', pp.open && pp.l >= 0 && pp.r <= 390, pp);
   await q.close();
+  // phone declutter: a first visit starts on Clean; Focus keeps price, key levels and setups; All says it crowds a phone
+  const pd = await page(390, 844, true);
+  const onNow = () => pd.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), pressed: [...document.querySelectorAll('#presets button[aria-pressed="true"]')].map(b => b.dataset.preset).join(),
+    toast: !document.getElementById('toast').hidden && document.getElementById('toast').textContent }));
+  const c0 = await onNow();
+  ok('phone: a first visit starts on the Clean preset', c0.on === 'ema,rsi,setups,sr,vol,vwap' && c0.pressed === 'clean', c0);
+  await pd.tap('#presets button[data-preset="all"]'); await pd.waitForTimeout(200);
+  const c1 = await onNow();
+  await pd.tap('#presets button[data-preset="focus"]'); await pd.waitForTimeout(200);
+  const c2 = await onNow();
+  ok('phone: All turns every layer on with a note that it crowds a phone; Focus keeps price, key levels and setups, and the note goes',
+    c1.pressed === 'all' && /Focus.*Clean/.test(c1.toast || '') && c2.on === 'conf,setups,sr' && c2.pressed === 'focus' && c2.toast === false, { c1, c2 });
+  await pd.close();
+  // colour theme: Auto follows the device; the button steps Auto → Light → Dark → Auto, remembers it and recolours the chart
+  const th = await page(1280, 720);
+  const look = () => th.evaluate(() => ({ t: document.documentElement.dataset.theme, bg: review.chart.options().layout.background.color, saved: localStorage.getItem('aurum.theme'),
+    body: getComputedStyle(document.body).backgroundColor }));
+  await th.emulateMedia({ colorScheme: 'light' }); await th.waitForTimeout(150);
+  const a0 = await look();
+  await th.emulateMedia({ colorScheme: 'dark' }); await th.waitForTimeout(150);
+  const a1 = await look();
+  ok('theme: Auto follows the device, light and then dark, chart and page together', a0.t === 'light' && a0.bg === '#ffffff' && a0.body === 'rgb(235, 231, 223)' &&
+    a1.t === 'dark' && a1.bg === '#0d0c0a' && a1.body === 'rgb(9, 8, 7)', { a0, a1 });
+  const st = [];
+  for (let i = 0; i < 4; i++) { await th.click('#theme'); await th.waitForTimeout(150); st.push(await look()); }
+  ok('theme: the button steps Auto → Light → Dark → Auto → Light and remembers the choice',
+    st[0].t === 'light' && st[0].saved === '"light"' && st[0].bg === '#ffffff' && st[1].t === 'dark' && st[1].saved === '"dark"' && st[1].bg === '#0d0c0a' &&
+    st[2].t === 'dark' && st[2].saved === '"auto"' && st[3].t === 'light', st);
+  await th.reload(); await th.locator('#loading').waitFor({ state: 'hidden' });
+  const a2 = await look(), lbl = await th.getAttribute('#theme', 'aria-label');
+  ok('theme: Light stays after a reload on a dark device, and the button says what it is and what comes next', a2.t === 'light' && a2.bg === '#ffffff' && /Light\. Tap for Dark/.test(lbl), { a2, lbl });
+  await th.close();
   // short landscape phone: Indicators menu fits and its last switch is reachable
   const l = await page(568, 320, true);
   await l.tap('#full'); await l.locator('.menu-btn').filter({ hasText: 'Indicators' }).tap();

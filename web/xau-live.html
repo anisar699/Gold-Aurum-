@@ -43,10 +43,81 @@
   --ema50: #f2d27a;
   --ema200: #b39ddb;
   --vwap: #ff8a65;
+  --hover-line: #3a3428;
+  --float: rgba(37,34,28,.96);
+  --shadow: rgba(0,0,0,.45);
   --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   color-scheme: dark;
+}
+/* the light theme: chosen in the quote bar, or "Auto" on a device set to light. The gold that is text on white is
+   darker (gold-soft), the zones and lines keep their meaning with deeper colours */
+:root[data-theme="light"] {
+  --bg: #ebe7df;
+  --frame: #faf8f4;
+  --chart: #ffffff;
+  --panel: #f4f1ea;
+  --panel-2: #ece8df;
+  --raise: #e2dccf;
+  --line: #d8d1c2;
+  --line-soft: #e8e3d8;
+  --grid: #f0ede6;
+  --fg: #1c1a15;
+  --sub: #4b4539;
+  --muted: #7b7363;
+  --gold: #b8901f;
+  --gold-soft: #7a5c0c;
+  --gold-deep: #d2bb72;
+  --up: #089981;
+  --down: #e0363c;
+  --warn: #c76a00;
+  --info: #0277bd;
+  --violet: #6a4cbc;
+  --bsl: #d9480f;
+  --ssl: #089981;
+  --ema20: #0277bd;
+  --ema50: #b07d00;
+  --ema200: #6a4cbc;
+  --vwap: #d9480f;
+  --hover-line: #bfb59f;
+  --float: rgba(250,248,244,.96);
+  --shadow: rgba(60,50,30,.18);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #ebe7df;
+    --frame: #faf8f4;
+    --chart: #ffffff;
+    --panel: #f4f1ea;
+    --panel-2: #ece8df;
+    --raise: #e2dccf;
+    --line: #d8d1c2;
+    --line-soft: #e8e3d8;
+    --grid: #f0ede6;
+    --fg: #1c1a15;
+    --sub: #4b4539;
+    --muted: #7b7363;
+    --gold: #b8901f;
+    --gold-soft: #7a5c0c;
+    --gold-deep: #d2bb72;
+    --up: #089981;
+    --down: #e0363c;
+    --warn: #c76a00;
+    --info: #0277bd;
+    --violet: #6a4cbc;
+    --bsl: #d9480f;
+    --ssl: #089981;
+    --ema20: #0277bd;
+    --ema50: #b07d00;
+    --ema200: #6a4cbc;
+    --vwap: #d9480f;
+    --hover-line: #bfb59f;
+    --float: rgba(250,248,244,.96);
+    --shadow: rgba(60,50,30,.18);
+    color-scheme: light;
+  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -78,12 +149,12 @@ a { color: var(--gold-soft); }
   flex: 1 1 auto; min-height: 660px; width: 100%; max-width: 1840px; margin: 0 auto;
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   background: var(--frame); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
-  box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 60px rgba(0,0,0,.35);
+  box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 60px var(--shadow);
 }
 
 /* ---------- quote bar ---------- */
 .hdr {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; padding: 12px 16px;
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; padding: 12px 16px;
   border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, var(--panel-2), var(--frame));
 }
@@ -156,11 +227,14 @@ a { color: var(--gold-soft); }
 .menu-btn .count.on { background: rgba(212,175,55,.14); color: var(--gold-soft); }
 .menu-btn svg { width: 10px; height: 10px; opacity: .7; }
 .ghost { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--sub); border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.ghost:hover { color: var(--fg); border-color: #3a3428; }
+.ghost:hover { color: var(--fg); border-color: var(--hover-line); }
 .ghost svg { width: 12px; height: 12px; }
 .ghost.icon { padding: 5px 8px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tools .push { margin-left: auto; }
+/* the colour theme (Auto, Light, Dark): at the end of the quote bar, in its top-right corner when the bar wraps */
+.theme-btn { flex: none; }
+.theme-btn svg { width: 14px; height: 14px; }
 /* the menus, presets and drawing tools: part of the tool bar on wider screens, one row that scrolls sideways on a phone */
 .strip { display: contents; }
 .strip > * { flex: none; }
@@ -169,7 +243,7 @@ a { color: var(--gold-soft); }
 .pop {
   position: fixed; z-index: 120; width: 318px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 6px;
-  box-shadow: 0 16px 40px rgba(0,0,0,.55);
+  box-shadow: 0 16px 40px var(--shadow);
 }
 .pop .ph { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 8px 8px; }
 .pop .ph button { background: none; border: 0; color: var(--muted); font-size: 11.5px; cursor: pointer; padding: 0; }
@@ -216,7 +290,7 @@ a { color: var(--gold-soft); }
   /* a translucent backdrop: the values stay readable over candles and lines */
   background: color-mix(in srgb, var(--chart) 78%, transparent); padding: 2px 8px 3px; margin: -2px 0 0 -8px; border-radius: 6px;
 }
-@supports not (background: color-mix(in srgb, red 50%, transparent)) { .legend { background: rgba(13, 12, 10, 0.78); } }
+@supports not (background: color-mix(in srgb, red 50%, transparent)) { .legend { background: var(--chart); } }
 .legend b { color: var(--fg); font-weight: 600; font-family: var(--font-display); font-size: 13.5px; letter-spacing: .04em; }
 .legend .k { color: var(--muted); }
 .loading {
@@ -334,7 +408,7 @@ body.full .chart-wrap { position: fixed; inset: 0; z-index: 90; height: auto; bo
 body.full .tools {
   position: fixed; top: 0; left: 0; right: 0; z-index: 95; overflow: visible; flex-wrap: wrap;
   padding: calc(7px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 7px max(12px, env(safe-area-inset-left, 0px));
-  background: rgba(16,15,12,.94); border-bottom: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  background: var(--float); border-bottom: 1px solid var(--line); box-shadow: 0 8px 24px var(--shadow);
   transition: transform .2s ease, opacity .2s ease;
 }
 body.full.idle .tools { transform: translateY(-100%); opacity: 0; pointer-events: none; }
@@ -343,7 +417,7 @@ body.full .legend { top: calc(10px + env(safe-area-inset-top, 0px)); left: max(1
 .handle {
   position: fixed; z-index: 96; top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
   display: none; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 99px; cursor: pointer; font-size: 11.5px;
-  color: var(--sub); background: rgba(37,34,28,.85); border: 1px solid var(--line);
+  color: var(--sub); background: var(--float); border: 1px solid var(--line);
 }
 .handle:hover { color: var(--fg); }
 .handle svg { width: 10px; height: 10px; }
@@ -364,7 +438,7 @@ body.full.idle .handle { display: inline-flex; }
   pointer-events: none;   /* a hint must never sit between a finger and the chart */
   position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 110;
   max-width: calc(100vw - 32px); padding: 8px 14px; border-radius: 8px; font-size: 12.5px; color: var(--fg); text-align: center;
-  background: rgba(37,34,28,.96); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  background: var(--float); border: 1px solid var(--line); box-shadow: 0 10px 30px var(--shadow);
 }
 .toast kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel); color: var(--gold-soft); }
 
@@ -504,6 +578,9 @@ details.sa-more summary:hover { color: var(--fg); }
   #draw button { padding: 4px 8px; }
   #draw button svg { margin-right: 0; width: 12px; height: 12px; }
   #full { padding: 5px 8px; gap: 0; }
+  .tools { column-gap: 6px; }
+  .menu-btn { padding: 5px 7px 5px 8px; gap: 6px; }
+  #presets button { padding: 4px 7px; }
 }
 /* ---------- smaller screens: the frame flows, panel stacks under the chart ---------- */
 @media (max-width: 1080px) {
@@ -513,6 +590,7 @@ details.sa-more summary:hover { color: var(--fg); }
   .chart-wrap { height: clamp(430px, 66dvh, 760px); border-right: 0; border-bottom: 1px solid var(--line); }
   .panes { overflow: visible; }
   .qstats { margin-left: 0; width: 100%; }
+  .theme-btn { position: absolute; top: 10px; right: 12px; }
 }
 @media (max-width: 560px) {
   body { padding-block: 8px; }
@@ -556,6 +634,8 @@ details.sa-more summary:hover { color: var(--fg); }
   #tfs button { flex: 1; min-width: 0; }
   .tools .push { margin-left: 0; }
   .statusbar .end { margin-left: 0; }
+  .theme-btn { top: 7px; right: 10px; min-height: 0; width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .inst { padding-right: 40px; }
 }
 @media (pointer: coarse) {
   .seg button, .menu-btn, .ghost, .tab { min-height: 40px; }
@@ -587,6 +667,7 @@ details.sa-more summary:hover { color: var(--fg); }
       <div class="range"><dt>Day range</dt><dd><span id="dl">—</span><span class="rbar" aria-hidden="true"><i id="rmark"></i></span><span id="dh">—</span></dd></div>
       <div><dt>ATR 14</dt><dd id="atrv">—</dd></div>
     </dl>
+    <button class="ghost icon theme-btn" id="theme" type="button" aria-label="Colour theme"></button>
   </header>
 
   <nav class="tools" aria-label="Chart controls">
@@ -837,6 +918,10 @@ details.sa-more summary:hover { color: var(--fg); }
     { id: 'setups', g: 'g-smc', name: 'Setups', sw: '--gold', on: true, desc: 'Active setups as long/short position boxes' },
     { id: 'seth',   g: 'g-smc', name: 'Setup history', sw: '--muted', on: false, desc: 'The last five finished setups, faded, with their outcome' }
   ];
+  // the Clean preset, which is also where a phone starts: a small screen with every layer on is hard to read
+  var CLEAN_LAYERS = ['sr', 'ema', 'vwap', 'vol', 'rsi', 'setups'];
+  // a narrow chart (a phone held upright): fewer labels, lighter zones, a note when every layer is turned on
+  function narrowScreen() { return !!(window.matchMedia && matchMedia('(max-width: 560px)').matches); }
 
   /* ================= helpers ================= */
   var $ = function (id) { return document.getElementById(id); };
@@ -844,8 +929,9 @@ details.sa-more summary:hover { color: var(--fg); }
   function put(id, s) { var el = $(id); if (el.textContent !== s) el.textContent = s; return el; }
   var cssv = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
   var C = {}, MONO = '"JetBrains Mono", ui-monospace, Menlo, monospace', DISPLAY = '"Barlow Condensed", "Arial Narrow", sans-serif';
-  ['bg', 'frame', 'chart', 'raise', 'gold-deep', 'panel', 'panel-2', 'line', 'grid', 'fg', 'sub', 'muted', 'gold', 'gold-soft', 'up', 'down', 'warn', 'info', 'violet', 'ema20', 'ema50', 'ema200', 'vwap', 'bsl', 'ssl']
-    .forEach(function (k) { C[k] = cssv('--' + k); });
+  var COLOR_KEYS = ['bg', 'frame', 'chart', 'raise', 'gold-deep', 'panel', 'panel-2', 'line', 'grid', 'fg', 'sub', 'muted', 'gold', 'gold-soft', 'up', 'down', 'warn', 'info', 'violet', 'ema20', 'ema50', 'ema200', 'vwap', 'bsl', 'ssl'];
+  function readColors() { COLOR_KEYS.forEach(function (k) { C[k] = cssv('--' + k); }); }
+  readColors();
   function rgba(hex, a) {
     var h = hex.replace('#', '');
     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
@@ -858,6 +944,15 @@ details.sa-more summary:hover { color: var(--fg); }
   function load(k, d) { try { var v = localStorage.getItem(STORE_KEY + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
   // a stored value that must be a plain object (anything else, null included, gives the default)
   function loadObj(k) { var v = load(k, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  // colour theme: "auto" follows the device's light or dark setting, "light" and "dark" are the viewer's choice (kept
+  // on this device). The page is drawn in the resolved theme from here on; a demo framed in the dark landing page
+  // stays dark on Auto.
+  var THEMES = { auto: 'Auto', light: 'Light', dark: 'Dark' }, THEME_NEXT = { auto: 'light', light: 'dark', dark: 'auto' };
+  var themePick = load('theme', 'auto'); if (!own2(THEMES, themePick)) themePick = 'auto';
+  var themeMq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
+  var framed = (function () { try { return window.self !== window.top; } catch (e) { return true; } })();
+  function themeNow() { return themePick !== 'auto' ? themePick : !framed && themeMq && themeMq.matches ? 'light' : 'dark'; }
+  document.documentElement.setAttribute('data-theme', themeNow()); readColors();
   function own2(o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
   // a value made safe inside a CSS attribute selector
   function cssq(v) { v = String(v); return window.CSS && CSS.escape ? CSS.escape(v) : v.replace(/["\\\]]/g, '\\$&'); }
@@ -969,8 +1064,8 @@ details.sa-more summary:hover { color: var(--fg); }
     snapAt: null, A: null, dirty: true, needFull: true, tool: null, measure: null, levels: [],
     demo: null   // the demo build: { state: 'loading' | 'ready' | 'error', msg } (it never asks the live feed)
   };
-  var saved = loadObj('layers');
-  LAYERS.forEach(function (l) { S.on[l.id] = typeof saved[l.id] === 'boolean' ? saved[l.id] : l.on; });
+  var saved = loadObj('layers'), phoneFirst = !Object.keys(saved).length && narrowScreen();
+  LAYERS.forEach(function (l) { S.on[l.id] = typeof saved[l.id] === 'boolean' ? saved[l.id] : phoneFirst ? CLEAN_LAYERS.indexOf(l.id) >= 0 : l.on; });
   var TZS = ['local', 'UTC', 'Asia/Karachi', 'Europe/London', 'America/New_York'];
   makeFormats(TZS.indexOf(load('tz', 'local')) >= 0 ? load('tz', 'local') : 'local');
   // armed alerts survive a reload; anything malformed in storage is dropped
@@ -2093,7 +2188,7 @@ details.sa-more summary:hover { color: var(--fg); }
   var viewBottom = { zOrder: function () { return 'bottom'; }, renderer: function () { return { draw: function (t) { t.useMediaCoordinateSpace(function (sc) { safeDraw(drawBottom, sc); }); } }; } };
   var viewTop = { zOrder: function () { return 'top'; }, renderer: function () { return { draw: function (t) { t.useMediaCoordinateSpace(function (sc) { safeDraw(drawTop, sc); }); } }; } };
   candle.attachPrimitive(overlay);
-  function safeDraw(fn, sc) { try { if (S.A) fn(sc.context, sc.mediaSize.width, sc.mediaSize.height); } catch (e) { if (window.console) console.error(e); } }
+  function safeDraw(fn, sc) { try { if (S.A) fn(sc.context, sc.mediaSize.width, sc.mediaSize.height); } catch (e) { if (window.console) console.error(e); } finally { sc.context.globalAlpha = 1; } }
 
   var ts = chart.timeScale();
   function X(i) { var x = ts.logicalToCoordinate(i); return x == null ? null : x; }
@@ -2131,6 +2226,8 @@ details.sa-more summary:hover { color: var(--fg); }
     ctx.font = '600 ' + Math.round(clamp(W / 32, 13, 24)) + 'px ' + DISPLAY;
     ctx.fillText(S.tf + '  ·  XAUUSD Terminal', W / 2, H / 2 + clamp(W / 14, 34, 64));
     ctx.restore();
+    // on a narrow chart the zones and bands are lighter, so the candles stay readable through them
+    var thin = W < 520; if (thin) ctx.globalAlpha = 0.6;
     // detail heatmap (optional): every still-open leveraged cohort as a faint line
     if (S.on.heatx) {
       var segs = A.liq.segs, m = A.liq.maxSeg;
@@ -2189,6 +2286,7 @@ details.sa-more summary:hover { color: var(--fg); }
       var f = A.fib, a = f.lv.find(function (l) { return l.r === 0.618; }), b = f.lv.find(function (l) { return l.r === 0.65; });
       box(ctx, f.from, a.p, b.p, W, rgba(C.violet, 0.16), null);
     }
+    if (thin) ctx.globalAlpha = 1;
     saDrawBottom(ctx, W);
   }
 
@@ -2283,8 +2381,8 @@ details.sa-more summary:hover { color: var(--fg); }
     // ---- right-hand column: most important first, nudged at most one row, dropped if no room ----
     // a narrow chart (phones) keeps only the key levels, in short form, so the labels leave the candles visible
     if (W < 520) right = right.filter(function (l) { return l.pr <= 1; }).map(function (l) { if (l.short) l.text = l.short; return l; });
-    // a capped column (10 labels, 6 on a narrow chart): the most important first, then the nearest to price
-    var py = Y(A.price), cap = W < 760 ? 6 : 10;
+    // a capped column (10 labels, 6 on a narrow chart, 4 on a phone): the most important first, then the nearest to price
+    var py = Y(A.price), cap = W < 520 ? 4 : W < 760 ? 6 : 10;
     if (py == null) py = H / 2;
     right.sort(function (a, b) { return a.pr - b.pr || Math.abs(a.y - py) - Math.abs(b.y - py); });
     var placed = [], xR = W - (profW ? Math.min(profW, 56) : 0) - 4;
@@ -3999,9 +4097,10 @@ details.sa-more summary:hover { color: var(--fg); }
   });
   var GROUPS = [['g-levels', 'Levels'], ['g-liq', 'Liquidity'], ['g-smc', 'Structure'], ['g-ind', 'Indicators']];
   var PRESETS = [
-    ['clean', 'Clean', ['sr', 'ema', 'vwap', 'vol', 'rsi']],
-    ['smc', 'Smart money', ['sr', 'sess', 'swp', 'eq', 'ms', 'ob', 'fvg', 'vol', 'rsi', 'lmap', 'setups']],
-    ['all', 'All', LAYERS.map(function (l) { return l.id; })]
+    ['focus', 'Focus', ['sr', 'conf', 'setups'], 'Focus: price, key levels and active setups only'],
+    ['clean', 'Clean', CLEAN_LAYERS, 'Clean: support and resistance, EMAs, VWAP, volume, RSI and active setups'],
+    ['smc', 'Smart money', ['sr', 'sess', 'swp', 'eq', 'ms', 'ob', 'fvg', 'vol', 'rsi', 'lmap', 'setups'], 'Smart money: structure, sweeps, order blocks, gaps and liquidity'],
+    ['all', 'All', LAYERS.map(function (l) { return l.id; }), 'All: every layer']
   ];
   var CHEV = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>';
   var openGroup = null, menuBtns = {};
@@ -4192,9 +4291,14 @@ details.sa-more summary:hover { color: var(--fg); }
   window.addEventListener('resize', stripHint);
   stripMore.addEventListener('click', function () { strip.scrollBy({ left: Math.max(120, strip.clientWidth * 0.7), behavior: 'smooth' }); });
 
+  var allHint = false;
   PRESETS.forEach(function (p) {
-    var b = document.createElement('button'); b.type = 'button'; b.textContent = p[1]; b.dataset.preset = p[0];
-    b.addEventListener('click', function () { setLayers(function (on) { LAYERS.forEach(function (l) { on[l.id] = p[2].indexOf(l.id) >= 0; }); }); });
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = p[1]; b.dataset.preset = p[0]; b.title = p[3];
+    b.addEventListener('click', function () {
+      setLayers(function (on) { LAYERS.forEach(function (l) { on[l.id] = p[2].indexOf(l.id) >= 0; }); });
+      if (p[0] === 'all' && narrowScreen()) { toast('Every layer is on. On a phone that crowds the chart: <b>Focus</b> or <b>Clean</b> shows less.', 6000); allHint = true; }
+      else if (allHint) { $('toast').hidden = true; allHint = false; }   // the note about All goes once another preset is chosen
+    });
     $('presets').appendChild(b);
   });
   function setLayers(fn) {
@@ -4219,6 +4323,45 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   syncControls();
   stripHint(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(stripHint);
+
+  // ---- colour theme: the button in the quote bar steps Auto → Light → Dark; the chart, its drawings and the panel
+  // take the new colours at once, without a reload, and keep the viewer's place on the chart
+  var THEME_ICON = {
+    auto: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="5.2"/><path d="M7 1.8v10.4A5.2 5.2 0 0 0 7 1.8z" fill="currentColor"/></svg>',
+    light: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="2.6"/><path d="M7 1v1.4M7 11.6V13M1 7h1.4M11.6 7H13M2.8 2.8l1 1M10.2 10.2l1 1M2.8 11.2l1-1M10.2 3.8l1-1"/></svg>',
+    dark: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M11.8 8.6A5 5 0 1 1 5.4 2.2a4 4 0 0 0 6.4 6.4z"/></svg>'
+  };
+  function themeButton() {
+    var b = $('theme'), nx = THEME_NEXT[themePick];
+    var lab = 'Colour theme: ' + THEMES[themePick] + (themePick === 'auto' ? ' (follows your device)' : '') + '. Tap for ' + THEMES[nx] + '.';
+    b.innerHTML = THEME_ICON[themePick]; b.title = lab; b.setAttribute('aria-label', lab); b.dataset.theme = themePick;
+  }
+  function applyTheme() {
+    var t = themeNow();
+    if (document.documentElement.getAttribute('data-theme') === t) return;
+    document.documentElement.setAttribute('data-theme', t); readColors();
+    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', C.frame);
+    chart.applyOptions({
+      layout: { background: { type: 'solid', color: C.chart }, textColor: C.sub, panes: { separatorColor: C.line, separatorHoverColor: rgba(C.gold, 0.25) } },
+      grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
+      crosshair: { vertLine: { color: rgba(C.sub, 0.4), labelBackgroundColor: C.raise }, horzLine: { color: rgba(C.sub, 0.4), labelBackgroundColor: C.raise } },
+      rightPriceScale: { borderColor: C.line }, timeScale: { borderColor: C.line }
+    });
+    candle.applyOptions({ upColor: C.up, downColor: C.down, wickUpColor: C.up, wickDownColor: C.down, priceLineColor: C.gold });
+    [['ema20', C.ema20], ['ema50', C.ema50], ['ema200', C.ema200], ['vwap', C.vwap], ['bbU', rgba(C.sub, 0.55)], ['bbM', rgba(C.sub, 0.35)], ['bbL', rgba(C.sub, 0.55)], ['st', C.up]]
+      .forEach(function (x) { L[x[0]].applyOptions({ color: x[1] }); });
+    var range = ts.getVisibleLogicalRange();
+    buildPanes(); recompute(true);            // the volume and oscillator panes are made again in the new colours
+    if (range) ts.setVisibleLogicalRange(range);
+    drawLevels(); renderAlerts(); renderSide(); SA.html = ''; renderSetups(); overlay.refresh();
+  }
+  themeButton(); if (meta0()) meta0().setAttribute('content', C.frame);
+  function meta0() { return document.querySelector('meta[name="theme-color"]'); }
+  $('theme').addEventListener('click', function () {
+    themePick = THEME_NEXT[themePick]; store('theme', themePick); themeButton(); applyTheme();
+    toast('Theme: <b>' + THEMES[themePick] + '</b>' + (themePick === 'auto' ? ' · follows your device (now ' + themeNow() + ')' : ''));
+  });
+  if (themeMq) { var onScheme = function () { if (themePick === 'auto') applyTheme(); }; if (themeMq.addEventListener) themeMq.addEventListener('change', onScheme); else if (themeMq.addListener) themeMq.addListener(onScheme); }
 
   var TABS = ['overview', 'levels', 'liquidity', 'setups'];
   function selectTab(name) {

@@ -527,6 +527,9 @@ details.sa-more summary:hover { color: var(--fg); }
   .inst .nm { font-size: 11px; }
   .quote { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px 10px; width: 100%; }
   .price { font-size: 25px; }
+  /* a long status (the demo's "last recorded candle …") moves its time to a second line inside the pill */
+  .status { flex-wrap: wrap; max-width: 100%; row-gap: 1px; border-radius: 11px; }
+  .status .age { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .qstats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 7px 8px; }
   .qstats dt { font-size: 9.5px; letter-spacing: .1em; }
   .qstats dd { font-size: 12.5px; }

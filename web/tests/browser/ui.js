@@ -64,6 +64,12 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   });
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
   ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
+  const pill = await q.evaluate(() => {
+    document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'last recorded candle 3 Dec, 11:16 UTC';
+    const s = document.getElementById('status').getBoundingClientRect(), h = document.querySelector('.hdr').getBoundingClientRect();
+    return { right: Math.round(s.right), hdrRight: Math.round(h.right), lines: Math.round(s.height / 18) };
+  });
+  ok('phone: a long status (the demo\'s last recorded candle) stays inside the quote bar', pill.right <= pill.hdrRight - 8, pill);
   const swipe = [];
   for (let i = 0; i < 8 && await q.evaluate(() => !document.getElementById('stripMore').hidden); i++) { await q.tap('#stripMore'); await q.waitForTimeout(450); swipe.push(await q.evaluate(() => Math.round(document.getElementById('strip').scrollLeft))); }
   const end = await q.evaluate(() => { const s = document.getElementById('strip'); return { atEnd: s.scrollLeft + s.clientWidth >= s.scrollWidth - 4, clear: document.getElementById('tClear').getBoundingClientRect().right <= s.getBoundingClientRect().right + 1 }; });

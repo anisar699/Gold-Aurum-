@@ -38,14 +38,39 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   await d.keyboard.press('Escape'); await d.waitForFunction(() => !document.body.classList.contains('full'));
   const back = await d.evaluate(() => ({ inert: document.querySelector('.side').inert, active: document.activeElement && document.activeElement.id }));
   ok('leaving full view restores the panel and focus', back.inert === false && back.active === 'tab-levels', back);
-  const dt = await d.evaluate(() => ({ strip: getComputedStyle(document.getElementById('strip')).display, more: document.getElementById('stripMore').hidden, tools: Math.round(document.querySelector('.tools').getBoundingClientRect().height) }));
-  ok('desktop: the tool bar stays one row; the phone strip and its "›" are not in use', dt.strip === 'contents' && dt.more && dt.tools < 60, dt);
+  const dt = await d.evaluate(() => { const shown = id => getComputedStyle(document.getElementById(id)).display !== 'none';
+    return { menus: shown('menus'), draw: shown('draw'), layersBtn: shown('layersBtn'), drawBtn: shown('drawBtn'), view: document.getElementById('viewName').textContent,
+      tools: Math.round(document.querySelector('.tools').getBoundingClientRect().height) }; });
+  ok('desktop: one row with the four layer menus, View and the drawing buttons (the phone\'s Layers and Draw menus are not in use)',
+    dt.menus && dt.draw && !dt.layersBtn && !dt.drawBtn && dt.view === 'Standard' && dt.tools < 60, dt);
   const dOn = await d.evaluate(() => ({ macd: review.S.on.macd, vp: review.S.on.vp, ob: review.S.on.ob, fib: review.S.on.fib }));
   ok('desktop: a first visit keeps the usual layers (the phone default does not apply)', dOn.macd && dOn.vp && dOn.ob && !dOn.fib, dOn);
+  // the View menu: every view with a tick on the one in use; arrow keys and Enter choose one; My view saves the layers on now
+  await d.click('#viewBtn');
+  const vm = await d.evaluate(() => ({ rows: [...document.querySelectorAll('#pop [data-view]')].map(b => b.dataset.view + (b.getAttribute('aria-current') ? '*' : '') + (b.disabled ? '-' : '')).join(),
+    focus: document.activeElement.dataset.view, note: /not trade signals/.test(document.getElementById('pop').textContent) }));
+  ok('View menu: lists the views with a tick on the one in use, My view not saved yet, and says views are not signals',
+    vm.rows === 'focus,clean,scalp,swing,liq,smc,standard*,all,my-' && vm.focus === 'standard' && vm.note, vm);
+  await d.keyboard.press('ArrowUp'); await d.keyboard.press('ArrowUp'); await d.keyboard.press('Enter'); await d.waitForTimeout(150);
+  const vs = await d.evaluate(() => ({ name: document.getElementById('viewName').textContent, open: !document.getElementById('pop').hidden, on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(),
+    saved: localStorage.getItem('aurum.layers') }));
+  ok('View menu: the keyboard picks Liquidity, its layers turn on and stay saved, the menu closes',
+    vs.name === 'Liquidity' && !vs.open && vs.on === 'eq,lmap,sess,setups,sr,swp' && /"lmap":true/.test(vs.saved) && /"macd":false/.test(vs.saved), vs);
+  await d.locator('.menu-btn').filter({ hasText: 'Indicators' }).click(); await d.locator('#pop .opt[data-id="rsi"]').click(); await d.keyboard.press('Escape');
+  const custom = await d.evaluate(() => document.getElementById('viewName').textContent);
+  await d.click('#viewBtn'); await d.click('#pop [data-save]'); await d.waitForTimeout(100);
+  const mine = await d.evaluate(() => ({ name: document.getElementById('viewName').textContent, saved: localStorage.getItem('aurum.myView'), toast: document.getElementById('toast').textContent }));
+  await d.click('#viewBtn'); await d.click('#pop [data-view="focus"]');
+  await d.reload(); await d.locator('#loading').waitFor({ state: 'hidden' });
+  await d.click('#viewBtn'); await d.click('#pop [data-view="my"]'); await d.waitForTimeout(100);
+  const back2 = await d.evaluate(() => ({ name: document.getElementById('viewName').textContent, on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join() }));
+  ok('My view: a changed mix reads Custom; saving names it My view; after a reload it brings the same layers back',
+    custom === 'Custom' && mine.name === 'My view' && JSON.parse(mine.saved).sort().join() === 'eq,lmap,rsi,sess,setups,sr,swp' && /Saved as My view/.test(mine.toast) &&
+    back2.name === 'My view' && back2.on === 'eq,lmap,rsi,sess,setups,sr,swp', { custom, mine, back2 });
   await d.close();
   // phone: touch measuring
   const t = await page(390, 844, true);
-  await t.tap('#tMeasure');
+  await t.tap('#drawBtn'); await t.tap('#pop [data-draw="measure"]');
   const cdp = await t.context().newCDPSession(t), tb = await t.locator('#chart').boundingBox();
   await t.evaluate(() => { window.plog = []; ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, () => plog.push(k), true)); });
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -61,8 +86,10 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const h = s => Math.round(document.querySelector(s).getBoundingClientRect().height);
     const notes = [...document.querySelectorAll('.notices .notice')].filter(n => !n.hidden).reduce((a, n) => a + n.getBoundingClientRect().height, 0);
     const icon = id => document.querySelector('#' + id + ' svg').innerHTML;
+    const row = ['viewBtn', 'layersBtn', 'drawBtn', 'full', 'fit'].map(id => document.getElementById(id).getBoundingClientRect());
     return { hdr: h('.hdr'), tools: h('.tools'), chartTop: Math.round(document.querySelector('.chart-wrap').getBoundingClientRect().top - notes), sw: document.documentElement.scrollWidth,
-      sameIcon: icon('full') === icon('fit'), more: !document.getElementById('stripMore').hidden };
+      sameIcon: icon('full') === icon('fit'), oneRow: row.every(r => Math.abs(r.top - row[0].top) < 2 && r.width > 0 && r.right <= innerWidth),
+      hidden: ['menus', 'draw'].every(id => getComputedStyle(document.getElementById(id)).display === 'none') };
   });
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
   ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
@@ -72,27 +99,38 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     return { right: Math.round(s.right), hdrRight: Math.round(h.right), lines: Math.round(s.height / 18) };
   });
   ok('phone: a long status (the demo\'s last recorded candle) stays inside the quote bar', pill.right <= pill.hdrRight - 8, pill);
-  const swipe = [];
-  for (let i = 0; i < 8 && await q.evaluate(() => !document.getElementById('stripMore').hidden); i++) { await q.tap('#stripMore'); await q.waitForTimeout(450); swipe.push(await q.evaluate(() => Math.round(document.getElementById('strip').scrollLeft))); }
-  const end = await q.evaluate(() => { const s = document.getElementById('strip'); return { atEnd: s.scrollLeft + s.clientWidth >= s.scrollWidth - 4, clear: document.getElementById('tClear').getBoundingClientRect().right <= s.getBoundingClientRect().right + 1 }; });
-  ok('phone: "›" shows while more controls are off to the right, brings them in, and goes away at the end', lay.more && swipe.length > 0 && end.atEnd && end.clear, { swipe, end });
-  await q.waitForTimeout(400);   // the strip has settled at its end, with Indicators in view
-  await q.locator('.menu-btn').filter({ hasText: 'Indicators' }).tap();
-  const pp = await q.evaluate(() => { const r = document.getElementById('pop').getBoundingClientRect(); return { open: !document.getElementById('pop').hidden, l: r.left, r: r.right }; });
-  ok('phone: a menu in the strip opens inside the screen', pp.open && pp.l >= 0 && pp.r <= 390, pp);
+  ok('phone: View, Layers, Draw, Full view and Reset view share one row inside the screen; the layer menus and drawing buttons give way to them', lay.oneRow && lay.hidden, lay);
+  await q.tap('#layersBtn');
+  const lm = await q.evaluate(() => { const p = document.getElementById('pop'), r = p.getBoundingClientRect();
+    return { open: !p.hidden, heads: [...p.querySelectorAll('.ph .lbl')].map(x => x.textContent).join(), opts: p.querySelectorAll('.opt[data-id]').length, l: r.left, r: r.right, t: r.top, b: r.bottom,
+      below: r.top >= document.getElementById('layersBtn').getBoundingClientRect().bottom }; });
+  ok('phone: Layers opens downwards inside the screen with every layer under its group heading', lm.open && lm.heads === 'Levels,Liquidity,Structure,Indicators' && lm.opts === 23 && lm.l >= 0 && lm.r <= 390 && lm.b <= 844 && lm.below, lm);
+  await q.locator('#pop .ph button[data-all="g-ind"]').tap();
+  const ind = await q.evaluate(() => ['ema', 'vwap', 'bb', 'st', 'vol', 'rsi', 'macd'].every(k => review.S.on[k]));
+  ok('phone: Toggle all under a heading turns that group on', ind);
+  await q.tap('#drawBtn');
+  const dm = await q.evaluate(() => ({ items: [...document.querySelectorAll('#pop [data-draw]')].map(b => b.dataset.draw).join(), layersShut: document.getElementById('layersBtn').getAttribute('aria-expanded') }));
+  await q.tap('#pop [data-draw="level"]'); await q.waitForTimeout(100);
+  const lv = await q.evaluate(() => ({ tool: review.S.tool, btn: document.getElementById('drawName').textContent, toast: document.getElementById('toast').textContent }));
+  const cb = await q.locator('#chart').boundingBox();
+  await q.tap('#chart', { position: { x: cb.width / 2, y: 150 } }); await q.waitForTimeout(100);
+  await q.tap('#drawBtn'); await q.waitForTimeout(100);
+  const lv2 = await q.evaluate(() => ({ tool: review.S.tool, btn: document.getElementById('drawName').textContent, levels: review.S.levels.length, pop: document.getElementById('pop').hidden }));
+  ok('phone: Draw holds Level, Measure and Clear; with a tool on it reads Done, says so in the hint, and one tap ends the tool',
+    dm.items === 'level,measure,clear' && dm.layersShut === 'false' && lv.tool === 'level' && lv.btn === 'Done' && /Done/.test(lv.toast) && lv2.tool === null && lv2.btn === 'Draw' && lv2.levels === 1 && lv2.pop, { dm, lv, lv2 });
   await q.close();
   // phone declutter: a first visit starts on Clean; Focus keeps price, key levels and setups; All says it crowds a phone
   const pd = await page(390, 844, true);
-  const onNow = () => pd.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), pressed: [...document.querySelectorAll('#presets button[aria-pressed="true"]')].map(b => b.dataset.preset).join(),
+  const onNow = () => pd.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), pressed: document.getElementById('viewName').textContent,
     toast: !document.getElementById('toast').hidden && document.getElementById('toast').textContent }));
   const c0 = await onNow();
-  ok('phone: a first visit starts on the Clean preset', c0.on === 'ema,rsi,setups,sr,vol,vwap' && c0.pressed === 'clean', c0);
-  await pd.tap('#presets button[data-preset="all"]'); await pd.waitForTimeout(200);
+  ok('phone: a first visit starts on the Clean view', c0.on === 'ema,rsi,setups,sr,vol,vwap' && c0.pressed === 'Clean', c0);
+  await pd.tap('#viewBtn'); await pd.tap('#pop [data-view="all"]'); await pd.waitForTimeout(200);
   const c1 = await onNow();
-  await pd.tap('#presets button[data-preset="focus"]'); await pd.waitForTimeout(200);
+  await pd.tap('#viewBtn'); await pd.tap('#pop [data-view="focus"]'); await pd.waitForTimeout(200);
   const c2 = await onNow();
   ok('phone: All turns every layer on with a note that it crowds a phone; Focus keeps price, key levels and setups, and the note goes',
-    c1.pressed === 'all' && /Focus.*Clean/.test(c1.toast || '') && c2.on === 'conf,setups,sr' && c2.pressed === 'focus' && c2.toast === false, { c1, c2 });
+    c1.pressed === 'All' && /Focus.*Clean/.test(c1.toast || '') && c2.on === 'conf,setups,sr' && c2.pressed === 'Focus' && c2.toast === false, { c1, c2 });
   await pd.close();
   // colour theme: Auto follows the device; the button steps Auto → Light → Dark → Auto, remembers it and recolours the chart
   const th = await page(1280, 720);

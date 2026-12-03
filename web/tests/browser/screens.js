@@ -29,8 +29,9 @@ const lwPath = env.lw(), out = f => path.join(env.out, f);
   await d.click('.menu-btn:has-text("Structure")'); await d.waitForTimeout(250);
   await d.screenshot({ path: out('layer-menu.png'), clip: { x: 0, y: 0, width: 960, height: 440 } });
   await d.keyboard.press('Escape');
-  await d.click('#presets button[data-preset="clean"]'); await d.waitForTimeout(400); await d.screenshot({ path: out('clean-preset.png') });
-  await d.click('#presets button[data-preset="smc"]');
+  await d.click('#viewBtn'); await d.waitForTimeout(250); await d.screenshot({ path: out('view-menu.png') });
+  await d.click('#pop [data-view="clean"]'); await d.waitForTimeout(400); await d.screenshot({ path: out('clean-view.png') });
+  await d.click('#viewBtn'); await d.click('#pop [data-view="smc"]');
   for (const t of ['levels', 'liquidity']) { await d.click('#tab-' + t); await d.waitForTimeout(250); await d.locator('.side').screenshot({ path: out('tab-' + t + '.png') }); }
   await d.click('#tab-overview');
   await d.close();

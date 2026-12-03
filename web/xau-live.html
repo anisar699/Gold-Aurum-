@@ -235,9 +235,19 @@ a { color: var(--gold-soft); }
 /* the colour theme (Auto, Light, Dark): at the end of the quote bar, in its top-right corner when the bar wraps */
 .theme-btn { flex: none; }
 .theme-btn svg { width: 14px; height: 14px; }
-/* the menus, presets and drawing tools: part of the tool bar on wider screens, one row that scrolls sideways on a phone */
-.strip { display: contents; }
-.strip > * { flex: none; }
+/* the View menu, and on a phone the Layers and Draw menus: framed, so they read as buttons */
+.menu-btn.boxed { border-color: var(--line); background: var(--panel); }
+.menu-btn.boxed:hover { background: var(--panel-2); }
+.menu-btn.boxed[aria-expanded="true"] { background: var(--raise); }
+.view-btn .vk { color: var(--muted); }
+.view-btn .vn { color: var(--fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.narrow-only { display: none; }
+/* View to Reset view: part of the tool bar on wider screens, one row of their own on a phone */
+.row2 { display: contents; }
+.row2 > * { flex: none; }
+/* a drawing tool is on (phone): the Draw button reads "Done" and ends it */
+#drawBtn.on { color: var(--gold-soft); border-color: var(--gold-deep); box-shadow: inset 0 -2px 0 var(--gold); }
+#drawBtn.on svg { display: none; }
 
 /* layer menu */
 .pop {
@@ -261,6 +271,21 @@ a { color: var(--gold-soft); }
 .opt[aria-pressed="true"] .switch { background: var(--gold-deep); }
 .opt[aria-pressed="true"] .switch::after { left: 14px; background: var(--gold-soft); }
 .opt[aria-pressed="false"] .sw { opacity: .35; }
+/* the Layers menu (phone) lists every group under its own heading */
+.pop .ph.sub { margin-top: 4px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+.pop .psep { height: 1px; margin: 5px 8px; background: var(--line-soft); }
+.pop .pnote { margin: 6px 8px 4px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+/* views: a tick on the one in use; drawing tools: their icon */
+.vopt, .dopt { grid-template-columns: 14px minmax(0, 1fr); }
+.vopt .ck { font-size: 13px; line-height: 1; text-align: center; color: var(--gold-soft); visibility: hidden; }
+.vopt[aria-current="true"] .ck, .vopt.act .ck { visibility: visible; }
+.vopt.act .ck { color: var(--muted); font-size: 15px; }
+.vopt[aria-current="true"] .t { color: var(--gold-soft); }
+.vopt:disabled { cursor: default; opacity: .55; }
+.vopt:disabled:hover { background: none; }
+.dopt svg { width: 13px; height: 13px; color: var(--sub); }
+.dopt[aria-pressed="true"] { background: var(--raise); }
+.dopt[aria-pressed="true"] .t, .dopt[aria-pressed="true"] svg { color: var(--gold-soft); }
 
 /* snapshot notice */
 .notice {
@@ -580,7 +605,6 @@ details.sa-more summary:hover { color: var(--fg); }
   #full { padding: 5px 8px; gap: 0; }
   .tools { column-gap: 6px; }
   .menu-btn { padding: 5px 7px 5px 8px; gap: 6px; }
-  #presets button { padding: 4px 7px; }
 }
 /* ---------- smaller screens: the frame flows, panel stacks under the chart ---------- */
 @media (max-width: 1080px) {
@@ -616,23 +640,22 @@ details.sa-more summary:hover { color: var(--fg); }
   .rbar { flex: 1 1 auto; width: auto; min-width: 40px; }
   .legend { font-size: 10.5px; }
   .legend .ind { display: none; }
-  /* the timeframes take the first row; the second row is the strip (swipe sideways for the rest) with Full view
-     and Reset view kept at its right end */
+  /* the timeframes take the first row; the second is View, Layers and Draw, each a menu that opens downwards, with
+     Full view and Reset view at its right end: nothing to scroll sideways */
   .tools { flex-wrap: wrap; overflow: visible; gap: 6px; padding: 7px 10px; }
   .tools .sep { display: none; }
-  .strip {
-    position: relative; display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
-  }
-  .strip::-webkit-scrollbar { display: none; }
-  .strip::after { content: ""; flex: 0 0 18px; }
-  #presets button { padding: 4px 6px; font-size: 11.5px; }
-  #draw button { padding: 4px 6px; }
-  #menus { flex-wrap: nowrap; }
-  .menu-btn { padding-inline: 8px; gap: 6px; }
+  #menus, #draw { display: none; }
+  .narrow-only { display: inline-flex; }
+  .menu-btn { padding-inline: 7px; gap: 5px; min-width: 0; }
+  .row2 { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
+  /* View names the view in use under a small label, and gives way first when the row is tight */
+  .row2 .view-btn { flex: 0 1 auto; display: inline-grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 5px; align-content: center; text-align: left; line-height: 1.15; }
+  .view-btn .vk { grid-area: 1 / 1; font-family: var(--font-display); font-weight: 600; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+  .view-btn .vn { grid-area: 2 / 1; }
+  .view-btn svg { grid-area: 1 / 2 / 3 / 3; }
+  #layersBtn .count { display: none; }
   #tfs { width: 100%; justify-content: space-between; }
   #tfs button { flex: 1; min-width: 0; }
-  .tools .push { margin-left: 0; }
   .statusbar .end { margin-left: 0; }
   .theme-btn { top: 7px; right: 10px; min-height: 0; width: 32px; height: 32px; padding: 0; justify-content: center; }
   .inst { padding-right: 40px; }
@@ -673,20 +696,21 @@ details.sa-more summary:hover { color: var(--fg); }
   <nav class="tools" aria-label="Chart controls">
     <div class="seg" id="tfs" role="group" aria-label="Timeframe"></div>
     <span class="sep"></span>
-    <div class="strip" id="strip">
     <div id="menus"></div>
     <span class="sep"></span>
-    <div class="seg" id="presets" role="group" aria-label="Layer presets"></div>
+    <div class="row2">
+    <button class="menu-btn boxed view-btn" id="viewBtn" type="button" aria-haspopup="dialog" aria-expanded="false"><span class="vk">View</span><span class="vn" id="viewName">Custom</span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
+    <button class="menu-btn boxed narrow-only" id="layersBtn" type="button" aria-haspopup="dialog" aria-expanded="false">Layers <span class="count"></span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
+    <button class="menu-btn boxed narrow-only" id="drawBtn" type="button" aria-haspopup="dialog" aria-expanded="false"><span id="drawName">Draw</span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
     <span class="sep"></span>
     <div class="seg" id="draw" role="group" aria-label="Drawing tools">
       <button type="button" id="tLevel" aria-pressed="false" title="Horizontal level (H)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 6h10M3 3.5h0M9 8.5h0"/></svg><span class="bt">Level</span></button>
       <button type="button" id="tMeasure" aria-pressed="false" title="Measure (M, or hold Shift and drag)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M2 6v4h4M10 6V2H6"/></svg><span class="bt">Measure</span></button>
       <button type="button" id="tClear" title="Remove your levels and measurement"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 3.5h7M4.5 3.5V2h3v1.5M3.5 3.5l.5 7h4l.5-7"/></svg><span class="bt">Clear</span></button>
     </div>
-    </div>
-    <button class="ghost icon" id="stripMore" type="button" title="More controls" aria-label="More controls" hidden><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg></button>
     <button class="ghost push" id="full" type="button" aria-pressed="false" title="Full view (F)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4.5 1H1v3.5M7.5 1H11v3.5M11 7.5V11H7.5M1 7.5V11h3.5"/></svg><span id="fullLabel">Full view</span></button>
     <button class="ghost icon" id="fit" type="button" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.1 7.4a4.2 4.2 0 1 0 .9-4.3L1.5 4.6"/><path d="M1.5 1.6v3h3"/></svg><span class="sr">Reset view</span></button>
+    </div>
   </nav>
 
   <div class="notices">
@@ -918,7 +942,7 @@ details.sa-more summary:hover { color: var(--fg); }
     { id: 'setups', g: 'g-smc', name: 'Setups', sw: '--gold', on: true, desc: 'Active setups as long/short position boxes' },
     { id: 'seth',   g: 'g-smc', name: 'Setup history', sw: '--muted', on: false, desc: 'The last five finished setups, faded, with their outcome' }
   ];
-  // the Clean preset, which is also where a phone starts: a small screen with every layer on is hard to read
+  // the Clean view, which is also where a phone starts: a small screen with every layer on is hard to read
   var CLEAN_LAYERS = ['sr', 'ema', 'vwap', 'vol', 'rsi', 'setups'];
   // a narrow chart (a phone held upright): fewer labels, lighter zones, a note when every layer is turned on
   function narrowScreen() { return !!(window.matchMedia && matchMedia('(max-width: 560px)').matches); }
@@ -4096,60 +4120,135 @@ details.sa-more summary:hover { color: var(--fg); }
     $('tfs').appendChild(b);
   });
   var GROUPS = [['g-levels', 'Levels'], ['g-liq', 'Liquidity'], ['g-smc', 'Structure'], ['g-ind', 'Indicators']];
-  var PRESETS = [
-    ['focus', 'Focus', ['sr', 'conf', 'setups'], 'Focus: price, key levels and active setups only'],
-    ['clean', 'Clean', CLEAN_LAYERS, 'Clean: support and resistance, EMAs, VWAP, volume, RSI and active setups'],
-    ['smc', 'Smart money', ['sr', 'sess', 'swp', 'eq', 'ms', 'ob', 'fvg', 'vol', 'rsi', 'lmap', 'setups'], 'Smart money: structure, sweeps, order blocks, gaps and liquidity'],
-    ['all', 'All', LAYERS.map(function (l) { return l.id; }), 'All: every layer']
+  var ALL_IDS = LAYERS.map(function (l) { return l.id; });
+  // views: each is a set of layers. A view changes what the chart shows, never what it says; none is a trade signal.
+  var VIEWS = [
+    ['focus', 'Focus', ['sr', 'conf', 'setups'], 'Price, key levels and active setups'],
+    ['clean', 'Clean', CLEAN_LAYERS, 'Support and resistance, EMAs, VWAP, volume, RSI'],
+    ['scalp', 'Scalper', ['vwap', 'sess', 'piv', 'swp', 'vol', 'rsi', 'setups'], '1m to 15m: VWAP, sessions, pivots, sweeps, RSI'],
+    ['swing', 'Swing', ['ema', 'st', 'sr', 'conf', 'macd', 'setups'], '1H to 1D: EMAs, Supertrend, multi-timeframe zones, MACD'],
+    ['liq', 'Liquidity', ['lmap', 'eq', 'swp', 'sess', 'sr', 'setups'], 'Where stops rest: pools, equal highs and lows, sweeps'],
+    ['smc', 'Smart money', ['sr', 'sess', 'swp', 'eq', 'ms', 'ob', 'fvg', 'vol', 'rsi', 'lmap', 'setups'], 'Structure, order blocks, fair value gaps, sweeps'],
+    ['standard', 'Standard', LAYERS.filter(function (l) { return l.on; }).map(function (l) { return l.id; }), 'The starting layout, most layers on'],
+    ['all', 'All', ALL_IDS, 'Every layer: crowded on a phone']
   ];
+  // "My view": the viewer's own set of layers, saved on this device
+  function cleanIds(v) { return Array.isArray(v) ? v.filter(function (id, i) { return ALL_IDS.indexOf(id) >= 0 && v.indexOf(id) === i; }) : null; }
+  var myView = cleanIds(load('myView', null));
+  function onIds() { return ALL_IDS.filter(function (id) { return S.on[id]; }); }
+  function isShowing(ids) { return LAYERS.every(function (l) { return !!S.on[l.id] === (ids.indexOf(l.id) >= 0); }); }
+  function viewIds(id) { if (id === 'my') return myView; var v = VIEWS.find(function (x) { return x[0] === id; }); return v ? v[2] : null; }
   var CHEV = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>';
-  var openGroup = null, menuBtns = {};
+  // one pop-up serves every menu: a layer group (wide screens), all layers by group (phone), views, drawing tools (phone)
+  var openKey = null, menuBtns = {};
+  function menuButton(key, b, first) {
+    menuBtns[key] = b;
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (first && first()) { closeMenu(); return; }
+      if (openKey === key) closeMenu(); else openMenu(key);
+    });
+  }
   GROUPS.forEach(function (g) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'menu-btn';
     b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-expanded', 'false');
     b.innerHTML = g[1] + ' <span class="count"></span>' + CHEV;
-    b.addEventListener('click', function (e) { e.stopPropagation(); if (openGroup === g[0]) closeMenu(); else openMenu(g, b); });
-    menuBtns[g[0]] = b; $('menus').appendChild(b);
+    $('menus').appendChild(b); menuButton(g[0], b);
   });
-  function openMenu(g, btn) {
+  menuButton('view', $('viewBtn'));
+  menuButton('layers', $('layersBtn'));
+  // while a drawing tool is on, the Draw button reads "Done" and ends it
+  menuButton('draw', $('drawBtn'), function () { if (!S.tool) return false; setTool(null); $('toast').hidden = true; return true; });
+  function groupHead(g, sub) { return '<div class="ph' + (sub ? ' sub' : '') + '"><span class="lbl">' + g[1] + '</span><button type="button" data-all="' + g[0] + '">Toggle all</button></div>'; }
+  function layerRows(gid) {
+    return LAYERS.filter(function (l) { return l.g === gid; }).map(function (l) {
+      return '<button class="opt" type="button" data-id="' + l.id + '" aria-pressed="' + S.on[l.id] + '"><span class="sw" style="--sw: var(' + l.sw + ')"></span>' +
+        '<span class="t">' + l.name + '<small>' + l.desc + '</small></span><span class="switch" aria-hidden="true"></span></button>';
+    }).join('');
+  }
+  function viewRow(id, name, desc, cur, off) {
+    return '<button class="opt vopt" type="button" data-view="' + id + '"' + (cur ? ' aria-current="true"' : '') + (off ? ' disabled' : '') + '>' +
+      '<span class="ck" aria-hidden="true">✓</span><span class="t">' + name + '<small>' + desc + '</small></span></button>';
+  }
+  function drawRow(id, name, desc, on) {
+    var src = { level: 'tLevel', measure: 'tMeasure', clear: 'tClear' }[id];
+    return '<button class="opt dopt" type="button" data-draw="' + id + '"' + (on == null ? '' : ' aria-pressed="' + on + '"') + '>' + $(src).querySelector('svg').outerHTML +
+      '<span class="t">' + name + '<small>' + desc + '</small></span></button>';
+  }
+  function menuHtml(key) {
+    var g = GROUPS.find(function (x) { return x[0] === key; });
+    if (g) return groupHead(g) + layerRows(g[0]);
+    if (key === 'layers') return GROUPS.map(function (x, i) { return groupHead(x, i > 0) + layerRows(x[0]); }).join('');
+    if (key === 'view') {
+      return '<div class="ph"><span class="lbl">Views</span></div>' +
+        VIEWS.map(function (v) { return viewRow(v[0], v[1], v[3], isShowing(v[2])); }).join('') + '<div class="psep"></div>' +
+        viewRow('my', 'My view', myView ? 'Your saved layers, ' + myView.length + ' on' : 'Not saved yet', !!myView && isShowing(myView), !myView) +
+        '<button class="opt vopt act" type="button" data-save="1"><span class="ck" aria-hidden="true">+</span><span class="t">Save current as my view<small>' +
+        (myView ? 'Replaces your saved view on this device' : 'Keeps the layers that are on now, on this device') + '</small></span></button>' +
+        '<p class="pnote">Views only change what the chart shows. They are not trade signals.</p>';
+    }
+    var tap = canHover ? 'Click' : 'Tap';
+    return '<div class="ph"><span class="lbl">Draw</span></div>' +
+      drawRow('level', 'Level', tap + ' the chart to place a line at a price', S.tool === 'level') +
+      drawRow('measure', 'Measure', 'Drag on the chart: points, percent and time', S.tool === 'measure') +
+      drawRow('clear', 'Clear', 'Remove your levels and measurement');
+  }
+  var MENU_LABEL = { layers: 'Layers', view: 'Views', draw: 'Drawing tools' };
+  function openMenu(key) {
     closeMenu();
-    var pop = $('pop');
-    pop.innerHTML = '<div class="ph"><span class="lbl">' + g[1] + '</span><button type="button" data-all="1">Toggle all</button></div>' +
-      LAYERS.filter(function (l) { return l.g === g[0]; }).map(function (l) {
-        return '<button class="opt" type="button" data-id="' + l.id + '" aria-pressed="' + S.on[l.id] + '"><span class="sw" style="--sw: var(' + l.sw + ')"></span>' +
-          '<span class="t">' + l.name + '<small>' + l.desc + '</small></span><span class="switch" aria-hidden="true"></span></button>';
-      }).join('');
-    pop.setAttribute('aria-label', g[1] + ' layers');
+    var btn = menuBtns[key], pop = $('pop'), g = GROUPS.find(function (x) { return x[0] === key; });
+    pop.innerHTML = menuHtml(key);
+    pop.setAttribute('aria-label', g ? g[1] + ' layers' : MENU_LABEL[key]);
     pop.hidden = false;
+    // below the button (above it only when there is clearly more room there), scrolling inside when long
     var r = btn.getBoundingClientRect(), vh = window.innerHeight, below = vh - r.bottom - 18, above = r.top - 18;
     pop.style.maxHeight = ''; var need = pop.scrollHeight;
-    var up = need > below && above > below, room = Math.max(120, up ? above : below);
+    var up = need > below && above > below * 1.5, room = Math.max(120, up ? above : below);
     pop.style.maxHeight = Math.min(need, room) + 'px';
     pop.style.left = clamp(r.left, 12, window.innerWidth - pop.offsetWidth - 12) + 'px';
     pop.style.top = (up ? r.top - 6 - Math.min(need, room) : r.bottom + 6) + 'px';
-    btn.setAttribute('aria-expanded', 'true'); openGroup = g[0];
-    var first = pop.querySelector('.opt'); if (first) first.focus();
+    pop.scrollTop = 0;
+    btn.setAttribute('aria-expanded', 'true'); openKey = key;
+    var first = pop.querySelector('.vopt[aria-current="true"]') || pop.querySelector('.opt:not(:disabled)');
+    if (first) first.focus({ preventScroll: true });
   }
   function closeMenu() {
-    if (!openGroup) return;
-    var btn = menuBtns[openGroup], pop = $('pop'), had = pop.contains(document.activeElement);
-    pop.hidden = true; openGroup = null;
+    if (!openKey) return;
+    var btn = menuBtns[openKey], pop = $('pop'), had = pop.contains(document.activeElement);
+    pop.hidden = true; openKey = null;
     if (btn) { btn.setAttribute('aria-expanded', 'false'); if (had) btn.focus({ preventScroll: true }); }
   }
   $('pop').addEventListener('click', function (e) {
     e.stopPropagation();
-    var o = e.target.closest('.opt'), all = e.target.closest('[data-all]');
+    var t = e.target, v = t.closest('[data-view]'), sv = t.closest('[data-save]'), d = t.closest('[data-draw]'), all = t.closest('[data-all]'), o = t.closest('.opt[data-id]');
+    if (v || sv || d) {
+      closeMenu();
+      if (v) applyView(v.dataset.view);
+      else if (sv) saveMyView();
+      else if (d.dataset.draw === 'clear') clearDrawings();
+      else setTool(S.tool === d.dataset.draw ? null : d.dataset.draw);
+      return;
+    }
     if (o) setLayers(function (on) { on[o.dataset.id] = !on[o.dataset.id]; });
     else if (all) {
-      var ids = LAYERS.filter(function (l) { return l.g === openGroup; }).map(function (l) { return l.id; });
+      var ids = LAYERS.filter(function (l) { return l.g === all.dataset.all; }).map(function (l) { return l.id; });
       var anyOff = ids.some(function (id) { return !S.on[id]; });
       setLayers(function (on) { ids.forEach(function (id) { on[id] = anyOff; }); });
     }
-    Array.prototype.forEach.call($('pop').querySelectorAll('.opt'), function (b) { b.setAttribute('aria-pressed', String(S.on[b.dataset.id])); });
+    Array.prototype.forEach.call($('pop').querySelectorAll('.opt[data-id]'), function (b) { b.setAttribute('aria-pressed', String(S.on[b.dataset.id])); });
+  });
+  // arrow keys move through a menu's items
+  $('pop').addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    var items = Array.prototype.filter.call($('pop').querySelectorAll('button'), function (b) { return !b.disabled; });
+    if (!items.length) return;
+    e.preventDefault();
+    var i = items.indexOf(document.activeElement), n = items.length;
+    items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].focus();
   });
   document.addEventListener('click', closeMenu);
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && openGroup) { var b = menuBtns[openGroup]; closeMenu(); b.focus(); return; }
+    if (e.key === 'Escape' && openKey) { var b = menuBtns[openKey]; closeMenu(); b.focus(); return; }
     if (e.key === 'Escape' && (S.tool || S.measure)) { S.measure = null; setTool(null); overlay.refresh(); $('toast').hidden = true; return; }
     if (e.key === 'Escape' && isFull()) { setFull(false); return; }
     var t = e.target && e.target.tagName;
@@ -4180,7 +4279,7 @@ details.sa-more summary:hover { color: var(--fg); }
     idleTimer = setTimeout(function () {
       if (!isFull()) return;
       // keep the tools while they are in use: mouse over them, a menu open, or keyboard focus inside
-      if (openGroup || toolsHover || toolsEl.querySelector(':focus-visible')) { wake(); return; }
+      if (openKey || toolsHover || toolsEl.querySelector(':focus-visible')) { wake(); return; }
       document.body.classList.add('idle');
     }, 2500);
   }
@@ -4230,8 +4329,14 @@ details.sa-more summary:hover { color: var(--fg); }
     document.querySelector('.chart-wrap').classList.toggle('measuring', t === 'measure');
     $('tLevel').setAttribute('aria-pressed', String(t === 'level'));
     $('tMeasure').setAttribute('aria-pressed', String(t === 'measure'));
-    if (t === 'level') toast('Click the chart to place a level · click a level again to remove it · <kbd>Esc</kbd> when done', 5000);
-    else if (t === 'measure') toast('Drag on the chart to measure · hold <kbd>Shift</kbd> to measure any time · <kbd>Esc</kbd> clears', 5000);
+    var db = $('drawBtn'); db.classList.toggle('on', !!t); $('drawName').textContent = t ? 'Done' : 'Draw';
+    db.setAttribute('aria-haspopup', t ? 'false' : 'dialog'); db.title = t ? 'End ' + (t === 'level' ? 'placing levels' : 'measuring') : '';
+    // a phone shows the Draw menu instead of the drawing buttons: its hints name taps and the Done button
+    var phoneDraw = getComputedStyle(db).display !== 'none';
+    if (t === 'level') toast(phoneDraw ? 'Tap the chart to place a level · tap a level again to remove it · <b>Done</b> when finished'
+      : 'Click the chart to place a level · click a level again to remove it · <kbd>Esc</kbd> when done', 5000);
+    else if (t === 'measure') toast(phoneDraw ? 'Drag on the chart to measure · <b>Done</b> to stop'
+      : 'Drag on the chart to measure · hold <kbd>Shift</kbd> to measure any time · <kbd>Esc</kbd> clears', 5000);
   }
   function clearDrawings() { S.levels = []; S.measure = null; store('levels', S.levels); drawLevels(); overlay.refresh(); scheduleSide(); setTool(null); }
   chart.subscribeClick(function (param) {
@@ -4281,26 +4386,17 @@ details.sa-more summary:hover { color: var(--fg); }
   document.addEventListener('touchstart', function (e) { if (isFull() && e.touches[0] && e.touches[0].clientY < 72) wake(); }, { passive: true });
   window.addEventListener('resize', closeMenu);
   document.querySelector('.tools').addEventListener('scroll', closeMenu);
-  // on a phone the strip scrolls sideways: "›" shows while more controls are off to the right, and brings them in
-  var strip = $('strip'), stripMore = $('stripMore');
-  function stripHint() {
-    var more = getComputedStyle(strip).display === 'flex' && strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4;
-    if (stripMore.hidden === more) stripMore.hidden = !more;
-  }
-  strip.addEventListener('scroll', function () { closeMenu(); stripHint(); }, { passive: true });
-  window.addEventListener('resize', stripHint);
-  stripMore.addEventListener('click', function () { strip.scrollBy({ left: Math.max(120, strip.clientWidth * 0.7), behavior: 'smooth' }); });
-
   var allHint = false;
-  PRESETS.forEach(function (p) {
-    var b = document.createElement('button'); b.type = 'button'; b.textContent = p[1]; b.dataset.preset = p[0]; b.title = p[3];
-    b.addEventListener('click', function () {
-      setLayers(function (on) { LAYERS.forEach(function (l) { on[l.id] = p[2].indexOf(l.id) >= 0; }); });
-      if (p[0] === 'all' && narrowScreen()) { toast('Every layer is on. On a phone that crowds the chart: <b>Focus</b> or <b>Clean</b> shows less.', 6000); allHint = true; }
-      else if (allHint) { $('toast').hidden = true; allHint = false; }   // the note about All goes once another preset is chosen
-    });
-    $('presets').appendChild(b);
-  });
+  function applyView(id) {
+    var ids = viewIds(id); if (!ids) return;
+    setLayers(function (on) { LAYERS.forEach(function (l) { on[l.id] = ids.indexOf(l.id) >= 0; }); });
+    if (id === 'all' && narrowScreen()) { toast('Every layer is on. On a phone that crowds the chart: <b>Focus</b> or <b>Clean</b> in <b>View</b> shows less.', 6000); allHint = true; }
+    else if (allHint) { $('toast').hidden = true; allHint = false; }   // the note about All goes once another view is chosen
+  }
+  function saveMyView() {
+    myView = onIds(); store('myView', myView); syncControls();
+    toast('Saved as <b>My view</b> on this device: pick it any time from <b>View</b>.', 4500);
+  }
   function setLayers(fn) {
     var panes = [S.on.vol, S.on.rsi, S.on.macd].join();
     fn(S.on);
@@ -4316,13 +4412,16 @@ details.sa-more summary:hover { color: var(--fg); }
       var list = LAYERS.filter(function (l) { return l.g === g[0]; }), n = list.filter(function (l) { return S.on[l.id]; }).length;
       var c = menuBtns[g[0]].querySelector('.count'); c.textContent = n + '/' + list.length; c.classList.toggle('on', n > 0);
     });
-    Array.prototype.forEach.call($('presets').children, function (b) {
-      var p = PRESETS.find(function (x) { return x[0] === b.dataset.preset; });
-      b.setAttribute('aria-pressed', String(LAYERS.every(function (l) { return !!S.on[l.id] === (p[2].indexOf(l.id) >= 0); })));
-    });
+    var n = onIds().length, lc = $('layersBtn').querySelector('.count');
+    lc.textContent = n + '/' + LAYERS.length; lc.classList.toggle('on', n > 0);
+    // the View button names the view on screen: a built-in one first, then My view; any other mix is "Custom"
+    var cur = VIEWS.find(function (v) { return isShowing(v[2]); });
+    var name = cur ? cur[1] : myView && isShowing(myView) ? 'My view' : 'Custom';
+    $('viewName').textContent = name;
+    $('viewBtn').title = 'View: ' + name + (cur ? ' · ' + cur[3] : '');
+    $('viewBtn').setAttribute('aria-label', 'View: ' + name);
   }
   syncControls();
-  stripHint(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(stripHint);
 
   // ---- colour theme: the button in the quote bar steps Auto → Light → Dark; the chart, its drawings and the panel
   // take the new colours at once, without a reload, and keep the viewer's place on the chart

@@ -7,8 +7,10 @@ export const SQL = {
       COALESCE(SUM(kind = 'new'), 0) AS new_accounts, COALESCE(SUM(kind = 'renew'), 0) AS renewals
     FROM orders WHERE status = 'paid' AND paid_at >= ?1 GROUP BY ym`,
   total: `SELECT COUNT(*) AS sales, COALESCE(SUM(${usdt}), 0) AS usdt FROM orders WHERE status = 'paid'`,
-  // active accounts that are not trials (the admin's own accounts are not customers)
-  customers: "SELECT COUNT(*) AS n FROM users WHERE role = 'user' AND disabled = 0 AND trial = 0 AND (expires IS NULL OR expires > ?1)",
+  // active accounts that are not trials (the admin's own accounts are not customers), and how many of them have a
+  // paid order (audit D08: an account the admin made without a payment is not a paying customer)
+  customers: `SELECT COUNT(*) AS n, COALESCE(SUM(EXISTS (SELECT 1 FROM orders o WHERE o.status = 'paid' AND (o.user_id = u.id OR o.username = u.username))), 0) AS paid
+    FROM users u WHERE u.role = 'user' AND u.disabled = 0 AND u.trial = 0 AND (u.expires IS NULL OR u.expires > ?1)`,
   // free trials started since ?1, and how many of those usernames then paid
   trials: `SELECT COUNT(*) AS started, COALESCE(SUM(EXISTS (SELECT 1 FROM orders o WHERE o.status = 'paid' AND o.username = t.username AND o.paid_at >= t.created)), 0) AS paid
     FROM trials t WHERE t.created > ?1`,
@@ -31,7 +33,8 @@ export function summary(now, monthRows, total, customers, trials, open) {
   return {
     now, months, thisMonth: months[5], lastMonth: months[4],
     total: { sales: total.sales || 0, usdt: round(total.usdt || 0) },
-    customers: customers || 0,
+    // active non-trial accounts: with a paid order, and given by the admin without one
+    customers: { active: (customers && customers.n) || 0, paid: (customers && customers.paid) || 0, comped: Math.max(0, ((customers && customers.n) || 0) - ((customers && customers.paid) || 0)) },
     trials30: { started: trials.started || 0, paid: trials.paid || 0, rate: trials.started ? trials.paid / trials.started : null },
     waiting: open.waiting || 0, review: open.review || 0
   };

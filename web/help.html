@@ -120,8 +120,12 @@ footer a { color: var(--sub); }
   <h2>Live status</h2>
   <div class="card status" aria-live="polite">
     <div class="stat"><i class="dot" id="mDot" aria-hidden="true"></i><div><b id="mText">Gold market</b><span id="mSub">Checking…</span></div></div>
-    <div class="stat"><i class="dot" id="pDot" aria-hidden="true"></i><div><b id="pText">Price data</b><span id="pSub">Checking…</span></div></div>
+    <div class="stat"><i class="dot" id="fDot" aria-hidden="true"></i><div><b id="fText">Live prices</b><span id="fSub">Checking…</span></div></div>
+    <div class="stat"><i class="dot" id="pDot" aria-hidden="true"></i><div><b id="pText">Stored history</b><span id="pSub">Checking…</span></div></div>
   </div>
+  <p class="note">Live prices come from our price provider and stream straight into the chart, which shows its own
+    <b>Live</b> or <b>Delayed</b> sign. The stored history is our copy of past candles (updated every 15 minutes): what the
+    chart loads when it opens, and what the demo shows.</p>
 
   <h2>Gold market hours</h2>
   <div class="card">
@@ -139,7 +143,7 @@ footer a { color: var(--sub); }
   <h2>Questions</h2>
   <div id="faq">
     <h3>Getting started</h3>
-    <details><summary>Is there a demo I can try without signing up?</summary><div class="a"><p>Yes. Open the <a href="/demo">live demo</a>: it is the full terminal running on recorded gold prices, so you can explore the levels, structure and setups without an account. For live prices, <a href="/trial">start a free 1-day trial</a>.</p></div></details>
+    <details><summary>Is there a demo I can try without signing up?</summary><div class="a"><p>Yes. Open the <a href="/demo">demo</a>: the full terminal on recorded candles (it does not move), so you can explore the price-derived levels, structure, estimated liquidity zones and setups without an account. Setup types are unvalidated unless marked Validated. It shows no bid, ask or spread, because none was recorded. For live prices, <a href="/trial">start a free 1-day trial</a>.</p></div></details>
     <details><summary>How do I start the free trial?</summary><div class="a"><p>Open <a href="/trial">Start free trial</a>, choose a username and a password and give your email. The chart opens at once and works for 24 hours, with no payment. There is one free trial per person.</p></div></details>
     <details><summary>How do I sign in?</summary><div class="a"><p>Open <a href="/login">Sign in</a> and enter your username and password. One account works on one device at a time.</p></div></details>
     <details><summary>Can I install it like an app?</summary><div class="a"><ul><li><b>Android</b>: open the site in Chrome, then tap <b>Install app</b> (or the menu ⋮ → <b>Install app</b> / <b>Add to Home screen</b>).</li><li><b>iPhone</b>: open the site in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</li><li><b>Computer</b>: in Chrome or Edge, use the install icon in the address bar.</li></ul></div></details>
@@ -270,15 +274,26 @@ footer a { color: var(--sub); }
   if (open) { var nc = next(CLOSES); $('mSub').textContent = (nc.t === 5 * 1440 + 17 * 60 ? 'Closes for the weekend in ' : 'Daily break in ') + span(nc.d); }
   else $('mSub').textContent = 'Opens in ' + span(next(OPENS).d) + ': the chart does not move meanwhile';
 
-  // ---- price data: how fresh the stored prices are ----
+  // ---- live prices (the provider, as our last 15-minute check saw it) and the stored history, told apart ----
+  function ago(min) { min = Math.max(0, Math.round(min)); return min < 60 ? min + ' min ago' : min < 2880 ? Math.round(min / 60) + ' h ago' : Math.round(min / 1440) + ' days ago'; }
+  function show(id, cls, title, sub) { $(id + 'Dot').className = 'dot ' + cls; $(id + 'Text').textContent = title; $(id + 'Sub').textContent = sub; }
   fetch('/api/public/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
-    if (!j || !j.ok || !j.last) throw new Error('no data');
-    var age = Math.max(0, Math.round((j.now - j.last) / 60));
-    var ago = age < 60 ? age + ' min ago' : Math.round(age / 60) + ' h ago';
-    if (!open) { $('pDot').className = 'dot off'; $('pText').textContent = 'Price data: paused'; $('pSub').textContent = 'Last prices ' + ago + ' (market closed).'; }
-    else if (age <= 40) { $('pDot').className = 'dot on'; $('pText').textContent = 'Price data: working'; $('pSub').textContent = 'Live in the terminal; our stored history was updated ' + ago + '.'; }
-    else { $('pDot').className = 'dot bad'; $('pText').textContent = 'Price data: delayed'; $('pSub').textContent = 'Last update ' + ago + '. We are looking into it.'; }
-  }).catch(function () { $('pText').textContent = 'Price data'; $('pSub').textContent = 'Status not available right now.'; });
+    if (!j || !j.ok) throw new Error('no data');
+    // the server's clock and market hours win over this device's (a device clock can be off)
+    var mk = j.market && typeof j.market.open === 'boolean' ? j.market : { open: open, since: 999 }, settling = mk.open && mk.since < 45;
+    var every = j.every || 15, f = j.feed;
+    if (!mk.open) show('f', 'off', 'Live prices: paused', 'The market is closed, so no new prices.');
+    else if (!f || j.now - f.at > (every + 25) * 60) show('f', 'off', 'Live prices', 'Not checked recently. The chart\'s own Live / Delayed sign is the best guide.');
+    else if (f.t != null && (f.at - f.t) / 60 <= 30) show('f', 'on', 'Live prices: working', 'The provider sends prices (checked ' + ago((j.now - f.at) / 60) + ').');
+    else if (settling) show('f', 'off', 'Live prices: starting', 'The market opened ' + mk.since + ' min ago; prices start again shortly.');
+    else show('f', 'bad', 'Live prices: delayed', (f.t == null ? 'The provider could not be reached' : 'The provider\'s newest price was ' + ago((f.at - f.t) / 60).replace(' ago', ' old')) + ' (checked ' + ago((j.now - f.at) / 60) + '). We are looking into it.');
+    if (!j.last) { show('p', 'off', 'Stored history', 'No stored prices yet.'); return; }
+    var age = (j.now - j.last) / 60;
+    if (!mk.open) show('p', 'off', 'Stored history: paused', 'Newest stored candle ' + ago(age) + ' (market closed).');
+    else if (age <= every + 25) show('p', 'on', 'Stored history: up to date', 'Updated every ' + every + ' minutes; newest candle ' + ago(age) + '.');
+    else if (settling) show('p', 'off', 'Stored history: catching up', 'The market opened ' + mk.since + ' min ago; the stored history catches up within ' + every + ' minutes.');
+    else show('p', 'bad', 'Stored history: behind', 'Newest stored candle ' + ago(age) + '. The live chart may still move; we are looking into it.');
+  }).catch(function () { show('f', 'off', 'Live prices', 'Status not available right now.'); show('p', 'off', 'Stored history', 'Status not available right now.'); });
 
   // ---- search over the answers ----
   var items = Array.prototype.slice.call(document.querySelectorAll('#faq details')), heads = Array.prototype.slice.call(document.querySelectorAll('#faq h3'));

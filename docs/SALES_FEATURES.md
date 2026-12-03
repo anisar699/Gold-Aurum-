@@ -165,12 +165,21 @@ no signed-in content stays on a shared device. The CSP allows `worker-src 'self'
 - "Payments to check" (sunehri ho jata hai jab koi payment aap ke check ka intezar kar rahi ho);
 - pichhle 6 mahine ki kamai ke bars.
 
-Admin ke haath se banaye accounts (jinhon ne USDT ke baghair paise diye) kamai mein nahi gine jate, lekin "Paying
-customers" mein aate hain.
+Admin ke haath se banaye accounts (jinhon ne USDT ke baghair paise diye) kamai mein nahi gine jate, aur ab "Paying
+customers" mein bhi nahi: wahan sirf woh active accounts hain jin ka koi paid USDT order hai. Admin ke diye hue accounts
+neeche alag likhe hote hain ("N more given by admin").
 
 **Price data ka pehredar (har 15 minute, cron ke saath):**
 - Agar market khula ho (khulne ke 45 minute baad se) aur 30 minute tak naya price data na aaye, to aap ki Gmail par
-  "Price data stopped: the chart is frozen" ki email aati hai, aur data wapas aane par "Price data is back".
+  email aati hai, aur data wapas aane par "Price data is back". Email batati hai ke kaun sa hissa ruka hai (har cron run
+  provider se uska apna naya candle bhi poochta hai):
+  - "Price data stopped: the provider sends no new prices": provider khud naye prices nahi bhej raha (ya mil nahi raha).
+    Customers ke live charts bhi isi provider se aate hain, to wo bhi ruke honge.
+  - "Price data stopped: the stored history is not updating": provider theek hai, lekin hamari D1 history update nahi ho
+    rahi. Live chart chalta rehta hai; page khulne par aane wali history, demo aur help status peeche reh jate hain.
+- `/help` par bhi ab teen alag cheezein dikhti hain: Gold market, Live prices (provider, pichhle cron check ke mutabiq) aur
+  Stored history (har 15 minute). Rozana break (17:00–18:00 New York) ke baad pehle 45 minute "catching up" dikhta hai,
+  "delayed" nahi: is waqt archive ka 60–80 minute purana hona normal hai (break + 15 minute ka cron).
 - Har tabdeeli ki email ek hi dafa aati hai.
 - Market ki chhutti (25 December, 1 January waghera) ke din ye email aa sakti hai; email mein yahi likha hota hai.
 - Code: `worker/watch.mjs` (market ke auqaat New York ke waqt se, daylight saving samet), haalat D1 settings ke
@@ -192,8 +201,9 @@ sign-in, bina live feed.
 hota hai (terser se): variable names chhote, comments aur spaces hata diye jate hain, taake code parhna aur nakal karna
 mushkil ho aur file chhoti ho (chart ~297KB se ~197KB). CSP ka hash minified page se bante hain.
 - Ye asal "taala" nahi — jo chahe, browser mein phir bhi parh sakta hai. Site ki asal qeemat live data aur account hai.
-- terser ek build dependency hai (root `package.json`). Agar kabhi na mile to build phir bhi chalta hai, bas minify
-  nahi hota.
+- terser ek build dependency hai (root `package.json` + `package-lock.json`, `npm ci` se). Ab agar na mile to build
+  ruk jata hai (audit C4: tests wahi page check karein jo serve hota hai); sirf local dekhne ke liye
+  `AURUM_ALLOW_UNMINIFIED=1` se bina minify build ho sakta hai.
 
 **Demo ka data:** `/api/public/demo` stored snapshot rows se banta hai aur ek ghanta cache hota hai, is liye demo har
 cron update ke saath taaza rehta hai bina live connection ke.

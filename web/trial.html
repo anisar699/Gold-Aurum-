@@ -171,6 +171,9 @@ input:focus-visible { outline: none; }
         $('go').disabled = false; $('go').textContent = 'Start my free trial';
         tsReset();   // a token works once
         say($('msg'), (j && j.error) || 'Could not start the trial.');
+        // the account was made (its sign-in did not finish): the way on is signing in, not another trial
+        if (j && j.created) { try { localStorage.setItem(DEVICE, String(Date.now())); } catch (x) {}
+          var a = document.createElement('a'); a.href = '/login'; a.textContent = 'Sign in'; $('msg').appendChild(document.createTextNode(' ')); $('msg').appendChild(a); }
       });
   });
   $('user').focus();

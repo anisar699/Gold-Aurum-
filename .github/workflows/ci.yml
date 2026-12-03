@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  # the live site (xauusdterminal.com): the Cloudflare build, every check of web/tests, and the real Worker under
-  # wrangler dev. Cloudflare Workers Builds deploys the branch on its own; this job shows whether a push is sound.
+  # the live site (xauusdterminal.com): the Cloudflare build (minified, as served: terser from the root lockfile) and
+  # every check of web/tests. Cloudflare Workers Builds deploys the branch on its own; this job shows whether a push
+  # is sound. The Worker end to end is its own job below, so it reports even when a browser check fails (audit C4).
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -16,16 +17,37 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Build dependencies (terser, from the lockfile)
+        run: npm ci --no-audit --no-fund
       - name: Cloudflare build (pages, headers, analyzer module)
         run: node web/tools/build_site.mjs
-      - name: Install the test tools
+      - name: Install the test tools (from the lockfile)
         working-directory: web/tests
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: npm test (indicators, analysis, Worker logic, pages in a browser)
         working-directory: web/tests
         run: npm test
+
+  # the real Worker under wrangler dev (a pinned version): local D1, Durable Objects, the cron, emails
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build dependencies (terser, from the lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Cloudflare build
+        run: node web/tools/build_site.mjs
+      - name: Install the test tools (from the lockfile)
+        working-directory: web/tests
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
       - name: The Worker end to end (wrangler dev, local D1 and Durable Objects)
         working-directory: web/tests
         run: npm run worker-dev

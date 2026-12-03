@@ -481,6 +481,7 @@ body.full.idle .handle { display: inline-flex; }
 .srp:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .srp[aria-pressed="true"] { border-color: var(--gold); background: rgba(212,175,55,.08); }
 .sa-out.win { color: #52d3c4; }
+.sa-sth { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
 .sa-allc { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); margin: 10px 0 4px; cursor: pointer; }
 .sa-out.loss { color: #ff7d7a; }
 .sa-set { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 10px; font-size: 11.5px; }
@@ -824,8 +825,10 @@ details.sa-more summary:hover { color: var(--fg); }
     var n = parseInt(h, 16);
     return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
   }
-  function store(k, v) { try { localStorage.setItem('aurum.' + k, JSON.stringify(v)); } catch (e) {} }
-  function load(k, d) { try { var v = localStorage.getItem('aurum.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  // saved preferences; the demo build keeps its own (audit C9: a demo never reads or changes the live chart's)
+  /*DEMO-STORE*/var STORE_KEY = 'aurum.';/*/DEMO-STORE*/
+  function store(k, v) { try { localStorage.setItem(STORE_KEY + k, JSON.stringify(v)); } catch (e) {} }
+  function load(k, d) { try { var v = localStorage.getItem(STORE_KEY + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
   // a stored value that must be a plain object (anything else, null included, gives the default)
   function loadObj(k) { var v = load(k, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
   function own2(o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
@@ -858,6 +861,8 @@ details.sa-more summary:hover { color: var(--fg); }
     FMT.cross = f({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
   function dayTime(ms) { return FMT.dt.format(new Date(ms)); }
+  // the chosen zone's short name at that moment (UTC, GMT+5, EST…), for labels that need it
+  function tzShort(ms) { try { var p = new Intl.DateTimeFormat('en-GB', tzo({ timeZoneName: 'short' })).formatToParts(new Date(ms)).find(function (x) { return x.type === 'timeZoneName'; }); return p ? p.value : ''; } catch (e) { return ''; } }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   // Retry-After is seconds or an HTTP date; anything missing or odd waits 30 s, never more than 5 minutes
@@ -867,12 +872,25 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   // biquote requests stop while the browser is offline or biquote has asked us to back off (429 / 503)
   var net = { coolUntil: 0 };
+  // the device clock's offset from this site's server, from the Date header of our own API answers (0 until one
+  // arrives). A quote's own time is compared with server time, so a delayed feed is told apart from a fast clock.
+  var CLOCK = { off: 0, known: false };
+  function noteServerDate(r, t0) {
+    try { var d = Date.parse(r.headers.get('date')); if (isFinite(d)) { CLOCK.off = d + 500 - (t0 + Date.now()) / 2; CLOCK.known = true; } } catch (e) {}
+  }
+  function serverNow() { return Date.now() + CLOCK.off; }
+  // how far the newest quote's provider time is behind now (ms): a connection can keep delivering advancing quotes
+  // that are minutes old, so arriving is not the same as being current
+  var LAG_MAX = 90000;
+  function quoteLag() { return S.tick ? serverNow() - S.tick.ts : 0; }
+  function lagText(lag) { var m = Math.round(Math.abs(lag) / 60000); return (m >= 1 ? m + ' min' : Math.round(Math.abs(lag) / 1000) + 's') + (lag > 0 ? ' behind' : ' ahead'); }
   function getJSON(url, ms) {
     var ours = url.indexOf(BQ) === 0, err;
     if (ours && navigator.onLine === false) { err = new Error('offline'); err.offline = true; return Promise.reject(err); }
     if (ours && Date.now() < net.coolUntil) { err = new Error('cooling down'); err.cooldown = true; return Promise.reject(err); }
-    var ctl = new AbortController(), id = setTimeout(function () { ctl.abort(); }, ms || 9000);
+    var ctl = new AbortController(), id = setTimeout(function () { ctl.abort(); }, ms || 9000), t0 = Date.now();
     return fetch(url, { signal: ctl.signal, cache: 'no-store' }).then(function (r) {
+      if (url.charAt(0) === '/' && url.charAt(1) !== '/') noteServerDate(r, t0);   // our own server's clock
       // 429 always means wait; a 503 only when biquote says for how long
       if (ours && (r.status === 429 || (r.status === 503 && r.headers.get('Retry-After')))) {
         net.coolUntil = Math.max(net.coolUntil, Date.now() + retryDelay(r.headers.get('Retry-After'), Date.now()));
@@ -921,7 +939,8 @@ details.sa-more summary:hover { color: var(--fg); }
     tf: own2(TF, load('tf', '15m')) ? load('tf', '15m') : '15m',
     on: {}, src: null, bars: {}, tick: null, market: null, hubUp: false, hubEver: false, hubOpenAt: 0, seedPending: false,
     lastAdv: 0, gen: {}, rev: {}, stale: {}, tab: 'overview', histAt: {},
-    snapAt: null, A: null, dirty: true, needFull: true, tool: null, measure: null, levels: []
+    snapAt: null, A: null, dirty: true, needFull: true, tool: null, measure: null, levels: [],
+    demo: null   // the demo build: { state: 'loading' | 'ready' | 'error', msg } (it never asks the live feed)
   };
   var saved = loadObj('layers');
   LAYERS.forEach(function (l) { S.on[l.id] = typeof saved[l.id] === 'boolean' ? saved[l.id] : l.on; });
@@ -1399,11 +1418,18 @@ details.sa-more summary:hover { color: var(--fg); }
     }
     return z;
   }
-  // lot size from the account risk; lots round down to the lot step
+  // the decimals of a lot step as written (0.025 -> 3, 0.25 -> 2, 1 -> 0), not from its logarithm (which turns
+  // 0.025 into 2 decimals and shows 0.025 lots as 0.03)
+  function saLotDec(st) {
+    var m = /^(\d+)(?:\.(\d+))?(?:e-(\d+))?$/i.exec(String(+st));
+    return m ? Math.min(8, (m[2] ? m[2].length : 0) + (m[3] ? +m[3] : 0)) : 2;
+  }
+  // lot size from the account risk; lots round down to the lot step, and are kept at the step's own precision so
+  // the size shown, its risk and the order agree
   function saSize(entry, sl, set) {
     var dist = Math.abs(entry - sl), riskUsd = set.balance * set.risk / 100;
     var lots = dist > 0 && set.contract > 0 && set.lotStep > 0 ? Math.floor(riskUsd / (dist * set.contract) / set.lotStep + 1e-9) * set.lotStep : 0;
-    lots = Math.round(lots * 1000) / 1000;
+    lots = +lots.toFixed(saLotDec(set.lotStep));
     return { lots: lots, riskUsd: riskUsd, atRisk: lots * set.contract * dist, below: lots < set.minLot };
   }
   // the life of a published setup on closed execution candles. Prices are mid candles plus the spread recorded
@@ -1413,6 +1439,11 @@ details.sa-more summary:hover { color: var(--fg); }
   //  - a candle that reaches both the stop and a target counts as the stop (ambiguous);
   //  - in the candle where TP1 moves the stop to entry, a close beyond entry is a breakeven exit (the close came
   //    after TP1); a wick beyond entry with a close back inside is counted as breakeven too, marked ambiguous;
+  //  - in that same candle no later target counts once price also came back to entry: OHLC cannot tell whether
+  //    TP2 came before the return to entry, so the conservative order is TP1, then entry (marked ambiguous when a
+  //    later target was in the candle's range too);
+  //  - a gap through a stop that sits at entry pays the gap price, not breakeven: it is told as a stop hit (gap),
+  //    and the trade's status follows its result (below zero: SL; otherwise BE, the TP1 share paid more);
   //  - targets with no share of the position are passed silently; the trade ends when nothing is left.
   // cfg (pending candles, maximum hold, breakeven after TP1, partial split) belongs to the setup: st.cfg when it
   // has one, so a published setup keeps the rules it was published with.
@@ -1444,8 +1475,9 @@ details.sa-more summary:hover { color: var(--fg); }
       var close = d > 0 ? b.c - sp / 2 : b.c + sp / 2, be0 = stop === entry && next > 0;
       // a gap through the stop: out at the first executable price, worse than the stop
       if (k > fill && (open - stop) * d <= 0) {
-        exitAt(open, be0 ? 'BE' : 'SL_HIT', tc, { gap: true }); out.gap = true;
-        out.status = be0 ? 'BE' : 'SL'; out.exitI = k; break;
+        var atEntry = be0 && Math.abs(open - entry) < 1e-9;
+        exitAt(open, atEntry ? 'BE' : 'SL_HIT', tc, { gap: true, be: be0 && !atEntry }); out.gap = true;
+        out.status = be0 && real >= -EPS ? 'BE' : 'SL'; out.exitI = k; break;
       }
       var hits = 0;
       // targets count only after the candle that filled the order (its order inside the candle is unknown)
@@ -1455,20 +1487,24 @@ details.sa-more summary:hover { color: var(--fg); }
         exitAt(stop, be0 ? 'BE' : 'SL_HIT', tc, { amb: out.amb });
         out.status = be0 ? 'BE' : 'SL'; out.exitI = k; break;
       }
-      var moved = false;
+      var moved = false, cut = false;
       for (var h = 0; h < hits; h++) {
         var q = tgt[next];
         real += split[q] * (st.tps[q] - entry) * d / R0; rem -= split[q];
         ev.push({ k: 'TP_HIT', n: q + 1, t: tc, p: st.tps[q] });
         out.status = 'TP' + (q + 1);
-        if (q === 0 && cfg.be && stop !== entry) { stop = entry; moved = true; }
         next++;
+        if (q === 0 && cfg.be && stop !== entry) {
+          stop = entry; moved = true;
+          // price also came back to entry in this candle: the later targets in its range may have come after that
+          if ((worst - stop) * d <= 0) { cut = h + 1 < hits; break; }
+        }
       }
       if (rem <= EPS) { rem = 0; out.exitI = k; break; }
       // the candle that moved the stop to entry: did price come back to entry after TP1?
       if (moved && (worst - stop) * d <= 0) {
-        var after = (close - stop) * d <= 0;
-        exitAt(stop, 'BE', tc, { amb: !after }); if (!after) out.amb = true;
+        var after = (close - stop) * d <= 0, amb = !after || cut;
+        exitAt(stop, 'BE', tc, { amb: amb }); if (amb) out.amb = true;
         out.status = 'BE'; out.exitI = k; break;
       }
       if (k - fill >= cfg.hold) {
@@ -2565,7 +2601,8 @@ details.sa-more summary:hover { color: var(--fg); }
     var closed = S.market === 'closed';
     var ce = put('chg', closed || !isFinite(t.pct) ? '' : (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '% today'), cc = 'chg num ' + (t.pct >= 0 ? 'pos' : 'neg');
     if (ce.className !== cc) ce.className = cc;
-    put('bid', fmt(t.bid)); put('ask', fmt(t.ask)); put('spr', fmt(t.spread));
+    // a price worked out from recorded candles has no bid, ask or spread to show (audit C5)
+    put('bid', t.est ? '—' : fmt(t.bid)); put('ask', t.est ? '—' : fmt(t.ask)); put('spr', t.est ? '—' : fmt(t.spread));
     put('dh', fmt(t.high)); put('dl', fmt(t.low));
     var rng = t.high - t.low, rm = $('rmark'), left = (rng > 0 && isFinite(rng) ? clamp((t.mid - t.low) / rng * 100, 0, 100) : 50).toFixed(1) + '%';
     if (rm.style.left !== left) rm.style.left = left;
@@ -2627,7 +2664,8 @@ details.sa-more summary:hover { color: var(--fg); }
     var fired = hit.map(function (i) { return AL.levels[i]; });
     AL.levels = AL.levels.filter(function (x, i) { return hit.indexOf(i) < 0; });
     saveAlerts();
-    fired.forEach(function (x) { fireAlert(x.name + ' reached', 'XAU/USD ' + fmt(mid) + (x.dir === 1 ? ' rose to ' : ' fell to ') + fmt(x.p)); });
+    var late = quoteLag() > LAG_MAX ? ' · delayed feed, quote time ' + dayTime(S.tick.ts) : '';
+    fired.forEach(function (x) { fireAlert(x.name + ' reached', 'XAU/USD ' + fmt(mid) + (x.dir === 1 ? ' rose to ' : ' fell to ') + fmt(x.p) + late); });
     ladderHtml = ''; scheduleSide();
   }
   // structure and sweep alerts read closed candles only; a candle closed from live quotes is final once
@@ -2860,8 +2898,15 @@ details.sa-more summary:hover { color: var(--fg); }
   // the journal: setups published while live keep their entry, stop and targets forever; events are only added
   // every field read back from storage is checked (types, known names, finite numbers); a record that does not fit
   // is dropped, so damaged or edited storage can neither break the panel nor put markup into it
+  // kept per account (audit C9): another account signed in on the same browser does not see it, and the demo has
+  // its own storage. A journal saved before this (one per browser) goes to the first account that opens the chart.
+  var SA_JKEY = 'saJournal' + (ACCOUNT && ACCOUNT.u ? '.' + String(ACCOUNT.u).toLowerCase() : '');
   function saLoadJournal() {
-    var v = loadObj('saJournal'), J = { scalp: {}, intraday: {} };
+    var v = loadObj(SA_JKEY), J = { scalp: {}, intraday: {} };
+    if (SA_JKEY !== 'saJournal' && !Object.keys(v).length) {
+      var old = loadObj('saJournal');
+      if (Object.keys(old).length) { v = old; store(SA_JKEY, old); try { localStorage.removeItem(STORE_KEY + 'saJournal'); } catch (e) {} }
+    }
     var ST = ['PENDING', 'ACTIVE', 'TP1', 'TP2', 'TP3', 'SL', 'BE', 'TIMEOUT', 'EXPIRED', 'INVALIDATED'];
     var EV = ['CREATED', 'FILLED', 'TP_HIT', 'SL_HIT', 'BE', 'EXPIRED', 'INVALIDATED', 'TIMEOUT'];
     var num = function (x) { return typeof x === 'number' && isFinite(x); }, str = function (x) { return typeof x === 'string' && x.length <= 240; };
@@ -2876,10 +2921,10 @@ details.sa-more summary:hover { color: var(--fg); }
         if (!Array.isArray(r.tps) || r.tps.length !== 3 || !r.tps.every(num) || ['A', 'B', 'C'].indexOf(r.grade) < 0 || !num(r.score) || !Array.isArray(r.ev)) return;
         o.tps = r.tps.slice(); o.grade = r.grade; o.score = r.score; o.limit = r.limit === true; o.sp = num(r.sp) ? r.sp : 0;
         o.tpn = [0, 1, 2].map(function (q) { return Array.isArray(r.tpn) && str(r.tpn[q]) ? r.tpn[q] : ''; });
-        o.via = str(r.via) ? r.via : ''; o.sess = str(r.sess) ? r.sess : ''; o.conflict = r.conflict === true; o.fromT = num(r.fromT) ? r.fromT : null;
+        o.via = str(r.via) ? r.via : ''; o.sess = str(r.sess) ? r.sess : ''; o.conflict = r.conflict === true; o.fromT = num(r.fromT) ? r.fromT : null; o.live = r.live === true;
         o.checks = Array.isArray(r.checks) ? r.checks.filter(function (c) { return Array.isArray(c) && str(c[0]) && num(c[1]); }).map(function (c) { return [c[0], c[1], c[2] === true]; }) : null;
         o.ev = r.ev.filter(function (e) { return e && EV.indexOf(e.k) >= 0 && num(e.t) && num(e.p) && (e.n == null || e.n === 1 || e.n === 2 || e.n === 3); })
-          .map(function (e) { var x = { k: e.k, t: e.t, p: e.p }; if (e.n != null) x.n = e.n; if (e.amb === true) x.amb = true; if (e.gap === true) x.gap = true; return x; });
+          .map(function (e) { var x = { k: e.k, t: e.t, p: e.p }; if (e.n != null) x.n = e.n; if (e.amb === true) x.amb = true; if (e.gap === true) x.gap = true; if (e.be === true) x.be = true; return x; });
         o.status = ST.indexOf(r.status) >= 0 ? r.status : 'ACTIVE'; o.R = num(r.R) ? r.R : 0; o.done = r.done === true; o.tp1 = r.tp1 === true; o.amb = r.amb === true; o.gap = r.gap === true;
         var c = r.cfg;
         o.cfg = c && num(c.pend) && num(c.hold) && typeof c.be === 'boolean' && Array.isArray(c.split) && c.split.length === 3 && c.split.every(function (x) { return num(x) && x >= 0; }) && c.split[0] + c.split[1] + c.split[2] > 0
@@ -2908,7 +2953,7 @@ details.sa-more summary:hover { color: var(--fg); }
         var J = SA.J[id], ks = Object.keys(J);
         if (ks.length > 300) ks.sort(function (a, b) { return J[b].t - J[a].t; }).slice(300).forEach(function (k) { delete J[k]; });
       });
-      store('saJournal', SA.J);
+      store(SA_JKEY, SA.J);
     }, 1500);
   }
   // the confirmed closed candles of a timeframe. A candle the provider still marks open, or one built from live
@@ -2951,8 +2996,9 @@ details.sa-more summary:hover { color: var(--fg); }
     if (!S.lastAdv) return { gate: null, defer: true, note: 'Waiting for the first live quote' };
     if (!liveNow()) return { gate: 'Waiting for live quotes on the new connection', defer: false };
     if (mono() - S.lastAdv > 60000) return { gate: 'Quote stale (no new quote for over a minute)', defer: false };
-    var skew = S.tick ? Math.abs(Date.now() - S.tick.ts) : 0;
-    if (skew > 120000) return { gate: 'Device clock is ' + Math.round(skew / 60000) + ' min away from the feed', defer: false };
+    var lag = quoteLag();
+    if (lag > 120000) return { gate: 'Quotes are ' + lagText(lag) + (CLOCK.known ? ' (the feed is delayed)' : ' (a delayed feed, or the device clock is off)'), defer: false };
+    if (lag < -120000) return { gate: 'Device clock is ' + Math.round(-lag / 60000) + ' min ahead of the feed', defer: false };
     var now = Date.now() / 1000, cool = net.coolUntil > Date.now() ? ' (provider cooldown until ' + new Date(net.coolUntil).toISOString().slice(11, 16) + ' UTC)' : '';
     var hm = function (t) { return new Date(t * 1000).toISOString().slice(11, 16) + ' UTC'; };
     var E = saBars(m.ex), last = E[E.length - 1];
@@ -2994,7 +3040,7 @@ details.sa-more summary:hover { color: var(--fg); }
     var J = SA.J[id], changed = false;
     out.setups.forEach(function (s) {
       var r = J[s.id];
-      if (!r) { r = J[s.id] = saFreeze(s); changed = true; }
+      if (!r) { r = J[s.id] = saFreeze(s); if (out.fresh && s.i === out.liveI) r.live = true; changed = true; }
       if (r.done) return;   // a finished trade is final: nothing is added or changed afterwards
       // events are only appended, and only ones after the last recorded event (never an earlier, different path)
       var last = r.ev.reduce(function (m, x) { return Math.max(m, x.t); }, -Infinity);
@@ -3019,7 +3065,7 @@ details.sa-more summary:hover { color: var(--fg); }
         if (!on || (e.k === 'FILLED' && !s.limit)) return;
         var body = e.k === 'CREATED' ? 'Entry ' + saPx(s.entry) + ' · SL ' + saPx(s.sl) + ' · TP1 ' + saPx(s.tps[0]) + ' (' + s.rr[0].toFixed(1) + 'R)'
           : e.k === 'TP_HIT' ? 'TP' + e.n + ' ' + saPx(e.p) + ' · +' + s.rr[e.n - 1].toFixed(1) + 'R'
-          : e.k === 'SL_HIT' ? 'SL ' + saPx(e.p) + ' · −1R' + (e.amb ? ' (same candle as a target)' : '')
+          : e.k === 'SL_HIT' ? (e.gap ? 'Gap past the ' + (e.be ? 'stop at entry' : 'stop') + ' · out at ' + saPx(e.p) : 'SL ' + saPx(e.p) + ' · −1R' + (e.amb ? ' (same candle as a target)' : ''))
           : SA_EV[e.k] + ' · ' + saPx(e.p);
         fireAlert(saTitle(s) + (e.k === 'CREATED' ? '' : ' · ' + (e.k === 'TP_HIT' ? 'TP' + e.n + ' hit' : SA_EV[e.k])), body);
       });
@@ -3142,16 +3188,22 @@ details.sa-more summary:hover { color: var(--fg); }
   /* ---------- setup analyzer: panel ---------- */
   var SA_ST = { PENDING: 'Pending', ACTIVE: 'Active', TP1: 'TP1 hit', TP2: 'TP2 hit', TP3: 'TP3 ✓', SL: 'SL hit', BE: 'Breakeven', TIMEOUT: 'Timeout', EXPIRED: 'Expired', INVALIDATED: 'Invalidated' };
   function saAll(id) {
-    // everything known for a mode: the journal (kept across visits) and this session's replay of the loaded candles
+    // everything known for a mode: the journal (kept across visits) and this session's replay of the loaded candles.
+    // A finished journal record is final (audit D05): a later replay, of corrected candles say, changes neither its
+    // outcome nor its events. A setup that was not published on a live candle on this device is a replay
+    // (replay: true): labelled so, and counted apart in Stats.
     var out = SA.out[id], J = SA.J[id] || {}, by = {};
-    Object.keys(J).forEach(function (k) { by[k] = J[k]; });
-    if (out) { out.setups.forEach(function (s) { by[s.id] = s; }); out.rejected.forEach(function (s) { if (!by[s.id]) by[s.id] = Object.assign({ rej: s.why }, s); }); }
+    Object.keys(J).forEach(function (k) { var j = J[k]; by[k] = j.live || j.rej ? j : Object.assign({ replay: true }, j); });
+    if (out) {
+      out.setups.forEach(function (s) { var j = J[s.id]; if (j && j.done && !j.rej) return; by[s.id] = j && j.live ? s : Object.assign({ replay: true }, s); });
+      out.rejected.forEach(function (s) { if (!by[s.id]) by[s.id] = Object.assign({ rej: s.why }, s); });
+    }
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t - a.t; });
   }
   function saFind(id) { var hit = null; ['scalp', 'intraday'].forEach(function (m) { if (!hit) hit = saAll(m).find(function (s) { return s.id === id; }) || null; }); return hit; }
   function saMMSS(s) { s = Math.max(0, Math.round(s)); var h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60); return (h ? h + ':' + pad2(mm) : mm) + ':' + pad2(s % 60); }
   // lots shown to the lot step's precision (0.005 stays 0.005), so the size, its risk and the order agree
-  function saLots(x) { var st = SA.set.lotStep, dec = Math.min(6, Math.max(0, Math.ceil(-Math.log10(st) - 1e-9))); return x.toFixed(dec); }
+  function saLots(x) { return x.toFixed(saLotDec(SA.set.lotStep)); }
   // what each target pays: only the share of the position closed there (the setup's own split), then the total
   function saTranches(s, lots) {
     var sp = (s.cfg || SA.set).split, tot = sp[0] + sp[1] + sp[2] || 100, sum = 0, parts = [];
@@ -3207,7 +3259,8 @@ details.sa-more summary:hover { color: var(--fg); }
     var h = '<article class="sa-card ' + (s.d > 0 ? 'long' : 'short') + (s.done ? ' done' : '') + (SA.sel === s.id ? ' sel' : '') + '" data-id="' + esc(s.id) + '">';
     h += '<header><span class="dir">' + saDir(s.d) + '</span><span class="ty">' + SA_TYPES[s.type] + '</span><span class="sa-tag g-' + s.grade + '" title="Checklist score ' + s.score + '/100">' + s.grade + ' · ' + s.score + '</span>' +
       '<span class="sa-tag st">' + (SA_ST[s.status] || s.status) + '</span><span class="sa-tag">' + s.tf + '</span>' + (s.conflict ? '<span class="sa-tag warn" title="An opposite setup was active when this one appeared">Conflict</span>' : '') +
-      (s.type === 'D' ? '<span class="sa-tag warn">Experimental</span>' : '') + saValTag(s) + '</header>';
+      (s.type === 'D' ? '<span class="sa-tag warn">Experimental</span>' : '') + saValTag(s) +
+      (s.replay ? '<span class="sa-tag" title="Found by replaying the loaded candles, not published on a live candle on this device. Its result is worked out from closed candles.">Replay</span>' : '') + '</header>';
     h += '<div class="via">' + esc(s.via || '') + (s.amb ? ' · stop and target in one candle: counted as the stop (ambiguous)' : '') + '</div>';
     h += '<div class="sa-lv"><span>Entry' + (s.limit ? ' (limit)' : '') + '</span><span class="e">' + saPx(s.entry) + '</span><span></span>' +
       '<span>Stop</span><span class="sl">' + saPx(s.sl) + '</span><span>−1R · $' + fmt(R, 2) + '</span>';
@@ -3283,17 +3336,25 @@ details.sa-more summary:hover { color: var(--fg); }
         var cls = s.rej ? '' : s.done ? (saWin(s) ? ' win' : s.R < 0 ? ' loss' : '') : '';
         return '<button type="button" class="sa-row' + (s.rej ? ' off' : '') + (SA.sel === s.id ? ' hl' : '') + '" data-id="' + esc(s.id) + '"><span>' + saDir(s.d) + ' · ' + SA_TYPES[s.type] + (s.grade ? ' · ' + s.grade : '') + '</span><span class="p">' + fmt(s.entry) +
           '</span><span class="d sa-out' + cls + '">' + (s.rej ? 'Rejected' : s.done ? esc(saBadge(s)) : (SA_ST[s.status] || s.status)) + '</span><span class="m">' + dayTime(s.t * 1000) + ' · ' + s.tf +
-          (s.rej ? ' · ' + esc(s.rej) : ' · SL ' + fmt(s.sl) + ' · TP1 ' + fmt(s.tps[0])) + '</span></button>';
+          (s.rej ? ' · ' + esc(s.rej) : ' · SL ' + fmt(s.sl) + ' · TP1 ' + fmt(s.tps[0]) + (s.replay ? ' · Replay' : ' · Recorded live')) + '</span></button>';
       }).join('') + '</div>' : '<div class="empty">No setups yet in the loaded candles.</div>';
     } else if (SA.view === 'bt' && SA_ADMIN) {
       h = btView();
     } else {
-      var stats = saStats(saAll('scalp').concat(saAll('intraday')).filter(function (s) { return !s.rej; }));
-      h = stats.length ? '<div class="tbl-wrap"><table><thead><tr><th>Type · mode · session</th><th class="r">N</th><th class="r">TP1</th><th class="r">Avg R</th><th class="r">PF</th><th class="r">Max L</th></tr></thead><tbody>' +
-        stats.map(function (x) {
-          return '<tr><td>' + SA_TYPES[x.type] + ' · ' + saMode(x.mode).name + ' · ' + esc(x.sess) + (x.enough ? '' : '<br><span class="sa-out" style="color:var(--warn)">Insufficient sample (N=' + x.n + ')</span>') + '</td><td class="r num">' + x.n +
-            '</td><td class="r num">' + Math.round(x.tp1 * 100) + '%</td><td class="r num">' + (x.avg >= 0 ? '+' : '') + x.avg.toFixed(2) + '</td><td class="r num">' + (isFinite(x.pf) ? x.pf.toFixed(2) : '∞') + '</td><td class="r num">' + x.maxRun + '</td></tr>';
-        }).join('') + '</tbody></table></div><p class="caption">Finished setups that were filled, from your journal and the loaded candles. Avg R is the expectancy per trade after the recorded spread, with partial closes ' + SA.set.split.join('/') + '%. Fewer than 30 trades is not a sample to trust.</p>'
+      // setups recorded on a live candle and replays of the loaded candles are counted apart (audit D05)
+      var recs = saAll('scalp').concat(saAll('intraday')).filter(function (s) { return !s.rej; });
+      var tbl = function (stats) {
+        return '<div class="tbl-wrap"><table><thead><tr><th>Type · mode · session</th><th class="r">N</th><th class="r">TP1</th><th class="r">Avg R</th><th class="r">PF</th><th class="r">Max L</th></tr></thead><tbody>' +
+          stats.map(function (x) {
+            return '<tr><td>' + SA_TYPES[x.type] + ' · ' + saMode(x.mode).name + ' · ' + esc(x.sess) + (x.enough ? '' : '<br><span class="sa-out" style="color:var(--warn)">Insufficient sample (N=' + x.n + ')</span>') + '</td><td class="r num">' + x.n +
+              '</td><td class="r num">' + Math.round(x.tp1 * 100) + '%</td><td class="r num">' + (x.avg >= 0 ? '+' : '') + x.avg.toFixed(2) + '</td><td class="r num">' + (isFinite(x.pf) ? x.pf.toFixed(2) : '∞') + '</td><td class="r num">' + x.maxRun + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+      };
+      var stLive = saStats(recs.filter(function (s) { return !s.replay; })), stRep = saStats(recs.filter(function (s) { return s.replay; }));
+      h = stLive.length || stRep.length ? '<h3 class="sa-sth">Recorded live on this device</h3>' + (stLive.length ? tbl(stLive) : '<div class="empty">None finished yet: only setups published on a live candle while this page was open count here.</div>') +
+        (stRep.length ? '<h3 class="sa-sth">Replay of the loaded candles</h3>' + tbl(stRep) : '') +
+        '<p class="caption">Finished setups that were filled. Avg R is the expectancy per trade after the recorded spread, with partial closes ' + SA.set.split.join('/') +
+        '%. A replay works its result out from closed candles afterwards (inside one candle the order of prices is not known, so the conservative order is used); it was not seen live. Fewer than 30 trades is not a sample to trust.</p>'
         : '<div class="empty">No finished setups yet. Stats appear once setups have run to an outcome (Insufficient sample until 30).</div>';
     }
     if (h !== SA.html) {
@@ -3433,6 +3494,8 @@ details.sa-more summary:hover { color: var(--fg); }
   function setStatus(s, text) { var el = $('status'); if (el.dataset.s !== s) el.dataset.s = s; put('statusText', text); }
   function liveNow() { return S.lastAdv > 0 && S.lastAdv > S.hubOpenAt && S.hubUp; }
   function tickStatus() {
+    if (S.demo) { setStatus(S.demo.state === 'error' ? 'offline' : S.demo.state === 'ready' ? 'snapshot' : 'connecting', S.demo.state === 'error' ? 'Demo unavailable' : S.demo.state === 'ready' ? 'Recorded' : 'Loading');
+      put('age', S.demo.state === 'ready' && S.snapAt ? 'last recorded candle ' + dayTime(S.snapAt) + ' ' + tzShort(S.snapAt) : ''); return; }
     if (S.src === 'snapshot') { setStatus('snapshot', 'Snapshot'); put('age', dayTime(S.snapAt)); return; }
     if (S.src === 'cache') { setStatus('offline', 'Offline · saved candles'); put('age', 'saved ' + dayTime(S.cacheAt)); return; }
     if (!S.src) return;
@@ -3442,6 +3505,13 @@ details.sa-more summary:hover { color: var(--fg); }
     if (S.market === 'closed') { setStatus('closed', 'Market closed'); put('age', (S.tick ? 'last ' + dayTime(S.tick.ts) : '') + stale); return; }
     if (!S.hubUp) { if (S.hubEver) setStatus('offline', 'Reconnecting'); else setStatus('connecting', 'Connecting'); put('age', recv + stale); return; }
     if (!liveNow()) { setStatus('delayed', 'Waiting for ticks'); put('age', recv + stale); return; }
+    // quotes arriving but carrying an old provider time: Delayed, with the quote's own time (a clock far ahead of the
+    // quotes, when the server's time is unknown, could be either: said so)
+    var lag = quoteLag();
+    if (lag > LAG_MAX || lag < -LAG_MAX) {
+      setStatus('delayed', lag > 0 ? (CLOCK.known ? 'Delayed' : 'Delayed or clock off') : 'Device clock off');
+      put('age', 'quote time ' + dayTime(S.tick.ts) + ' · ' + lagText(lag) + stale); return;
+    }
     var age = mono() - S.lastAdv;
     put('age', ago(age) + stale);
     if (age < 30000) setStatus('live', 'Live'); else setStatus('delayed', 'Delayed');
@@ -3498,15 +3568,21 @@ details.sa-more summary:hover { color: var(--fg); }
       B.push(bar); if (B.length > MAXBARS) { B.shift(); bumped(tf, true); } else bumped(tf, false);
       return;
     }
-    if (bar.t < B[0].t) { B.unshift(bar); if (B.length > MAXBARS) B.pop(); bumped(tf, true); return; }
+    // older than the newest bucket: only a closed candle may fill a gap (an open one there is a stale revision)
+    if (bar.t < B[0].t) { if (!closed) return; bar.open = false; B.unshift(bar); if (B.length > MAXBARS) B.pop(); bumped(tf, true); return; }
     var i = bsearch(B, bar.t);
-    if (B[i].t !== bar.t) { B.splice(i + 1, 0, bar); bumped(tf, true); return; }
+    if (B[i].t !== bar.t) { if (!closed) return; bar.open = false; B.splice(i + 1, 0, bar); bumped(tf, true); return; }
     var cur = B[i];
     if (!closed && i === B.length - 1 && cur.open) {
       // a bar built from the first quote seen mid-bucket takes the provider's real open
       if (cur.partial) { cur.o = bar.o; cur.partial = false; }
       cur.h = Math.max(cur.h, bar.h); cur.l = Math.min(cur.l, bar.l); cur.v = Math.max(cur.v, bar.v);
-    } else { bar.open = !closed && i === B.length - 1; B[i] = bar; }   // only the newest bucket can still be open
+    } else if (!closed) {
+      // an open (provisional) update never reopens or rewrites a candle the provider has closed; it only refines a
+      // candle built from our own quotes, which stays an estimate until the provider closes it
+      if (!cur.est) return;
+      bar.open = false; bar.est = true; B[i] = bar;
+    } else { bar.open = false; B[i] = bar; }   // a closed candle, or a closed correction, is the provider's word
     bumped(tf, i !== B.length - 1);
   }
   // a live quote updates the forming bar; a new bucket opens at the first quote seen in it, never at the
@@ -3577,7 +3653,7 @@ details.sa-more summary:hover { color: var(--fg); }
       var tf = TFK.find(function (x) { return TF[x].bq === c.interval; });
       if (!tf) return;
       if (tf === '1D') { reloadTf('1D'); return; }   // keeps the Sunday stub folded into Monday
-      var b = bqRow(c); if (!b) return;
+      var b = bqRow(c); if (!b || !onGrid(tf, b.t)) return;
       putBar(tf, b, c.isOpen !== true);
     },
     ReceiveSubscriptionState: function (list) {
@@ -3624,7 +3700,7 @@ details.sa-more summary:hover { color: var(--fg); }
     if (!(mid > 0) || !isFinite(ts)) return null;
     if (!(bid > 0)) bid = mid; if (!(ask > 0)) ask = mid;
     return { bid: bid, ask: ask, mid: mid, ts: ts, recv: mono(), spread: +k.spread > 0 ? +k.spread : Math.max(0, ask - bid),
-      high: +k.high, low: +k.low, pct: +k.dayDiffPercent };
+      high: +k.high, low: +k.low, pct: +k.dayDiffPercent, est: k.estimated === true };
   }
   // keep only the newest quote: an older one (late REST poll, out-of-order frame) never rolls the price back;
   // an equal-time update may change the price but does not count as new
@@ -3666,7 +3742,10 @@ details.sa-more summary:hover { color: var(--fg); }
   }
 
   /* ================= data loading ================= */
-  function prepBars(tf, rows) { var B = norm((Array.isArray(rows) ? rows : []).map(bqRow)); return tf === '1D' ? mergeSundays(B) : B; }
+  // a candle's time must sit on its timeframe's grid (a whole number of steps since 1970 UTC): the same rule the
+  // candle store applies (parseRows in worker/history.mjs), so the chart, the stream and the stored history agree
+  function onGrid(tf, t) { return TF[tf] && t % TF[tf].sec === 0; }
+  function prepBars(tf, rows) { var B = norm((Array.isArray(rows) ? rows : []).map(bqRow)).filter(function (b) { return onGrid(tf, b.t); }); return tf === '1D' ? mergeSundays(B) : B; }
   // each timeframe's requests carry a generation; a response that a newer request has overtaken is dropped.
   // The chart waits only for biquote: the stored history (optional) is asked for alongside and merged when it
   // arrives, so a slow or failing history store never holds the chart up.
@@ -3711,7 +3790,9 @@ details.sa-more summary:hover { color: var(--fg); }
     cur = cur || []; inc = inc || [];
     var first = inc.length ? inc[0].t : pw ? pw[0] : Infinity, lastT = inc.length ? inc[inc.length - 1].t : pw ? pw[1] : -Infinity, map = new Map(), i;
     (low || []).forEach(function (b) { if (b.t < first) map.set(b.t, b); });
-    cur.forEach(function (b) { if (!inc.length || b.t < first || b.t > lastT) map.set(b.t, b); });
+    // a candle the provider's window does not mention keeps its place if it was confirmed (a sparse answer is not a
+    // deletion); only estimates built from our own quotes give way inside the window
+    cur.forEach(function (b) { if (!inc.length || b.t < first || b.t > lastT || (!b.open && !b.est && !b.qts)) map.set(b.t, b); });
     inc.forEach(function (b) { map.set(b.t, b); });
     var out = Array.from(map.values()).sort(function (a, b) { return a.t - b.t; });
     var tail = null;
@@ -3793,8 +3874,8 @@ details.sa-more summary:hover { color: var(--fg); }
     var go = function () { S.needFull = true; recompute(true); if (!fitted) { fitRecent(); fitted = true; } if (S.tf === tf) saApplyShow(); showChart(); };
     var have = S.bars[tf] && S.bars[tf].length >= 30;
     if (have) go();
-    else chartMessage(S.src === 'snapshot' ? 'This snapshot has no ' + tf + ' candles.' : 'Loading ' + tf + ' candles…');
-    if (S.src === 'snapshot') return;
+    else chartMessage(S.demo && S.demo.state !== 'ready' ? S.demo.msg : S.src === 'snapshot' || S.demo ? 'This ' + (S.demo ? 'demo' : 'snapshot') + ' has no ' + tf + ' candles.' : 'Loading ' + tf + ' candles…');
+    if (S.src === 'snapshot' || S.demo) return;   // recorded candles only: nothing is asked of the live feed
     fetchBars(tf).then(function (r) {
       var ok = commitBars(tf, r);
       if (ok && !S.src) startLive();
@@ -4132,7 +4213,7 @@ details.sa-more summary:hover { color: var(--fg); }
   window.addEventListener('offline', tickStatus);
   window.addEventListener('online', function () {
     if (S.src === 'biquote') { repair(); if (hub) hub.kick(); }
-    else if (S.src !== 'snapshot') boot();
+    else if (S.src !== 'snapshot' && !S.demo) boot();
     tickStatus();
   });
 
@@ -4209,12 +4290,22 @@ details.sa-more summary:hover { color: var(--fg); }
       clearInterval(pingT); clearTimeout(waitT);
       try { if (ws) ws.close(); } catch (e) {}
       try { if (hub && hub.ws) { hub.retry = function () {}; hub.ws.close(); } } catch (e) {}
-      location.replace('/login' + (reason && /^[a-z-]{2,20}$/.test(reason) && reason !== 'logged-out' ? '?r=' + reason : ''));
+      // (the server's own "logged-out" while this page asked to sign out confirms it: the message is shown)
+      location.replace('/login' + (reason && /^[a-z-]{2,20}$/.test(reason) && (reason !== 'logged-out' || outBusy) ? '?r=' + reason : ''));
     }
+    // Sign out is done only when the server says so (audit C7): until then the page and its session stay as they are,
+    // and a failure (an error answer or no answer) says so and leaves the button ready to try again
+    var outBusy = false;
     $('signOut').addEventListener('click', function () {
-      ended = true;
+      if (outBusy || ended) return;
+      outBusy = true; var b = $('signOut'); b.textContent = 'Signing out…'; b.disabled = true;
       fetch('/api/logout', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' })
-        .then(function () {}, function () {}).then(function () { location.replace('/login?r=logged-out'); });
+        .then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : null; }, function () { return null; })
+        .then(function (j) {
+          if (j && j.ok) { end('logged-out'); return; }
+          outBusy = false; b.textContent = 'Sign out'; b.disabled = false;
+          toast('<b>Not signed out.</b> The server did not confirm it, so this device is still signed in. Press Sign out again.', 8000);
+        });
     });
     // the socket would not open: ask the server why before trying again (null: no answer, try later)
     function check() {

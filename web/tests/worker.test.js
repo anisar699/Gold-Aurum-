@@ -77,6 +77,21 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       next.bars.length === 3 && next.bars[0].isOpen === true && next.bars[0].close === 13 && next.bars[1].close === 12.5 && next.bars[1].isOpen === false &&
       next.bars[2].close === 11.25 && next.interval === '15m', next.bars.map(b => [b.close, b.isOpen]));
     ok('a broken previous snapshot is replaced by the writes alone', JSON.parse(H.mergeSnapshot('not json', [mk(5, 9)], '15m')).bars.length === 1);
+    // audit R1: a run with nothing to write still sees a snapshot left behind by an earlier, interrupted run
+    const tab = { t: T0 + 2 * 900, o: 1, h: 13, l: 0.5, c: 12, open: 0 };
+    ok('a snapshot behind the table is noticed (an older newest candle, or the same candle still open or with other prices); one that matches is not; no row, nothing to rebuild (audit R1)',
+      H.snapBehind(JSON.stringify(H.toBiquote([mk(0, 10), mk(1, 11)], '15m')), tab) && H.snapBehind(prev, tab) &&
+      !H.snapBehind(JSON.stringify(H.toBiquote([mk(1, 11), tab], '15m')), tab) && H.snapBehind('not json', tab) && !H.snapBehind(prev, null));
+    if (sqlite) {
+      // two writers at once: a snapshot never replaces one whose newest candle is later
+      const db = new sqlite.DatabaseSync(':memory:'); db.exec(H.SQL.snapSchema);
+      const put = rows => db.prepare(H.SQL.snapPut).run('15m', 1, JSON.stringify(H.toBiquote(rows, '15m')));
+      const top = () => JSON.parse(db.prepare(H.SQL.snapGet).get('15m').body).bars[0];
+      put([mk(0, 10), mk(1, 11)]); put([mk(0, 10), mk(1, 11), mk(2, 12)]); const a1 = top().close;
+      put([mk(0, 10), mk(1, 11)]); const a2 = top().close;
+      put([mk(1, 11), mk(2, 12.5)]); const a3 = top().close;
+      ok('the snapshot row keeps the later data when two writers race: an older one is not written over a newer one; the same newest candle (a correction) is (audit R1)', a1 === 12 && a2 === 12 && a3 === 12.5, { a1, a2, a3 });
+    }
   }
 
   // ---- accounts (worker/auth.mjs) ----
@@ -275,7 +290,15 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       W.check({ down: false }, after, after - 90 * 60).tell === null && W.check({ down: false }, sat, sat - 86400).tell === null && W.check({ down: false }, wed, wed - 120).tell === null &&
       W.check(null, wed, null).tell === 'down');
     const nd = W.notice(d1, 'https://xauusdterminal.com'), nu = W.notice(up, 'https://xauusdterminal.com');
-    ok('watchdog emails say how old the data is, what to do, and about market holidays', /40 minutes old/.test(nd.text) && /holiday/.test(nd.text) && nd.subject === 'Price data stopped: the chart is frozen' && nu.subject === 'Price data is back', { nd, nu });
+    ok('watchdog emails say how old the data is, what to do, and about market holidays', /40 minutes old/.test(nd.text) && /holiday/.test(nd.text) && /^Price data stopped/.test(nd.subject) && nu.subject === 'Price data is back', { nd, nu });
+    // which part failed (audit D07): the provider's own newest candle on the same run tells a silent provider from a stuck archive
+    const dp = W.check({ down: false }, wed, wed - 40 * 60, wed - 38 * 60), da = W.check({ down: false }, wed, wed - 40 * 60, wed - 60), dn = W.check({ down: false }, wed, wed - 40 * 60, null);
+    const np = W.notice(dp, 'https://xauusdterminal.com'), na = W.notice(da, 'https://xauusdterminal.com'), nn = W.notice(dn, 'https://xauusdterminal.com');
+    ok('watchdog: a silent or unreachable provider is told as the provider (live charts frozen too); a fresh provider with an old archive as the stored history (the live chart still moves)',
+      dp.cause === 'provider' && dn.cause === 'provider' && da.cause === 'archive' && d1.cause === 'unknown' && dp.state.cause === 'provider' &&
+      np.subject === 'Price data stopped: the provider sends no new prices' && /38 minutes old/.test(np.text) && /frozen too/.test(np.text) && /could not be reached/.test(nn.text) &&
+      na.subject === 'Price data stopped: the stored history is not updating' && /still moves/.test(na.text) && /its newest is 1 minute old/.test(na.text) && !/frozen/.test(na.text) && !/frozen/.test(nd.text) &&
+      W.check(da.state, wed + 900, wed + 840, wed + 860).tell === 'up', { np, na, nn, nd });
   }
 
   // ---- the sales dashboard (worker/sales.mjs) ----
@@ -294,17 +317,25 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       ord('d', 'new', 'cat', '10.0404', '9.5', 'review', null);
       ord('e', 'new', 'dan', '10.0505', null, 'pending', null);
       ord('f', 'new', 'old', '10.0606', '10.0606', 'paid', Date.UTC(2026, 0, 5) / 1000); // 11 months ago: only in the total
-      for (const [u, role, trial, exp, dis] of [['ann', 'user', 0, now + 9e5, 0], ['bob', 'user', 0, now + 9e5, 0], ['tri', 'user', 1, now + 3600, 0], ['boss', 'admin', 0, null, 0], ['gone', 'user', 0, now - 10, 0]])
+      // (comp: an account the admin made with no paid order, audit D08)
+      for (const [u, role, trial, exp, dis] of [['ann', 'user', 0, now + 9e5, 0], ['bob', 'user', 0, now + 9e5, 0], ['comp', 'user', 0, now + 9e5, 0], ['tri', 'user', 1, now + 3600, 0], ['boss', 'admin', 0, null, 0], ['gone', 'user', 0, now - 10, 0]])
         sdb.prepare(Au4.SQL.create).run(u, 'x', role, exp, '', now, trial), dis;
       sdb.prepare(Tr2.SQL.add).run('ann@x.com', '1.1.1.1', 'ann', now - 5 * 86400); sdb.prepare(Tr2.SQL.add).run('tri@x.com', '2.2.2.2', 'tri', now - 3600);
       sdb.prepare(Tr2.SQL.add).run('old@x.com', '3.3.3.3', 'old', now - 60 * 86400);
       const since = Date.UTC(2026, 6, 1) / 1000, q = (sql, ...a) => sdb.prepare(sql).all(...a).map(r => ({ ...r }));
-      const s = Sales.summary(now, q(Sales.SQL.months, since), q(Sales.SQL.total)[0], q(Sales.SQL.customers, now)[0].n, q(Sales.SQL.trials, now - 30 * 86400)[0], q(Sales.SQL.open)[0]);
-      ok('sales dashboard: USDT received this month and last (the order amount when the admin approved without one), all time, paying customers, trials that paid, payments to check',
+      const s = Sales.summary(now, q(Sales.SQL.months, since), q(Sales.SQL.total)[0], q(Sales.SQL.customers, now)[0], q(Sales.SQL.trials, now - 30 * 86400)[0], q(Sales.SQL.open)[0]);
+      ok('sales dashboard: USDT received this month and last (the order amount when the admin approved without one), all time, paying customers apart from accounts given by the admin, trials that paid, payments to check',
         s.thisMonth.ym === '2026-12' && s.thisMonth.sales === 2 && s.thisMonth.usdt === 37.03 && s.thisMonth.new_accounts === 1 && s.thisMonth.renewals === 1 &&
         s.lastMonth.sales === 1 && s.lastMonth.usdt === 10.03 && s.months.length === 6 && s.months[0].ym === '2026-07' && s.months[0].usdt === 0 &&
-        s.total.sales === 4 && s.total.usdt === 57.12 && s.customers === 2 && s.trials30.started === 2 && s.trials30.paid === 1 && s.trials30.rate === 0.5 &&
+        s.total.sales === 4 && s.total.usdt === 57.12 && s.customers.active === 3 && s.customers.paid === 2 && s.customers.comped === 1 && s.trials30.started === 2 && s.trials30.paid === 1 && s.trials30.rate === 0.5 &&
         s.review === 1 && s.waiting === 1, s);
+      // audit R2: an account's last sign-in IP and browser go after the same 90 days as the sign-in records
+      const ann = sdb.prepare('SELECT id FROM users WHERE username = ?').get('ann').id, bob = sdb.prepare('SELECT id FROM users WHERE username = ?').get('bob').id;
+      sdb.prepare(Au4.SQL.signIn).run(ann, 'h1', now - 91 * 86400, '9.9.9.9', 'Old browser'); sdb.prepare(Au4.SQL.signIn).run(bob, 'h2', now - 10 * 86400, '8.8.8.8', 'New browser');
+      sdb.prepare(Au4.SQL.trimLastSeen).run(now - 90 * 86400);
+      const seen = sdb.prepare('SELECT username, last_login, last_ip, last_ua FROM users WHERE id IN (?, ?) ORDER BY id').all(ann, bob).map(r => ({ ...r }));
+      ok('the daily task clears the last sign-in IP and browser of an account last signed in over 90 days ago (its time stays); a recent one keeps them (audit R2)',
+        seen[0].last_ip === null && seen[0].last_ua === null && seen[0].last_login === now - 91 * 86400 && seen[1].last_ip === '8.8.8.8' && seen[1].last_ua === 'New browser', seen);
     }
   }
 
@@ -448,7 +479,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         Number(fresh) === 0 && Number(stale) === 1 && db.prepare(Pay.SQL.get).get('st1').status === 'review');
       // the account and the paid order are one transaction: if marking the order fails, no account is left behind,
       // and a renewal is not applied (so an admin's later approval cannot extend it twice)
-      const paidFails = { prepare: sql => ({ bind: (...a) => (sql === Pay.SQL.donePaidNew || (sql === Pay.SQL.done && a[1] === 'paid')) ? { run: async () => { throw new Error('D1 unavailable'); } } : D1.prepare(sql).bind(...a) }),
+      const paidFails = { prepare: sql => ({ bind: (...a) => (sql === Pay.SQL.donePaidNew || sql === Pay.SQL.donePaidRenew || (sql === Pay.SQL.done && a[1] === 'paid')) ? { run: async () => { throw new Error('D1 unavailable'); } } : D1.prepare(sql).bind(...a) }),
         batch: list => D1.batch(list) };
       const at1 = await Pay.fulfil(paidFails, Au2, order('at1', 'new', 'atomic1', '10.0555'), { txid: 'tat1', units: units('10.0555') }, now);
       const before = db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires;
@@ -456,6 +487,30 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       ok('creating the account and marking the order paid happen together: a failure leaves no account and no extension, the order goes to review',
         at1.status === 'review' && !db.prepare('SELECT 1 FROM users WHERE username = ?1').get('atomic1') && at2.status === 'review' &&
         db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === before && db.prepare(Pay.SQL.get).get('at2').status === 'review', { at1, at2 });
+      // two renewals of one account applied at the same moment (audit 3 Dec, C1/D01): both read the same end date
+      // before either writes; each must still add its own days, and each receipt shows the end date it produced
+      {
+        let chain = Promise.resolve();
+        const serial = { prepare: sql => D1.prepare(sql), batch: list => (chain = chain.then(() => D1.batch(list))) };   // D1 runs one batch at a time
+        db.prepare("UPDATE users SET expires = ?1, disabled = 0, trial = 0 WHERE username = 'buyer1'").run(now + 10 * 86400);
+        order('cc1', 'renew', 'buyer1', '10.0901'); order('cc2', 'renew', 'buyer1', '10.0902');
+        db.prepare("UPDATE orders SET days = 90 WHERE id = 'cc2'").run();
+        const reads = [], spy = { prepare: sql => { if (/^SELECT id, expires/.test(sql)) reads.push(sql); return serial.prepare(sql); }, batch: serial.batch };
+        const [c1, c2] = await Promise.all([Pay.fulfil(spy, Au2, db.prepare(Pay.SQL.get).get('cc1'), { txid: 'tcc1', units: units('10.0901') }, now),
+          Pay.fulfil(spy, Au2, db.prepare(Pay.SQL.get).get('cc2'), { txid: 'tcc2', units: units('10.0902') }, now)]);
+        const end = db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires, rc = ['cc1', 'cc2'].map(id => db.prepare(Pay.SQL.get).get(id));
+        ok('two renewals applied at once (30 and 90 days) both count: the account gains 120 days; each receipt is paid with the end date it produced',
+          c1.status === 'paid' && c2.status === 'paid' && end === now + 130 * 86400 && rc.every(r => r.status === 'paid') && reads.length === 2 &&
+          [[40, 130], [100, 130]].some(w => rc.map(r => (r.access_to - now) / 86400).sort((a, b) => a - b).join() === w.join()) && [c1.accessTo, c2.accessTo].includes(end),
+          { end: (end - now) / 86400, receipts: rc.map(r => (r.access_to - now) / 86400), reads: reads.length });
+        const replay = await Pay.fulfil(spy, Au2, db.prepare(Pay.SQL.get).get('cc1'), { txid: 'tcc3', units: units('10.0901') }, now);
+        ok('replaying a paid renewal extends nothing', replay.status === 'taken' && db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === end);
+        db.prepare("UPDATE users SET disabled = 1 WHERE username = 'buyer1'").run();
+        order('cc4', 'renew', 'buyer1', '10.0904');
+        const off = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('cc4'), { txid: 'tcc4', units: units('10.0904') }, now);
+        ok('an account disabled before the renewal is applied gains nothing; the order goes to the admin', off.status === 'review' && db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === end, off);
+        db.prepare("UPDATE users SET disabled = 0 WHERE username = 'buyer1'").run();
+      }
       // a transaction already held by another order: the claim reports it instead of failing
       order('dup1', 'new', 'dupuser', '10.0557');
       const dup = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('dup1'), { txid: 't1', units: units('10.0557') }, now);

@@ -175,14 +175,17 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
     Object.assign(last, { open: true, partial: true, o: last.c });
     putBar('30m', { t: last.t, o: keep.o, h: last.h, l: last.l, c: last.c, v: 1 }, false);
     const partial = { o: B[i].o === keep.o, partial: B[i].partial };
-    B[i].open = false;
-    putBar('30m', { t: last.t, o: keep.o, h: keep.h + 1, l: keep.l, c: keep.c + 0.5, v: 2 }, false);
-    const reopened = B[i].open;
+    putBar('30m', { t: last.t, o: keep.o, h: keep.h + 1, l: keep.l, c: keep.c + 0.25, v: 2 }, false);
+    const stillOpen = B[i].open;
+    // once the provider has closed it, a late open revision changes nothing (audit C3; it used to reopen the candle)
+    B[i].open = false; const c0 = B[i].c, h0 = B[i].h;
+    putBar('30m', { t: last.t, o: keep.o, h: h0 + 5, l: keep.l, c: c0 + 3, v: 3 }, false);
+    const late = { open: B[i].open, same: B[i].c === c0 && B[i].h === h0 };
     putBar('30m', { t: B[i - 3].t, o: B[i - 3].o, h: B[i - 3].h, l: B[i - 3].l, c: B[i - 3].c + 0.1, v: 2 }, false);
-    return { partial, reopened, older: B[i - 3].open };
+    return { partial, stillOpen, late, older: B[i - 3].open };
   });
-  ok('putBar: the provider\'s open replaces a quote-built open; the newest bucket stays open; older ones are never open (report 2 M-04)',
-    m4.partial.o && m4.partial.partial === false && m4.reopened === true && m4.older === false, m4);
+  ok('putBar: the provider\'s open replaces a quote-built open; the newest bucket stays open while it is open; a closed one is not reopened by a late open revision; older ones are never open (report 2 M-04, audit C3)',
+    m4.partial.o && m4.partial.partial === false && m4.stillOpen === true && m4.late.open === false && m4.late.same && m4.older === false, m4);
 
   // M-05: "Show on chart" on another timeframe scrolls once that timeframe's candles are in
   const m5 = await R2.p.evaluate(async () => {

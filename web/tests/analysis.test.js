@@ -73,4 +73,10 @@ ok('stored history fills only missing older candles; held provider candles keep 
   pm.map(b => b.t).join() === '2700,3000,3300,3600,3900' && pm[1].c === 202 && pm[1].h === 204 && pm[2].c === 207, pm.map(b => [b.t, b.c]));
 const late = L.mergeHistory(held, [], 0, stored, [3600, 3600]);
 ok('stored history arriving after biquote is merged the same way (gaps before the window only)', late.map(b => b.t).join() === '2700,3000,3300,3600' && late[1].c === 202, late.map(b => [b.t, b.c]));
+// audit 3 Dec (D04): a provider window that omits an interior candle is not a deletion; only our own quote-built
+// estimates give way inside the window
+const held4 = [bar(0, 1, 2, 0.5, 1.1), bar(300, 1, 2, 0.5, 1.2), bar(600, 1, 2, 0.5, 1.3), bar(900, 1, 2, 0.5, 1.4), Object.assign(bar(1200, 1, 2, 0.5, 1.5), { est: true })];
+const sparse = L.mergeHistory(held4, [bar(300, 1, 2, 0.5, 1.25), bar(900, 1, 2, 0.5, 1.45), bar(1500, 1, 2, 0.5, 1.6)], 0);
+ok('a sparse refresh keeps the confirmed candle it omits (600) and takes its own values; an unconfirmed estimate inside the window (1200) gives way',
+  sparse.map(b => b.t).join() === '0,300,600,900,1500' && sparse[1].c === 1.25 && sparse[2].c === 1.3, sparse.map(b => [b.t, b.c]));
 done();

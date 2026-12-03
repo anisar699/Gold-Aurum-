@@ -164,6 +164,8 @@ export const SQL = {
   logLogin: 'INSERT INTO logins (user_id, t, ip, ua, ok, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
   logins: 'SELECT t, ip, ua, ok, why FROM logins WHERE user_id = ?1 ORDER BY t DESC LIMIT 50',
   trimLogins: 'DELETE FROM logins WHERE t < ?1',
+  // the account's own copy of its last sign-in IP and browser follows the same 90 days (audit R2); the time stays
+  trimLastSeen: 'UPDATE users SET last_ip = NULL, last_ua = NULL WHERE last_login < ?1 AND (last_ip IS NOT NULL OR last_ua IS NOT NULL)',
   remove: ['DELETE FROM logins WHERE user_id = ?1', 'DELETE FROM users WHERE id = ?1'],
   // the admin list: ?1 search pattern ('' = all), ?2 status, ?3 now, ?4 signed-in cutoff, ?5 limit, ?6 offset
   list: `SELECT id, username, role, expires, disabled, note, created, last_login, last_ip, last_ua, locked_until, trial,

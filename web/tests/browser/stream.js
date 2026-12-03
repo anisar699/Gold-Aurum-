@@ -100,6 +100,35 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
   ok('1D countdown shown on Sunday night (to next 00:00 UTC)', await A.p.evaluate(() => !document.querySelector('#cd').hidden), await A.p.evaluate(() => document.querySelector('#cd').textContent));
   await A.p.close();
 
+  // ---- audit 3 Dec (C2/D02): quotes that keep arriving but carry an old provider time are Delayed, not Live ----
+  const tue = Date.parse('2026-12-01T10:00:00Z');
+  const D = await page({ clock: tue });
+  await D.p.goto(url);
+  await D.p.waitForFunction(() => review.S.hubUp && review.S.bars['15m'] && review.S.bars['15m'].length > 30);
+  for (let k = 0; k < 3; k++) { D.send('ReceiveTick', tick(3650 + k, tue - 3600000 + k * 1000)); await D.p.waitForFunction(m => review.S.tick.mid === m, 3650 + k); }
+  const dl = await D.p.evaluate(() => (review.tickStatus(), { s: document.querySelector('#statusText').textContent, st: document.querySelector('#status').dataset.s, age: document.querySelector('#age').textContent }));
+  ok('advancing quotes an hour behind show Delayed with the quote\'s own time, not "Live · 0s ago"', dl.st === 'delayed' && /^Delayed/.test(dl.s) && /quote time .*10:00|quote time .*09:00/.test(dl.age) && /60 min behind/.test(dl.age), dl);
+  D.send('ReceiveTick', tick(3660, tue)); await D.p.waitForFunction(() => review.S.tick.mid === 3660);
+  ok('a current quote in order restores Live', (await status(D.p)) === 'Live');
+  // ---- C3: a closed candle is never reopened by a later open update; a closed correction still applies; off-grid rows
+  // are refused by the stream and REST paths alike (the candle store's rule) ----
+  const at = '2026-12-01T10:00:00Z', T = Date.parse(at) / 1000;
+  D.send('ReceiveCandle', { symbol: 'XAUUSD', interval: '15m', openTime: at, open: 3650, high: 3658, low: 3649, close: 3655, tickVolume: 40, isOpen: false });
+  await D.p.waitForTimeout(150);
+  D.send('ReceiveCandle', { symbol: 'XAUUSD', interval: '15m', openTime: at, open: 3650, high: 3658, low: 3649, close: 3652, tickVolume: 41, isOpen: true });
+  await D.p.waitForTimeout(150);
+  const fin = await D.p.evaluate(t => { const b = review.S.bars['15m'].find(x => x.t === t); return b && { c: b.c, open: b.open }; }, T);
+  D.send('ReceiveCandle', { symbol: 'XAUUSD', interval: '15m', openTime: at, open: 3650, high: 3658, low: 3649, close: 3651, tickVolume: 42, isOpen: false });
+  await D.p.waitForTimeout(150);
+  const cor = await D.p.evaluate(t => { const b = review.S.bars['15m'].find(x => x.t === t); return b && { c: b.c, open: b.open }; }, T);
+  ok('a confirmed candle keeps its close against a later open update (3655, closed); a closed correction (3651) applies', fin && fin.c === 3655 && fin.open === false && cor && cor.c === 3651 && cor.open === false, { fin, cor });
+  const n0 = await D.p.evaluate(() => review.S.bars['15m'].length);
+  D.send('ReceiveCandle', { symbol: 'XAUUSD', interval: '15m', openTime: '2026-12-01T14:07:00Z', open: 3650, high: 3651, low: 3649, close: 3650, tickVolume: 1, isOpen: false });
+  await D.p.waitForTimeout(150);
+  const grid = await D.p.evaluate(() => review.prepBars('15m', [{ openTime: '2026-12-01T14:07:00Z', open: 1, high: 2, low: 0.5, close: 1.5 }, { openTime: '2026-12-01T14:15:00Z', open: 1, high: 2, low: 0.5, close: 1.5 }]).map(b => b.t));
+  ok('a 15m candle at 14:07 is refused over the stream and over REST; 14:15 is kept', (await D.p.evaluate(() => review.S.bars['15m'].length)) === n0 && grid.join() === String(Date.parse('2026-12-01T14:15:00Z') / 1000), grid);
+  await D.p.close();
+
   // ---- startup race: 15m response arrives after switching to 1m ----
   let release; const gate = new Promise(r => release = r);
   const B = await page({ rest: async r => { const k = KEYS[new URL(r.request().url()).searchParams.get('interval')]; if (k === '15m') await gate; return r.fulfill({ json: k ? { bars: snapshot.candles[k] } : snapshot.quote, headers: { 'Access-Control-Allow-Origin': '*' } }); } });

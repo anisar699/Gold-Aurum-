@@ -23,11 +23,15 @@ const NO_SCRIPT = ['offline.html', 'legal.html'];   // plain pages: no inline sc
 const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
 
 // the chart's inline script is minified (names mangled, comments and spaces removed) so trial and demo visitors cannot
-// read or copy it easily. Only the chart pages; the CSP hash is worked out from the minified page. Needs terser (a
-// build dependency); if it is ever missing the build still succeeds, with the script left as it is.
+// read or copy it easily. Only the chart pages; the CSP hash is worked out from the minified page. Needs terser (the
+// root package.json, installed by "npm ci"): without it the build stops (audit C4: the tests must check the page that
+// is served). AURUM_ALLOW_UNMINIFIED=1 builds without it on purpose (a quick local look only).
 const MINIFY = new Set(['app.html', 'demo.html']);
 let terser = null;
-try { terser = (await import('terser')).minify; } catch { console.warn('terser not available: the chart script is not minified'); }
+try { terser = (await import('terser')).minify; } catch {
+  if (process.env.AURUM_ALLOW_UNMINIFIED !== '1') throw new Error('terser is missing: run "npm ci" in the repository root first (or set AURUM_ALLOW_UNMINIFIED=1 for an unminified local build)');
+  console.warn('terser not available: the chart script is not minified (AURUM_ALLOW_UNMINIFIED=1)');
+}
 async function minifyPage(html, label) {
   if (!terser) return html;
   const m = /<script>([\s\S]*?)<\/script>/.exec(html);
@@ -62,10 +66,16 @@ for (const [name, srcName] of Object.entries(PAGES)) {
     return s.replace(re, value);
   };
   let demo = readFileSync(join(root, 'web', 'xau-live.html'), 'utf8');
-  demo = demo.replace('<title>', '<!--DEMOPAGE--><title>Live demo · ')
+  demo = demo.replace('<title>', '<!--DEMOPAGE--><title>Demo · recorded candles · ')
     .replace(/<meta name="robots"[^>]*>\s*/g, '');
+  // the recorded-mode words are in the page itself, before any data arrives (audit U2): never "Live spot feed"
+  const fixed = [['<span id="srcNote">Live spot feed</span>', '<span id="srcNote">Demo · recorded candles</span>'],
+    ['<span id="statusText">Connecting</span>', '<span id="statusText">Loading</span>'],
+    ['<span id="loadingText">Connecting to the gold feed…</span>', '<span id="loadingText">Loading the demo…</span>']];
+  for (const [from, to] of fixed) { if (!demo.includes(from)) throw new Error('demo: label not found in the chart page: ' + from); demo = demo.replace(from, to); }
   demo = region(demo, 'CONSTS', "var SYMBOL = 'XAUUSD', BQ = '', HUB = '';");
   demo = region(demo, 'ACCOUNT', 'var ACCOUNT = null;');
+  demo = region(demo, 'STORE', "var STORE_KEY = 'aurum-demo.';");
   demo = region(demo, 'INIT', demoBoot + '\n  demoStart();');
   if (/biquote\.io/.test(demo)) throw new Error('demo: the price provider address is still in demo.html');
   if (inlineScripts(demo).length !== 1) throw new Error('demo: expected exactly one inline <script>');

@@ -26,10 +26,21 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html', '/demo': 'demo.html' };
   const files = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'], '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
+  // the demo's data in the Worker's shape (built later than the newest candle; the quote is that candle's close)
+  let demoDown = false, demoCalls = 0;
+  const demoBody = () => {
+    const c1 = snapshot.candles['1m'][0], last = {};
+    Object.keys(snapshot.candles).forEach(k => { last[k] = Date.parse(snapshot.candles[k][0].openTime) / 1000; });
+    return { builtAt: Date.parse(c1.openTime) + 82 * 60000, source: 'demo', last, candles: snapshot.candles,
+      quote: { mid: +c1.close, timestamp: new Date(Date.parse(c1.openTime) + 60000).toISOString(), from: '1m', estimated: true, high: snapshot.quote.high, low: snapshot.quote.low, dayDiffPercent: 1.2, marketState: 'closed' } };
+  };
+  // the help page's status: by default no market or provider fields (an older Worker); tests set other answers
+  let statusFor = t => ({ ok: true, now: t, last: t - 180 });
   const app = http.createServer((q, r) => {
     const u = q.url.split('?')[0], pg = other[u];
-    if (u === '/api/public/status') { const t = Math.floor(Date.now() / 1000); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ ok: true, now: t, last: t - 180 })); }
-    if (u === '/api/public/demo') { r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify({ fetchedAt: Date.now(), candles: snapshot.candles, quote: snapshot.quote })); }
+    if (u === '/api/public/status') { const t = Math.floor(Date.now() / 1000); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(statusFor(t))); }
+    if (u === '/api/public/demo') { demoCalls++; if (demoDown) { r.statusCode = 503; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"error":"Temporarily unavailable"}'); }
+      r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(demoBody())); }
     if (/^\/api\//.test(q.url)) { r.statusCode = 401; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"reason":"logged-out"}'); }
     if (files[u]) { r.setHeader('content-type', files[u][1]); return r.end(fs.readFileSync(path.join(out, files[u][0]))); }
     if (/^\/img\/[a-z-]+\.jpg$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'image/jpeg'); return r.end(fs.readFileSync(path.join(out, u))); }
@@ -168,6 +179,27 @@ const frame = m => JSON.stringify(m) + '\x1e';
     const page1 = await p.evaluate(() => ({ quick: [...document.querySelectorAll('#quick a')].map(a => a.querySelector('b').textContent),
       open: document.getElementById('hOpen').textContent, brk: document.getElementById('hBreak').textContent, close: document.getElementById('hClose').textContent,
       market: document.getElementById('mText').textContent, price: document.getElementById('pText').textContent, direct: document.getElementById('direct').textContent }));
+    // the live provider and the stored history are told apart (audit D07); the hour after the daily break is not "delayed"
+    const statusCases = {
+      normal: t => ({ ok: true, now: t, last: t - 180, every: 15, feed: { at: t - 120, t: t - 180 }, market: { open: true, since: 300 } }),
+      reopened: t => ({ ok: true, now: t, last: t - 78 * 60, every: 15, feed: { at: t - 20, t: t - 60 }, market: { open: true, since: 15 } }),
+      archive: t => ({ ok: true, now: t, last: t - 90 * 60, every: 15, feed: { at: t - 300, t: t - 360 }, market: { open: true, since: 300 } }),
+      provider: t => ({ ok: true, now: t, last: t - 55 * 60, every: 15, feed: { at: t - 300, t: t - 55 * 60 }, market: { open: true, since: 300 } }),
+      unreachable: t => ({ ok: true, now: t, last: t - 55 * 60, every: 15, feed: { at: t - 300, t: null }, market: { open: true, since: 300 } }),
+      closed: t => ({ ok: true, now: t, last: t - 3000 * 60, every: 15, feed: { at: t - 300, t: t - 3000 * 60 }, market: { open: false, since: 2000 } })
+    }, seen = {};
+    for (const [k, fn] of Object.entries(statusCases)) {
+      statusFor = fn; await p.reload(); await p.waitForFunction(() => !/Checking/.test(document.getElementById('pSub').textContent), null, { timeout: 5000 }).catch(() => {});
+      seen[k] = await p.evaluate(() => ({ live: document.getElementById('fText').textContent, liveDot: document.getElementById('fDot').className, store: document.getElementById('pText').textContent,
+        storeDot: document.getElementById('pDot').className, storeSub: document.getElementById('pSub').textContent }));
+    }
+    statusFor = t => ({ ok: true, now: t, last: t - 180 }); await p.reload(); await p.waitForTimeout(300);
+    ok('Help status: live prices and the stored history apart; after the daily break the stored history is "catching up", not delayed; a stuck archive or a silent provider is named',
+      seen.normal.live === 'Live prices: working' && seen.normal.store === 'Stored history: up to date' && /on/.test(seen.normal.storeDot) &&
+      seen.reopened.live === 'Live prices: working' && seen.reopened.store === 'Stored history: catching up' && !/bad/.test(seen.reopened.storeDot) &&
+      seen.archive.live === 'Live prices: working' && seen.archive.store === 'Stored history: behind' && /bad/.test(seen.archive.storeDot) && /live chart may still move/.test(seen.archive.storeSub) &&
+      seen.provider.live === 'Live prices: delayed' && /bad/.test(seen.provider.liveDot) && seen.unreachable.live === 'Live prices: delayed' &&
+      seen.closed.live === 'Live prices: paused' && seen.closed.store === 'Stored history: paused' && !/bad/.test(seen.closed.storeDot + seen.closed.liveDot), seen);
     await p.fill('#q', 'network');
     const found = await p.evaluate(() => [...document.querySelectorAll('#faq details')].filter(d => !d.hidden).map(d => d.querySelector('summary').textContent));
     await p.fill('#q', 'zzqx'); const none = await p.evaluate(() => !document.getElementById('noHit').hidden && ![...document.querySelectorAll('#faq details')].some(d => !d.hidden));
@@ -182,7 +214,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('Help: quick links (trial, buy, forgot password, contact), market hours in the visitor\'s time, market and price status, the support address',
       page1.quick.join() === 'Start free trial,Buy a plan,Forgot password,Contact us' && /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)\w* \d\d:\d\d$/.test(page1.open) &&
       /^\d\d:\d\d – \d\d:\d\d/.test(page1.brk) && /^\w+ \d\d:\d\d$/.test(page1.close) && /^Gold market: (open|closed)$/.test(page1.market) &&
-      /^Price data: (working|paused)$/.test(page1.price) && /help@example\.com/.test(page1.direct), page1);
+      /^Stored history: (up to date|paused)$/.test(page1.price) && /help@example\.com/.test(page1.direct), page1);
     ok('Help: the search keeps only matching answers (and says when none match)', found.length >= 2 &&
       found.some(t => /Which network/.test(t)) && none, found);
     ok('Help: the contact form (payment adds the order field) sends topic, email, message and the Turnstile token, and shows the ticket number; no CSP problems',
@@ -196,18 +228,62 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('the demo build carries no price-provider address and allows same-origin framing (only the demo page)',
       !/biquote\.io|wss:/.test(demoHtml) && /<!--DEMOPAGE-->/.test(demoHtml) && (blocks['/demo.html'] || {})['X-Frame-Options'] === 'SAMEORIGIN' &&
       /frame-ancestors 'self'/.test(blocks['/demo.html']['Content-Security-Policy']) && !/biquote|wss:/.test(blocks['/demo.html']['Content-Security-Policy']), Object.keys(blocks['/demo.html'] || {}));
-    const D2 = await open('demo'), forbidden = [];
-    await D2.p.route(/biquote\.io|\/api\/session|\/api\/history/, r => { forbidden.push(r.request().url()); return r.abort(); });
-    await D2.p.reload();
-    await D2.p.waitForFunction(() => document.getElementById('loading') && document.getElementById('loading').hidden && window.LightweightCharts, null, { timeout: 15000 }).catch(() => {});
-    await D2.p.waitForTimeout(1500);
-    const dv = await D2.p.evaluate(() => ({ canvases: document.querySelectorAll('#chart canvas').length, status: (document.getElementById('statusText') || {}).textContent,
+    // the recorded-mode words are in the built page before any data arrives (audit U2)
+    ok('the demo page says "recorded" from its first paint: never "Live spot feed" or "Connecting to the gold feed"',
+      /<span id="srcNote">Demo · recorded candles<\/span>/.test(demoHtml) && /<span id="statusText">Loading<\/span>/.test(demoHtml) && !/Live spot feed|Connecting to the gold feed/.test(demoHtml) &&
+      /<title>Demo · recorded candles · /.test(demoHtml));
+    // a live account's journal and timeframe saved in this browser (audit C9): the demo neither shows nor changes them
+    const ctxD = await browser.newContext({ viewport: { width: 1280, height: 760 }, timezoneId: 'Asia/Karachi' });
+    await ctxD.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('aurum.tf', '"1H"');
+      localStorage.setItem('aurum.saJournal', JSON.stringify({ intraday: { iAL1735700000: { id: 'iAL1735700000', mode: 'intraday', type: 'A', d: 1, tf: '15m', t: 1735700000, entry: 2600, sl: 2590, tps: [2610, 2620, 2630], grade: 'B', score: 70, ev: [], status: 'SL', R: -1, done: true } } })); } });
+    const D2 = await ctxD.newPage(), D2log = { violations: [], errors: [] }, forbidden = [];
+    D2.on('pageerror', e => D2log.errors.push(e.message));
+    D2.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) D2log.violations.push(t); });
+    await D2.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await D2.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+    await D2.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await D2.route(/biquote\.io|\/api\/session|\/api\/history|\/XAUUSD\//, r => { forbidden.push(r.request().url()); return r.abort(); });
+    // first the demo data is down (audit C6): an error state with a Retry; timeframe changes and going off/online stay in the demo
+    demoDown = true; demoCalls = 0;
+    await D2.goto(url + 'demo');
+    await D2.waitForFunction(() => /could not load/.test(document.getElementById('loadingText').textContent), null, { timeout: 15000 }).catch(() => {});
+    const down = await D2.evaluate(() => ({ status: document.getElementById('statusText').textContent, text: document.getElementById('loadingText').textContent, retry: !!document.getElementById('demoRetry'),
+      note: document.getElementById('srcNote').textContent }));
+    await D2.click('#tfs button[data-tf="5m"]'); await D2.waitForTimeout(300);
+    const afterTf = await D2.evaluate(() => ({ text: document.getElementById('loadingText').textContent, retry: !!document.getElementById('demoRetry') }));
+    await ctxD.setOffline(true); await D2.evaluate(() => window.dispatchEvent(new Event('offline'))); await D2.waitForTimeout(200);
+    await ctxD.setOffline(false); await D2.evaluate(() => window.dispatchEvent(new Event('online'))); await D2.waitForTimeout(500);
+    const callsDown = demoCalls;
+    demoDown = false;
+    await D2.click('#demoRetry');
+    await D2.waitForFunction(() => document.getElementById('loading').hidden && window.LightweightCharts, null, { timeout: 15000 }).catch(() => {});
+    await D2.waitForTimeout(1200);
+    const dv = await D2.evaluate(() => ({ canvases: document.querySelectorAll('#chart canvas').length, status: document.getElementById('statusText').textContent, age: document.getElementById('age').textContent,
       banner: (document.getElementById('banner') && !document.getElementById('banner').hidden) ? document.getElementById('banner').innerText : '',
+      tops: [...document.querySelectorAll('#banner a')].map(a => a.getAttribute('href') + '|' + a.getAttribute('target')),
+      price: document.getElementById('price').textContent, bid: document.getElementById('bid').textContent, ask: document.getElementById('ask').textContent, spr: document.getElementById('spr').textContent,
+      note: document.getElementById('srcNote').textContent, tf: [...document.querySelectorAll('#tfs button')].find(b => b.getAttribute('aria-pressed') === 'true').dataset.tf,
       acctHidden: !document.getElementById('acct') || document.getElementById('acct').hidden, brief: document.getElementById('briefWrap') ? !document.getElementById('briefWrap').hidden : false }));
-    ok('the demo renders the chart on recorded candles, shows the demo banner with the trial and plans links, hides the account and the daily brief, and never calls the provider',
-      dv.canvases > 0 && dv.status === 'Snapshot' && /Demo · recorded prices/.test(dv.banner) && /Start free trial/.test(dv.banner) && dv.acctHidden && !dv.brief &&
-      forbidden.length === 0 && D2.log.violations.length === 0 && D2.log.errors.length === 0, { dv, forbidden, log: D2.log });
-    await D2.p.close();
+    // History: the live journal's 2025 entry is not shown in the demo
+    const hist = await D2.evaluate(() => { document.getElementById('tab-setups').click(); document.querySelector('#saViews [data-v="hist"]').click();
+      return { rows: [...document.querySelectorAll('#saBody .sa-row')].map(e => e.dataset.id), body: (document.getElementById('saBody') || {}).textContent || '' }; });
+    // switching the zone to UTC relabels the range's last candle with the chart (audit U2)
+    await D2.selectOption('#tz', 'UTC'); await D2.waitForTimeout(300);
+    const utc = await D2.evaluate(() => ({ banner: document.getElementById('banner').innerText, age: document.getElementById('age').textContent }));
+    const ls = await D2.evaluate(() => ({ tf: localStorage.getItem('aurum.tf'), journal: localStorage.getItem('aurum.saJournal'), demoTf: localStorage.getItem('aurum-demo.tf') }));
+    await ctxD.close();
+    ok('the demo: a failed load shows "Demo unavailable" with a Retry; a timeframe change and going off/online stay in the demo with no request to the live feed or the account API; Retry renders the chart without reloading (audit C6)',
+      down.status === 'Demo unavailable' && down.retry && down.note === 'Demo · recorded candles' && afterTf.retry && /could not load/.test(afterTf.text) && callsDown === 1 && demoCalls === 2 &&
+      dv.canvases > 0 && forbidden.length === 0, { down, afterTf, callsDown, demoCalls, forbidden });
+    ok('the demo renders "Recorded" with the last recorded candle\'s time and zone, the newest close as its price, no bid, ask or spread (audit C5), and its links leave the frame (audit C8)',
+      dv.status === 'Recorded' && /^last recorded candle 28 Nov, 00:45 GMT\+5$/.test(dv.age) && dv.price === '3,654.06' && dv.bid === '—' && dv.ask === '—' && dv.spr === '—' &&
+      dv.tops.length >= 2 && dv.tops.every(x => /\|_top$/.test(x)) && dv.acctHidden && !dv.brief && D2log.violations.length === 0 && D2log.errors.length === 0, { dv, log: D2log });
+    ok('the banner: recorded candles, both years of the range, the zone, estimated liquidity, unvalidated setups; it follows a zone change (audit U1, U2)',
+      /Demo · recorded candles, no sign-up/.test(dv.banner) && /21 Apr 2025 – 2[78] Nov 2026/.test(dv.banner) && /last recorded candle 28 Nov, 00:45 GMT\+5/.test(dv.banner) &&
+      /estimated liquidity zones/.test(dv.banner) && /unvalidated/.test(dv.banner) && /last recorded candle 27 Nov, 19:45 UTC/.test(utc.banner) && /19:45 UTC$/.test(utc.age), { banner: dv.banner, utc });
+    ok('the demo keeps its own preferences and never shows the live journal: the saved 1H timeframe and the 2025 journal entry stay untouched and unseen (audit C9)',
+      dv.tf !== '1H' && ls.tf === '"1H"' && /iAL1735700000/.test(ls.journal || '') && ls.demoTf === '"5m"' && !hist.rows.includes('iAL1735700000') && !/2,600\.00/.test(hist.body), { tf: dv.tf, ls, hist: hist.rows.slice(0, 5) });
   }
   // the legal page: four sections, no script, no CSP problems
   {
@@ -223,6 +299,18 @@ const frame = m => JSON.stringify(m) + '\x1e';
     const hrefs = await H.p.evaluate(() => [...document.querySelectorAll('[data-trial]')].map(a => a.getAttribute('href')));
     ok('the landing page\'s trial buttons open the trial page', hrefs.length === 2 && hrefs.every(h => h === '/trial'), hrefs);
     await H.p.close();
+    // the demo framed in the landing page (desktop): its trial link opens the trial page at the top, not in the frame (audit C8)
+    const H2 = await open('home');
+    await H2.p.evaluate(() => document.getElementById('demoEmbed').scrollIntoView());
+    const fr = await H2.p.waitForSelector('#demoEmbed iframe', { timeout: 8000 }).then(h => h.contentFrame()).catch(() => null);
+    let topUrl = null, inFrame = null;
+    if (fr) {
+      await fr.waitForSelector('#banner a.go', { state: 'visible', timeout: 15000 }).catch(() => {});
+      await Promise.all([H2.p.waitForURL(/\/trial$/, { timeout: 8000 }).catch(() => {}), fr.click('#banner a.go').catch(e => { inFrame = String(e.message).slice(0, 120); })]);
+      topUrl = H2.p.url();
+    }
+    ok('the demo framed in the landing page opens "Start free trial" in the whole window, not inside the frame (audit C8)', !!fr && /\/trial$/.test(topUrl || ''), { framed: !!fr, topUrl, inFrame });
+    await H2.p.close();
   }
   // Turnstile fails (Cloudflare cannot confirm the browser): the checkout says why and what to do, with a retry
   async function tsFailPage(ctxOpts) {

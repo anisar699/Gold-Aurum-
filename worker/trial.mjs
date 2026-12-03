@@ -23,6 +23,8 @@ export const SQL = {
     'CREATE INDEX IF NOT EXISTS trials_ip ON trials (ip, created)'
   ],
   byEmail: 'SELECT 1 FROM trials WHERE email = ?1 LIMIT 1',
+  // this email's trial made exactly this account (a retry after the account was made: audit D09)
+  mine: 'SELECT 1 FROM trials t JOIN users u ON u.username = t.username WHERE t.email = ?1 AND t.username = ?2 AND u.trial = 1 LIMIT 1',
   byIp: 'SELECT COUNT(*) AS n FROM trials WHERE ip = ?1 AND created > ?2',
   today: 'SELECT COUNT(*) AS n FROM trials WHERE created > ?1',
   add: 'INSERT INTO trials (email, ip, username, created) VALUES (?1, ?2, ?3, ?4)'

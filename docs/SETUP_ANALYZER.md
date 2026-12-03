@@ -29,7 +29,11 @@ each part maps to the web chart and where the web version differs.
     with the reason; "Show every rejected candidate" adds the rest (low R:R, stop too tight or wide). Tapping one opens
     its card on top.
   - **Stats**: by setup type × mode × session: N, % reaching TP1, average R (expectancy), profit factor, longest
-    losing run; "Insufficient sample" below 30 trades.
+    losing run; "Insufficient sample" below 30 trades. Two tables (audit D05): **Recorded live on this device**
+    (setups published on a live candle while the page was open) and **Replay of the loaded candles** (worked out
+    afterwards from closed candles, never seen live). History rows and cards say "Recorded live" or "Replay".
+  - A finished journal record is final: a later replay (of corrected candles, say) changes neither its outcome nor
+    its events in History, Stats or its card.
 - **Risk, size and rules** (under the views): balance, risk %, contract size, lot step, minimum lot, broker offset,
   assumed spread, maximum spread, grade to publish, entry style, partial-close split, breakeven after TP1, setup types,
   alerts per mode (off by default, like the types), round-number liquidity.
@@ -96,13 +100,19 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
   - a candle reaching both the stop and a target counts as the stop, flagged "ambiguous";
   - in the candle where TP1 moves the stop to entry (setting), a close beyond entry is a breakeven exit there; a wick
     beyond entry with a close back inside is counted as breakeven too, flagged "ambiguous" (conservative);
+  - in that same candle, once price is also back at entry, no later target counts: OHLC cannot tell whether TP2 came
+    before the return to entry, so the order used is TP1, then entry (flagged "ambiguous" when TP2 was in the
+    candle's range). Without a return to entry in that candle, every target in its range counts (audit D06);
+  - a gap through a stop that sits at entry (after TP1) pays the gap price, not breakeven: the event is "SL hit
+    (gap)" at that price, and the trade is SL when its total is below zero, BE when the TP1 share still covers it;
   - a target with no share of the position is passed without an event; the trade ends when nothing is left (a
     100/0/0 split ends at TP1).
   R accounting uses the partial-close split (50/30/20 by default). A pending limit whose candle opens (or, unfilled,
   closes) with the exit-side price beyond the stop (long: the bid, short: the ask) is INVALIDATED. Each setup keeps the rules it was published with (`cfg`: pending candles, maximum hold, breakeven,
   split); a later settings change applies to new setups only.
-- **Position size**: `lots = floor(balance × risk% / (|entry − SL| × contract) / lotStep) × lotStep`, shown to the lot
-  step's precision (0.005 stays 0.005) with the risk of exactly that size; each target shows what its share of the
+- **Position size**: `lots = floor(balance × risk% / (|entry − SL| × contract) / lotStep) × lotStep`, kept and shown
+  to the lot step's own decimals as written (0.005 and 0.025 stay three decimals; not from its logarithm, which
+  showed 0.025 lots as 0.03: audit D03) with the risk of exactly that size; each target shows what its share of the
   position pays (TP1 50% … and the total if all are reached). Below the minimum lot the card says "SL too wide for
   this risk". The broker offset only changes displayed and copied levels.
 - **Readiness**: the analyzer uses confirmed closed candles only: a candle biquote still marks open, or one built

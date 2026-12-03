@@ -79,7 +79,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   conf.send_email = [{ name: 'NOTIFY', destination_address: 'owner@example.com' }];
   conf.vars = { ...conf.vars, NOTIFY_TO: 'owner@example.com' };
   const confFile = path.join(state, 'wrangler.test.json'); fs.writeFileSync(confFile, JSON.stringify(conf));
-  const dev = spawn('npx', ['-y', 'wrangler@4', 'dev', '-c', confFile, '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', state,
+  const dev = spawn('npx', ['-y', 'wrangler@4.169.1', 'dev', '-c', confFile, '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', state,
     '--var', 'BIQUOTE:http://127.0.0.1:' + mock.address().port + '/api', '--var', 'SETUP_TOKEN:' + SETUP,
     '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc',
     '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -148,6 +148,11 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       dpage.status === 200 && /text\/html/.test(dpage.headers.get('content-type') || '') && /<!--DEMOPAGE-->/.test(dpage.text) && !/biquote\.io|wss:/.test(dpage.text) &&
       dpage.headers.get('x-frame-options') === 'SAMEORIGIN' && ddata && ddata.candles && Array.isArray(ddata.candles['15m']) && ddata.candles['15m'].length > 0 &&
       ddata.quote && typeof ddata.quote.mid === 'number', { page: dpage.status, xfo: dpage.headers.get('x-frame-options'), tfs: ddata && ddata.candles && Object.keys(ddata.candles) });
+    const c1 = ddata.candles['1m'] && ddata.candles['1m'][0];
+    ok('the demo data names its times apart (audit C5): when it was built, each timeframe\'s newest candle, and a quote that is the newest minute candle\'s close at that candle\'s close time, estimated, with no bid, ask or spread',
+      typeof ddata.builtAt === 'number' && !('fetchedAt' in ddata) && ddata.last && ddata.last['15m'] === Date.parse(ddata.candles['15m'][0].openTime) / 1000 &&
+      c1 && ddata.quote.mid === +c1.close && Date.parse(ddata.quote.timestamp) === Date.parse(c1.openTime) + 60000 && ddata.quote.estimated === true && ddata.quote.from === '1m' &&
+      !('bid' in ddata.quote) && !('ask' in ddata.quote) && !('spread' in ddata.quote), { builtAt: ddata.builtAt, last: ddata.last, quote: ddata.quote });
     const st = (await get('/api/history/status', A)).json;
     ok('every timeframe is stored, status shows the range and the row count', ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].every(k => st[k] && st[k].first < st[k].last &&
       st[k].rows > 30 && st[k].open >= 0 && st[k].open <= 1), st);
@@ -427,6 +432,12 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const trAgain = await get('/trial', trOk.cookie);
     ok('a second trial from the same network within 24 hours is refused; a signed-in visitor goes from /trial to the chart',
       tr2.status === 429 && /network/.test(tr2.json.error) && trAgain.status === 302 && trAgain.headers.get('location') === '/', { tr2: tr2.json });
+    // the same visitor retrying the same trial (the account was made, the sign-in did not finish): its own state with
+    // the way to sign in, not "already used" or the network limit, and no second trial (audit D09)
+    const trRetry = await post('/api/trial', { username: 'freebie', password: 'freebie-pass-1', email: 'free.bie+x@gmail.com', turnstile: 'good-token' });
+    const trCount = (await get('/api/admin/users?q=freebie', A)).json.users.length;
+    ok('a retried trial for an account that already exists answers "already exists, sign in" (created, with the sign-in route) and uses up no second trial',
+      trRetry.status === 409 && trRetry.json.created === true && trRetry.json.signIn === '/login' && /already exists/.test(trRetry.json.error) && !trRetry.cookie && trCount === 1, { trRetry: trRetry.json, trCount });
     const fu = (await get('/api/admin/users?q=freebie', A)).json.users[0];
     ok('the admin sees the trial among the accounts, with the visitor\'s email in its note', fu && fu.trial === 1 && /^free trial \(self-serve\) · free\.bie\+x@gmail\.com$/.test(fu.note), fu);
     // ---- Help & Support, the contact form, the admin's inbox, the legal page ----
@@ -436,7 +447,9 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       /<meta name="aurum-account" content="\{&quot;u&quot;:&quot;freebie&quot;/.test(hpSigned.text) && /frame-src https:\/\/challenges/.test(hp.headers.get('content-security-policy') || ''),
       { status: hp.status, metas: (hp.text.match(/<meta name="aurum-[^>]*>/g) || []), signed: (hpSigned.text.match(/<meta name="aurum-[^>]*>/g) || []), csp: hp.headers.get('content-security-policy') });
     const pst = (await get('/api/public/status')).json;
-    ok('the public status tells when the newest stored minute candle was', pst.ok && typeof pst.last === 'number' && typeof pst.now === 'number' && pst.last <= pst.now, pst);
+    ok('the public status tells when the newest stored minute candle was, and apart from it the provider\'s newest candle on the last cron run and the market hours',
+      pst.ok && typeof pst.last === 'number' && typeof pst.now === 'number' && pst.last <= pst.now && pst.every === 15 && pst.market && typeof pst.market.open === 'boolean' &&
+      pst.feed && Number.isInteger(pst.feed.at) && pst.feed.at <= pst.now && Number.isInteger(pst.feed.t) && pst.feed.t <= pst.feed.at, pst);
     const msg = { topic: 'payment', email: 'buyer@example.com', username: 'cust1', message: 'My payment for the 3 month plan is not shown yet.' };
     const sNo = await post('/api/support', msg), sBad = await post('/api/support', { ...msg, topic: 'nope', turnstile: 'good-token' }), sShort = await post('/api/support', { ...msg, message: 'hi', turnstile: 'good-token' });
     const sOk = await post('/api/support', { ...msg, turnstile: 'good-token' });

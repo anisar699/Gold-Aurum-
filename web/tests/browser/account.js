@@ -42,7 +42,11 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.routeWebSocket(/\/api\/session\/ws$/, ws => { sockets.push(ws); if (opts.refuse) ws.close({ code: 1006 }); else ws.onMessage(m => { calls.push('ws:' + m); if (m === 'ping') ws.send('pong'); }); });
     await p.route('**/api/session', r => { calls.push('session'); if (opts.sessionAbort) return r.abort();
       return r.fulfill({ status: opts.refuse ? 401 : opts.sessionStatus || 200, json: opts.refuse ? { ok: false, reason: opts.refuse } : opts.session || { ok: true } }); });
-    await p.route('**/api/logout', r => { calls.push('logout:' + r.request().method()); return r.fulfill({ json: { ok: true } }); });
+    // /api/logout answers in turn from opts.logout ('ok', '500' or 'drop'; the last one repeats)
+    let lo = 0;
+    await p.route('**/api/logout', r => { calls.push('logout:' + r.request().method()); const seq = opts.logout || ['ok'], mode = seq[Math.min(lo++, seq.length - 1)];
+      if (mode === 'drop') return r.abort('connectionreset');
+      return r.fulfill(mode === '500' ? { status: 500, json: { ok: false, error: 'Temporarily unavailable' } } : { json: { ok: true } }); });
     await p.route('**/api/account/password', r => { const b = JSON.parse(r.request().postData() || '{}'); calls.push('password:' + b.current + '>' + b.password);
       return r.fulfill(b.current === 'right-pass' ? { json: { ok: true } } : { status: 403, json: { ok: false, error: 'Your current password is not right' } }); });
     await p.goto(base + '/');
@@ -98,6 +102,19 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('an admin sees the Admin link and no access date; Sign out calls /api/logout and goes to sign in',
     dbar.admin && !/access until/.test(dbar.text) && D.calls.includes('logout:POST') && /\/login\?r=logged-out$/.test(D.p.url()), { dbar, calls: D.calls, url: D.p.url() });
   await D.ctx.close();
+
+  // Sign out that the server does not confirm (an error, then a dropped connection): the page stays signed in and
+  // says so, the button works again, and the next try that succeeds goes to sign in (audit C7)
+  const O = await open({ u: 'sara', role: 'user', exp: later }, { logout: ['500', 'drop', 'ok'] });
+  await O.p.waitForFunction(() => window.LightweightCharts && !document.getElementById('acct').hidden, null, { timeout: 15000 });
+  const outTry = async () => { await O.p.click('#signOut'); await O.p.waitForFunction(() => !document.getElementById('signOut').disabled || !/\/$/.test(location.pathname), null, { timeout: 5000 }).catch(() => {}); await O.p.waitForTimeout(200);
+    return O.p.evaluate(() => ({ path: location.pathname, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, btn: document.getElementById('signOut').textContent, off: document.getElementById('signOut').disabled })); };
+  const o1 = await outTry(), o2 = await outTry();
+  await O.p.click('#signOut'); await O.p.waitForURL(/\/login\?r=logged-out$/, { timeout: 5000 }).catch(() => {});
+  ok('Sign out waits for the server: after an error and after a dropped connection the page stays signed in, says "Not signed out" and can try again; the next success goes to sign in (audit C7)',
+    o1.path === '/' && /Not signed out/.test(o1.toast) && o1.btn === 'Sign out' && !o1.off && o2.path === '/' && /Not signed out/.test(o2.toast) &&
+    /\/login\?r=logged-out$/.test(O.p.url()) && O.calls.filter(c => c === 'logout:POST').length === 3, { o1, o2, url: O.p.url(), calls: O.calls });
+  await O.ctx.close();
 
   // the server refuses the socket: the page asks why
   const R = await open({ u: 'sara', role: 'user', exp: later }, { refuse: 'disabled' });

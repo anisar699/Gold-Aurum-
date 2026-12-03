@@ -153,10 +153,10 @@ footer .wrap { display: grid; gap: 10px; }
   <div class="wrap">
     <span class="eyebrow"><i></i>Live XAU/USD</span>
     <h1>Read gold like a <em>professional</em>.</h1>
-    <p class="lead">A live gold chart with the analysis done for you: key levels, smart-money structure, liquidity and rule-based trade setups with entry, stop and targets. On your phone or your desktop.</p>
+    <p class="lead">A live gold chart with the analysis done for you: key levels, smart-money structure, estimated liquidity zones and rule-based trade setups with entry, stop and targets. On your phone or your desktop.</p>
     <div class="ctas">
       <a class="btn gold" data-trial href="/trial">Start 1-day free trial</a>
-      <a class="btn" href="/demo">View live demo</a>
+      <a class="btn" href="/demo">Explore the demo · recorded candles</a>
       <a class="btn" href="/login">Sign in</a>
       <button class="btn install" id="install" type="button" hidden>Install the app</button>
     </div>
@@ -164,9 +164,9 @@ footer .wrap { display: grid; gap: 10px; }
       <li>Live prices, tick by tick</li><li>7 timeframes</li><li>15+ indicators</li><li>Works on any phone</li>
     </ul>
     <div class="shot" data-demo-embed>
-      <a class="frame demo-embed" id="demoEmbed" href="/demo" aria-label="Open the live demo chart">
+      <a class="frame demo-embed" id="demoEmbed" href="/demo" aria-label="Open the interactive demo chart (recorded candles, no sign-up)">
         <img src="/img/chart-desktop.jpg" width="1440" height="900" alt="The XAUUSD Terminal chart: gold candles with support and resistance zones, structure marks and the technical score panel">
-        <span class="demo-badge"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="14" height="14"><path d="M8 5v14l11-7z"/></svg>Live demo · recorded prices</span>
+        <span class="demo-badge"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="14" height="14"><path d="M8 5v14l11-7z"/></svg>Interactive demo · recorded candles</span>
       </a>
       <div class="phone"><img src="/img/chart-phone.jpg" width="780" height="1688" alt="The chart on a phone" style="display:block;width:100%;height:auto"></div>
     </div>
@@ -181,8 +181,8 @@ footer .wrap { display: grid; gap: 10px; }
       <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/></svg></div><h3>Live chart, 7 timeframes</h3><p>1 minute to daily, updating tick by tick, with EMA, VWAP, RSI, MACD, Supertrend and more.</p></div>
       <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18M3 12h18M3 17h18"/></svg></div><h3>Key levels</h3><p>Support and resistance zones from every timeframe, pivots, previous day and week, and where several timeframes agree.</p></div>
       <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16l5-6 4 4 7-8"/><path d="M14 6h6v6"/></svg></div><h3>Smart-money structure</h3><p>Breaks of structure, changes of character, order blocks, fair value gaps and liquidity sweeps, marked on the chart.</p></div>
-      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M5 8h14M5 16h14"/></svg></div><h3>Liquidity map</h3><p>Buy-side and sell-side liquidity pools above and below price, and which ones were just swept.</p></div>
-      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg></div><h3>Setup analyzer</h3><p>Rule-based scalp and intraday setups with entry, stop, three targets, a grade and the lot size for your risk.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M5 8h14M5 16h14"/></svg></div><h3>Liquidity map</h3><p>Potential liquidity inferred from price action: estimated buy-side and sell-side zones above and below price, and which ones were just swept.</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg></div><h3>Setup analyzer</h3><p>Rule-based scalp and intraday setups with entry, stop, three targets, a grade and the lot size for your risk. Each setup type is marked Unvalidated until it passes a published backtest.</p></div>
       <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 004 0"/></svg></div><h3>Alerts and the app</h3><p>Price, level and setup alerts with sound. Install it on your phone's home screen like an app.</p></div>
     </div>
   </div>
@@ -194,7 +194,7 @@ footer .wrap { display: grid; gap: 10px; }
     <p class="sub">Real screenshots of the live chart.</p>
     <div class="gallery">
       <figure><img src="/img/chart-levels.jpg" width="1440" height="900" loading="lazy" alt="Key levels table with support and resistance for every timeframe"><figcaption>Key levels, ladder and support/resistance for every timeframe</figcaption></figure>
-      <figure><img src="/img/chart-liquidity.jpg" width="1440" height="900" loading="lazy" alt="Liquidity view with buy-side and sell-side pools"><figcaption>Liquidity: where the stops are, and which were swept</figcaption></figure>
+      <figure><img src="/img/chart-liquidity.jpg" width="1440" height="900" loading="lazy" alt="Liquidity view with estimated buy-side and sell-side zones inferred from price"><figcaption>Liquidity: potential liquidity inferred from price action, and which levels were swept</figcaption></figure>
     </div>
   </div>
 </section>
@@ -220,7 +220,7 @@ footer .wrap { display: grid; gap: 10px; }
     <h2>Questions</h2>
     <details><summary>How do I get access?</summary><p id="faqAccess">Start a free 1-day trial in a minute: choose a username and password, and the chart opens at once, no payment needed. To keep using it, pay with USDT under Plans and your account is ready in minutes (or extended, if you had a trial). Sign in on your phone or computer.</p></details>
     <details><summary>How do I contact you?</summary><p>By email<span id="faqMail"></span>. We usually answer within a few hours.</p></details>
-    <details><summary>Can I try it before paying?</summary><p>Yes. <a href="/demo">View the live demo</a> to use the full chart on recorded prices, no sign-up needed, or <a href="/trial">start a free 1-day trial</a> for live prices.</p></details>
+    <details><summary>Can I try it before paying?</summary><p>Yes. <a href="/demo">Explore the demo</a> to use the full chart on recorded candles, no sign-up needed, or <a href="/trial">start a free 1-day trial</a> for live prices.</p></details>
     <details><summary>Can I use it on my phone?</summary><p>Yes. It works in any modern browser, and you can install it on your home screen like an app.</p></details>
     <details><summary>Can I use one account on two devices?</summary><p>One device at a time. Signing in on a new device signs the old one out automatically.</p></details>
     <details><summary>Are these trading signals I should follow?</summary><p>No. XAUUSD Terminal is an analysis tool. The setups are rule-based observations from price, not financial advice. Always decide your own trades and manage your risk.</p></details>
@@ -297,14 +297,14 @@ footer .wrap { display: grid; gap: 10px; }
     c.appendChild(b); plans.appendChild(c);
   }
 
-  // the hero's live demo: on a wide screen, load the real demo chart in a frame when it scrolls into view; on a
+  // the hero's demo (recorded candles): on a wide screen, load the real demo chart in a frame when it scrolls into view; on a
   // phone (or without a frame) the poster links to /demo full-page
   var embed = $('demoEmbed');
   if (embed) {
     var loadDemo = function () {
       if (embed.dataset.loaded) return; embed.dataset.loaded = '1';
       var f = document.createElement('iframe');
-      f.src = '/demo'; f.title = 'Live demo chart'; f.loading = 'lazy'; f.setAttribute('scrolling', 'no');
+      f.src = '/demo'; f.title = 'Interactive demo chart on recorded candles'; f.loading = 'lazy'; f.setAttribute('scrolling', 'no');
       embed.replaceChildren(f); embed.removeAttribute('href'); embed.style.cursor = 'default';
     };
     if (window.matchMedia && matchMedia('(min-width: 900px) and (pointer: fine)').matches && 'IntersectionObserver' in window) {

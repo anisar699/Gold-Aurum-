@@ -138,6 +138,19 @@ x = tr(st(), [[100, 102.25, 100.6, 101.5], [101.5, 104.5, 101.2, 104], [104, 106
 ok('a target with no share of the position is passed without an event', x.status === 'TP3' && !x.ev.some(e => e.k === 'TP_HIT' && e.n === 2) && close(x.R, 0.5 * 1 + 0.5 * 3), x.ev);
 x = L.saTrack(Object.assign(st(), { cfg: { pend: 3, hold: 4, be: false, split: [50, 30, 20] } }), [T(0, 100, 100, 100, 100), T(1, 100, 102.25, 100.6, 101.5), T(2, 101.5, 101.6, 99.9, 100.5), T(3, 100.5, 106.5, 100.25, 105.5)], 60, cfg);
 ok('the setup\'s own rules win over the current settings (breakeven off as published)', x.status === 'TP3' && close(x.R, 1.7), x);
+// audit D06: in the candle where TP1 moves the stop to entry and price is back at entry, a later target in the same
+// range is not counted (OHLC cannot tell whether it came first); a gap through a stop at entry pays the gap price
+x = tr(st(), [[100, 104.5, 99.5, 101.5]]);
+ok('TP1, TP2 and a wick back to entry in one candle: only TP1 counts, then breakeven, marked ambiguous (audit D06)',
+  x.status === 'BE' && x.amb === true && close(x.R, 0.5) && !x.ev.some(e => e.k === 'TP_HIT' && e.n === 2) && x.ev.at(-1).k === 'BE' && x.ev.at(-1).amb === true, x);
+x = tr(st(), [[100, 104.5, 100.6, 104]]);
+ok('… with no return to entry in that candle both targets count', x.status === 'TP2' && close(x.R, 0.5 + 0.3 * 2) && !x.done, x);
+x = tr(st(), [[100, 102.25, 100.6, 101.5], [97, 98, 96.5, 97.5]]);
+ok('a gap through the stop at entry is told by what it paid: a stop hit (gap) below entry, the trade below zero is SL, not breakeven (audit D06)',
+  x.status === 'SL' && x.ev.at(-1).k === 'SL_HIT' && x.ev.at(-1).gap === true && x.ev.at(-1).be === true && close(x.R, 0.5 + 0.5 * (96.9 - 100) / 2), x);
+x = tr(st(), [[100, 102.25, 100.6, 101.5], [99.5, 100, 99.2, 99.6]]);
+ok('… a small gap past entry that the TP1 share still pays for: status breakeven, the event a gap stop hit with its price',
+  x.status === 'BE' && x.ev.at(-1).k === 'SL_HIT' && x.ev.at(-1).gap === true && close(x.R, 0.5 + 0.5 * (99.4 - 100) / 2) && x.R > 0, x);
 
 // second report: H-01 (100/0/0 without breakeven), L-04 (pending invalidation priced like a stop)
 x = tr(st(), [[100, 102.25, 100.6, 101.5], [101.5, 101.6, 97.5, 98]], Object.assign({}, cfg, { be: false, split: [100, 0, 0] }));
@@ -186,6 +199,18 @@ let z = L.saSize(2004.625, 1998.5, { balance: 10000, risk: 1, contract: 100, lot
 ok('position size rounds down to the lot step', close(z.lots, 0.16) && close(z.riskUsd, 100) && !z.below, z);
 z = L.saSize(2004.625, 1998.5, { balance: 1000, risk: 0.5, contract: 100, lotStep: 0.01, minLot: 0.01 });
 ok('below the minimum lot: the warning flag is set', z.lots === 0 && z.below, z);
+// audit D03: the size keeps the lot step's own decimals (0.025 stays 0.025, not 0.03), so the size and its risk agree
+{
+  const steps = [[0.005, 3], [0.025, 3], [0.125, 3], [0.25, 2], [0.01, 2], [1, 0], [0.0025, 4]];
+  const decOk = steps.every(([st, n]) => L.saLotDec(st) === n);
+  // $25 risk over a $10 stop at 100 oz a lot = 0.025 lots exactly
+  const sz = steps.slice(0, 4).map(([st]) => ({ st, z: L.saSize(2010, 2000, { balance: 2500, risk: 1, contract: 100, lotStep: st, minLot: st }) }));
+  const shown = sz.map(({ st, z }) => ({ st, lots: z.lots, text: z.lots.toFixed(L.saLotDec(st)), risk: z.atRisk }));
+  ok('lot sizes: the step\'s own decimals (0.005, 0.025, 0.125, 0.25); the size shown is the size computed, and its risk matches it (audit D03)', decOk &&
+    shown[0].text === '0.025' && close(shown[0].risk, 25) && shown[1].text === '0.025' && close(shown[1].risk, 25) &&
+    shown[2].text === '0.000' && shown[2].lots === 0 && shown[3].text === '0.00' &&
+    shown.every(x => close(+x.text, x.lots) && close(x.risk, x.lots * 100 * 10)), shown);
+}
 
 // ---- journal: a published setup keeps its levels whatever the candles say later ----
 const frozen = { [s1.id]: { id: s1.id, entry: 2004, sl: 1998, tps: [2010, 2020, 2030], tpn: ['x', 'y', 'z'], limit: false, sp: 0.25, score: 70, grade: 'B', checks: [] } };

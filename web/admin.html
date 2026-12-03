@@ -184,7 +184,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
       <div class="kpi"><span>This month</span><b id="kMonth">–</b><small id="kMonthN"></small></div>
       <div class="kpi"><span>Last month</span><b id="kLast">–</b><small id="kLastN"></small></div>
       <div class="kpi"><span>All time</span><b id="kTotal">–</b><small id="kTotalN"></small></div>
-      <div class="kpi"><span>Paying customers</span><b id="kCust">–</b><small>active, not trials</small></div>
+      <div class="kpi"><span>Paying customers</span><b id="kCust">–</b><small id="kCustN">active, not trials, with a USDT payment</small></div>
       <div class="kpi"><span>Free trials → paid (30 days)</span><b id="kConv">–</b><small id="kConvN"></small></div>
       <div class="kpi" id="kCheckBox"><span>Payments to check</span><b id="kCheck">–</b><small id="kWait"></small></div>
     </div>
@@ -661,7 +661,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
       $('kMonth').textContent = usd(s.thisMonth.usdt); $('kMonthN').textContent = sales(s.thisMonth.sales) + ' · ' + s.thisMonth.new_accounts + ' new, ' + s.thisMonth.renewals + ' renewals';
       $('kLast').textContent = usd(s.lastMonth.usdt); $('kLastN').textContent = sales(s.lastMonth.sales);
       $('kTotal').textContent = usd(s.total.usdt); $('kTotalN').textContent = sales(s.total.sales) + ' (USDT)';
-      $('kCust').textContent = s.customers;
+      // paid ones only; accounts the admin gave without a payment are counted apart (audit D08)
+      var cu = typeof s.customers === 'number' ? { active: s.customers, paid: s.customers, comped: 0 } : s.customers;
+      $('kCust').textContent = cu.paid;
+      $('kCustN').textContent = 'active, with a USDT payment' + (cu.comped ? ' · ' + cu.comped + ' more given by admin' : '');
       $('kConv').textContent = s.trials30.rate == null ? '–' : Math.round(100 * s.trials30.rate) + '%';
       $('kConvN').textContent = s.trials30.paid + ' of ' + s.trials30.started + ' trials';
       $('kCheck').textContent = s.review; $('kWait').textContent = s.waiting + ' waiting for payment';

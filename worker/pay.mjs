@@ -206,6 +206,13 @@ export const SQL = {
   done: "UPDATE orders SET status = ?2, user_id = ?3, access_to = ?4, note = ?5, pass = CASE WHEN ?2 = 'paid' THEN NULL ELSE pass END WHERE id = ?1",
   // a new account's order is marked paid in the same transaction that creates the account
   donePaidNew: "UPDATE orders SET status = 'paid', user_id = (SELECT id FROM users WHERE username = ?2), access_to = ?3, note = '', pass = NULL WHERE id = ?1",
+  // a renewal adds its days to the end date as it stands when the transaction runs (not as read before it), so two
+  // renewals applied at the same moment both count; the order then records the end date that resulted
+  renewUser: `UPDATE users SET expires = MAX(?2, expires) + ?3, trial = 0,
+    note = CASE WHEN ?4 = '' OR instr(COALESCE(note, ''), ?4) > 0 THEN note ELSE substr(CASE WHEN COALESCE(note, '') = '' THEN ?4 ELSE note || ' · ' || ?4 END, 1, 200) END
+    WHERE id = ?1 AND disabled = 0 AND expires IS NOT NULL`,
+  donePaidRenew: `UPDATE orders SET status = 'paid', user_id = ?2, access_to = (SELECT expires FROM users WHERE id = ?2), note = '', pass = NULL
+    WHERE id = ?1 AND status = 'paying' AND EXISTS (SELECT 1 FROM users WHERE id = ?2 AND disabled = 0 AND expires IS NOT NULL)`,
   expire: "UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created <= ?1",
   // an order left half-applied (the database failed in between) goes to the admin's check instead of staying stuck
   unstick: "UPDATE orders SET status = 'review', note = 'interrupted while applying the payment: check the account before approving' WHERE id = ?1 AND status = 'paying' AND (paid_at IS NULL OR paid_at < ?2)",
@@ -268,12 +275,13 @@ async function apply(db, A, o, tx, now, opts, n, received, finish) {
   if (!u) return finish('review', null, null, 'no such account to renew');
   if (u.disabled) return finish('review', u.id, null, 'the account is disabled');
   if (u.expires == null) return finish('review', u.id, null, 'the account has no expiry');
-  const to = Math.max(now, u.expires) + span;
-  // a contact given with a renewal is added to the account's note, unless it is there already
-  const note = o.contact && !String(u.note || '').includes(o.contact) ? ((u.note ? u.note + ' · ' : '') + o.contact).slice(0, 200) : u.note || '';
-  // the new end date and the paid order in one transaction: a renewal is never applied twice
-  await db.batch([db.prepare('UPDATE users SET expires = ?2, trial = 0, note = ?3 WHERE id = ?1').bind(u.id, to, note), db.prepare(SQL.done).bind(o.id, 'paid', u.id, to, '')]);
-  return { status: 'paid', userId: u.id, accessTo: to, note: '' };
+  // the new end date and the paid order in one transaction: a renewal is applied once, and its days are added to the
+  // end date committed at that moment (a contact given with it joins the account's note, unless it is there already)
+  await db.batch([db.prepare(SQL.renewUser).bind(u.id, now, span, String(o.contact || '').slice(0, 100)), db.prepare(SQL.donePaidRenew).bind(o.id, u.id)]);
+  const after = await db.prepare('SELECT status, access_to FROM orders WHERE id = ?1').bind(o.id).first();
+  // the account was disabled or lost its end date in the meantime: nothing was extended, the admin decides
+  if (!after || after.status !== 'paid') return finish('review', u.id, null, 'the account changed while the payment was applied');
+  return { status: 'paid', userId: u.id, accessTo: after.access_to, note: '' };
 }
 
 // one network: find payments for its open orders (per receiving address, in case the admin changed it), apply

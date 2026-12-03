@@ -10,7 +10,7 @@
 //           POST /api/account/password  the signed-in customer changes their own password
 //           POST /api/trial  a visitor starts their own 1-day trial (GET /trial is its page)
 //   demo    GET /demo (the real chart on recorded candles, no live feed/account), GET /api/public/demo (that data)
-//   help    GET /help (Help & Support), POST /api/support (its contact form), GET /api/public/status (price data age),
+//   help    GET /help (Help & Support), POST /api/support (its contact form), GET /api/public/status (the provider's and the archive's newest prices),
 //           GET /legal (terms, privacy, refunds, risk; /terms, /privacy, /refund, /risk lead there)
 //   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv,
 //           /api/admin/tickets[/<id>] (the support inbox), /api/admin/sales (the sales dashboard)
@@ -20,7 +20,8 @@
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
 //           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
-//           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed.
+//           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed (and the
+//           last sign-in IP and browser kept on an account whose last sign-in is older than that).
 //           Then the USDT scan: payments that arrived while nobody had the order page open; and the price data
 //           watchdog (watch.mjs): an email to the owner when prices stop during market hours, and when they are back.
 //
@@ -29,7 +30,7 @@
 //
 // Free-plan budget: a page visit is about 9 Worker requests (page, session socket, 7 history timeframes) and one
 // Durable Object request; D1 reads about 16 rows per visit. Keep-alive pings on the socket are free.
-import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, toBiquote, readQuery, mergeSnapshot } from './history.mjs';
+import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, toBiquote, readQuery, mergeSnapshot, snapBehind } from './history.mjs';
 import * as A from './auth.mjs';
 import { pageHeaders, canonicalRedirect } from './security.mjs';
 import { cleanSite, parseSite, publicSite, validEmail, SETTINGS_SQL } from './site.mjs';
@@ -79,6 +80,9 @@ export async function collect(env, only, trim) {
       if (r.status === 429 || r.status === 503) { report[tf] = 'biquote asked to wait'; break; }   // try again next run
       if (!r.ok) { report[tf] = 'biquote HTTP ' + r.status; continue; }
       const rows = parseRows(await r.json(), tf);
+      // the provider's own newest minute candle: tells the watchdog and the status page whether the provider still
+      // sends prices, apart from whether they reach our archive
+      if (tf === '1m') report.feed = rows.reduce((m, x) => Math.max(m, x.t), 0) || null;
       const latest = await env.DB.prepare('SELECT MAX(t) AS t FROM bars WHERE tf = ?1').bind(tf).first('t');
       // reconcile from the overlap (or, on the daily repair run, from the start of biquote's window)
       const from = overlapFrom(latest, STEP[tf], trim), stored = new Map();
@@ -99,9 +103,12 @@ export async function collect(env, only, trim) {
   return report;
 }
 // the ready-made newest SNAP_N candles: the previous snapshot plus this run's writes, rebuilt from the table on
-// the daily repair run (or when there is none yet)
+// the daily repair run (or when there is none yet). A run with nothing to write still checks the snapshot's newest
+// candle against the table's (audit R1): an earlier run that wrote the rows and stopped before its snapshot left it
+// behind, and it is rebuilt from the table now.
 async function refreshSnap(env, tf, write, full) {
-  const prev = full ? null : await env.DB.prepare(SQL.snapGet).bind(tf).first();
+  let prev = full ? null : await env.DB.prepare(SQL.snapGet).bind(tf).first();
+  if (prev && !write.length && snapBehind(prev.body, await env.DB.prepare(SQL.newest).bind(tf, 1).first())) prev = null;
   let body = null;
   if (!prev) {
     const { results } = await env.DB.prepare(SQL.newest).bind(tf, SNAP_N).all();
@@ -291,7 +298,11 @@ async function supportMessage(request, env, ctx, url) {
   return json({ ok: true, ticket: no });
 }
 // the public demo's recorded candles: the stored snapshot rows (what the chart already serves per timeframe) in one
-// JSON the demo page reads, with a quote built from the newest candles. No live feed is involved. Cached an hour.
+// JSON the demo page reads. No live feed is involved. Cached an hour. Named apart (audit C5):
+//   builtAt  when this JSON was put together (not market data)
+//   last     per timeframe, the open time of its newest recorded candle (seconds)
+//   quote    the close of the newest recorded minute candle with that candle's own close time, marked estimated:
+//            no bid, ask or spread (none was recorded), the day's range from the newest daily candle
 const DEMO_TF = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1H': '1h', '4H': '4h', '1D': '1d' };
 const DEMO_N = 600;   // candles per timeframe (plenty for the chart, keeps the payload small)
 let demoMem = null;
@@ -299,30 +310,36 @@ async function demoData(env) {
   if (demoMem && Date.now() - demoMem.at < 3600000) return demoMem.body;
   const rows = await env.DB.batch(TFS.map(tf => env.DB.prepare(SQL.snapGet).bind(tf)));
   const bySnap = {}; TFS.forEach((tf, i) => { const r = rows[i].results[0]; if (r) { try { bySnap[tf] = JSON.parse(r.body).bars || []; } catch {} } });
-  const candles = {}; let newest = null;
+  const candles = {}, last = {};
   for (const [key, tf] of Object.entries(DEMO_TF)) {
     const bars = bySnap[tf]; if (!bars || !bars.length) continue;
     candles[key] = bars.slice(0, DEMO_N);
-    if (key === '1m') newest = candles[key];
+    const t = Date.parse(candles[key][0].openTime) / 1000; if (Number.isFinite(t)) last[key] = t;
   }
-  const day = candles['1D'] && candles['1D'][0], last = (newest && newest[0]) || (candles['1H'] && candles['1H'][0]) || day;
+  // the newest recorded price: the smallest timeframe there is (its close is the latest price on record)
+  const key = ['1m', '5m', '15m', '30m', '1H'].find(k => candles[k] && last[k] != null), day = candles['1D'] && candles['1D'][0];
   let quote = null;
-  if (last) {
-    const mid = +last.close, hi = day ? +day.high : mid, lo = day ? +day.low : mid, sp = 0.14;
+  if (key) {
+    const c = candles[key][0], mid = +c.close, closeAt = (last[key] + STEP[DEMO_TF[key]]) * 1000;
     const pct = day && +day.open ? (mid - +day.open) / +day.open * 100 : 0;
-    quote = { bid: +(mid - sp / 2).toFixed(3), ask: +(mid + sp / 2).toFixed(3), mid, high: hi, low: lo, dayDiffPercent: +pct.toFixed(3), spread: sp, marketState: 'closed' };
+    quote = { mid, timestamp: new Date(closeAt).toISOString(), from: key, estimated: true, high: day ? Math.max(+day.high, mid) : mid, low: day ? Math.min(+day.low, mid) : mid,
+      dayDiffPercent: +pct.toFixed(3), marketState: 'closed' };
   }
-  const body = JSON.stringify({ fetchedAt: now() * 1000, source: 'demo', candles, quote });
+  const body = JSON.stringify({ builtAt: now() * 1000, source: 'demo', last, candles, quote });
   demoMem = { at: Date.now(), body };
   return body;
 }
 
-// how fresh the stored prices are (the newest 1-minute candle), cached a minute per isolate
+// how fresh the prices are, cached a minute per isolate: two separate things (audit D07): the stored archive (the newest minute candle in D1, written by the 15-minute
+// cron) and the price provider (its newest minute candle when the last cron run asked it, settings "feed"); and the
+// market's own hours, so a page does not call the hour after the daily break "delayed"
 let statusMem = null;
 async function publicStatus(env) {
   if (statusMem && Date.now() - statusMem.at < 60000) return statusMem.body;
-  const last = await env.DB.prepare("SELECT MAX(t) AS t FROM bars WHERE tf = '1m'").first('t');
-  statusMem = { at: Date.now(), body: JSON.stringify({ ok: true, now: now(), last: last == null ? null : last }) };
+  const [lr, fr] = await env.DB.batch([env.DB.prepare("SELECT MAX(t) AS t FROM bars WHERE tf = '1m'"), env.DB.prepare(SETTINGS_SQL.get).bind('feed')]);
+  const last = lr.results[0] && lr.results[0].t, t = now();
+  let feed = null; try { const f = JSON.parse(fr.results[0] && fr.results[0].v); if (f && Number.isInteger(f.at)) feed = { at: f.at, t: Number.isInteger(f.t) ? f.t : null }; } catch {}
+  statusMem = { at: Date.now(), body: JSON.stringify({ ok: true, now: t, last: last == null ? null : last, every: 15, feed, market: W.market(t) }) };
   return statusMem.body;
 }
 async function adminTickets(request, env, url) {
@@ -349,6 +366,12 @@ async function trialStart(request, env, ctx, url) {
   const b = await readJson(request, 6144), { ip } = client(request), t = now(), site = await siteSettings(env, true);
   if (!site.trial) return fail(403, 'Free trials are not available right now.');
   const mail = site.support ? ' Email ' + site.support + ' if this is a mistake.' : '';
+  // a retry of a trial that was already made (the account exists, the sign-in did not finish, audit D09): not a
+  // refusal, but the account's own state with the way to sign in; no second trial is used up
+  const name0 = A.cleanUsername(b.username), email0 = String(b.email || '').trim().toLowerCase();
+  if (name0 && validEmail(email0) && await env.DB.prepare(Tr.SQL.mine).bind(Tr.normEmail(email0), name0).first()) {
+    return fail(409, 'Your free trial account "' + name0 + '" already exists. Sign in with its username and password.', { created: true, signIn: '/login' });
+  }
   // the cheap limits first: per network address, and all visitors together
   if ((await env.DB.prepare(Tr.SQL.byIp).bind(ip, t - 86400).first('n')) >= Tr.TRIALS_PER_IP_DAY) return fail(429, 'A free trial was already started from this network in the last 24 hours.' + mail);
   if ((await env.DB.prepare(Tr.SQL.today).bind(t - 86400).first('n')) >= Tr.TRIALS_PER_DAY) return fail(503, 'Too many free trials today. Please try again tomorrow.' + mail);
@@ -371,8 +394,14 @@ async function trialStart(request, env, ctx, url) {
     if (/UNIQUE/i.test(String(e && e.message))) return fail(409, 'That username is taken. Choose another one.');
     throw e;
   }
-  const row = await env.DB.prepare(A.SQL.byName).bind(name).first();
-  return json({ ok: true, account: account({ ...row, trial: 1 }), expires: exp }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, 'started a free trial') });
+  // the account exists from here: a failure to sign it in says so, with the way to sign in (audit D09)
+  try {
+    const row = await env.DB.prepare(A.SQL.byName).bind(name).first();
+    return json({ ok: true, account: account({ ...row, trial: 1 }), expires: exp }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, 'started a free trial') });
+  } catch (e) {
+    console.log('trial sign-in', e && e.message);
+    return fail(503, 'Your free trial account "' + name + '" was created, but signing in did not finish. Sign in with its username and password.', { created: true, signIn: '/login' });
+  }
 }
 
 async function logout(request, env, url) {
@@ -440,7 +469,7 @@ async function admin(request, env, ctx, url, me) {
     const since = Date.UTC(new Date(t * 1000).getUTCFullYear(), new Date(t * 1000).getUTCMonth() - 5, 1) / 1000;
     const [mo, tot, cu, tr, op] = await env.DB.batch([env.DB.prepare(Sales.SQL.months).bind(since), env.DB.prepare(Sales.SQL.total),
       env.DB.prepare(Sales.SQL.customers).bind(t), env.DB.prepare(Sales.SQL.trials).bind(t - 30 * 86400), env.DB.prepare(Sales.SQL.open)]);
-    return json({ ok: true, sales: Sales.summary(t, mo.results, tot.results[0], cu.results[0].n, tr.results[0], op.results[0]) });
+    return json({ ok: true, sales: Sales.summary(t, mo.results, tot.results[0], cu.results[0], tr.results[0], op.results[0]) });
   }
   if (path === '/api/admin/stats' && m === 'GET') return json({ ok: true, now: t, stats: await env.DB.prepare(A.SQL.stats).bind(t, cut).first() });
   if (path === '/api/admin/users' && m === 'GET') {
@@ -890,7 +919,8 @@ export default {
     const d = new Date(event.scheduledTime), daily = d.getUTCHours() === 0 && d.getUTCMinutes() < 15;
     ctx.waitUntil((async () => {
       const report = await collect(env, null, daily);
-      if (daily) await env.DB.batch([env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400), env.DB.prepare(G.SQL.trim).bind(now() - 86400)]);
+      if (daily) await env.DB.batch([env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400), env.DB.prepare(A.SQL.trimLastSeen).bind(now() - LOGIN_DAYS * 86400),
+        env.DB.prepare(G.SQL.trim).bind(now() - 86400)]);
       // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
       for (const net of ['trc20', 'bep20']) {
         try { report['pay-' + net] = await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now(), onPayment(env, ctx)); }
@@ -899,10 +929,13 @@ export default {
       await env.DB.prepare(Pay.SQL.expire).bind(now() - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).run();
       // the price data watchdog: told once when prices stop in market hours, once when they are back (the state is
       // saved only after the email went out, so a failed send is tried again on the next run)
+      // (the provider's newest candle on this run is kept for the status page: null when it could not be read)
+      const feed = typeof report.feed === 'number' ? report.feed : null;
+      try { await env.DB.prepare(SETTINGS_SQL.put).bind('feed', JSON.stringify({ at: now(), t: feed })).run(); } catch {}
       try {
         const last = await env.DB.prepare("SELECT MAX(t) AS t FROM bars WHERE tf = '1m'").first('t');
         let st = null; try { st = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('watchdog').first('v')); } catch {}
-        const w = W.check(st, now(), last);
+        const w = W.check(st, now(), last, feed);
         report.watchdog = w.tell ? 'tell ' + w.tell : w.state.down ? 'down' : 'ok';
         if (w.tell && await notify(env, W.notice(w, siteUrl(env)))) await env.DB.prepare(SETTINGS_SQL.put).bind('watchdog', JSON.stringify(w.state)).run();
       } catch (e) { report.watchdog = 'error: ' + (e && e.message); }

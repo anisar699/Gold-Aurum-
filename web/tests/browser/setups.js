@@ -184,6 +184,22 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
     /^ok:Published · levels locked/.test(why.life[0]) && /^ok:Entry filled/.test(why.life[1]) && /^good:TP1 hit · stop to entry.*2,006\.00/.test(why.life[2]) &&
     /^next:TP2.*2,012\.00/.test(why.life[3]) && /^next stop:Stop.*2,000\.00 \(entry\)/.test(why.life[why.life.length - 1]), why.life);
   ok('"Why this setup" stays closed after the panel is rebuilt, once the reader closed it', why.after === false);
+  // audit D05: a finished result recorded live is final; the replay of (corrected) candles cannot replace it, and
+  // replays are labelled and counted apart
+  const fin = await q.evaluate(() => {
+    const done = review.SA.out.intraday.setups.filter(x => x.done && x.fill != null && x.status !== 'SL'), s = done[done.length - 1];
+    if (!s) return { none: true };
+    review.SA.J.intraday[s.id] = Object.assign({}, s, { ev: s.ev.slice(0, 2).concat([{ k: 'SL_HIT', t: s.ev[1].t + 900, p: s.sl }]), status: 'SL', R: -1, done: true, live: true });
+    review.SA.view = 'hist'; review.SA.sel = null; review.SA.html = ''; review.renderSetups();
+    const rows = [...document.querySelectorAll('#saBody .sa-row:not(.off)')], row = rows.find(e => e.dataset.id === s.id), other = rows.find(e => e.dataset.id !== s.id);
+    review.SA.view = 'stats'; review.SA.html = ''; review.renderSetups();
+    const heads = [...document.querySelectorAll('#saBody h3.sa-sth')].map(h => h.textContent), f = review.saFind(s.id);
+    review.SA.view = 'hist'; review.SA.html = ''; review.renderSetups();
+    return { id: s.id, replay: { status: s.status, R: s.R }, row: row && row.textContent, other: other && other.textContent, heads, found: f && { R: f.R, status: f.status, replay: !!f.replay } };
+  });
+  ok('a finished result recorded live is shown even when the replay of the candles says otherwise; replays are labelled, and Stats counts the two apart (audit D05)',
+    !fin.none && fin.replay.R !== -1 && fin.found.R === -1 && fin.found.status === 'SL' && !fin.found.replay && /SL ✗ −1\.0R/.test(fin.row) && /Recorded live/.test(fin.row) &&
+    /Replay/.test(fin.other || '') && fin.heads[0] === 'Recorded live on this device' && fin.heads[1] === 'Replay of the loaded candles', fin);
   for (let k = 0; k < 3; k++) { send('ReceiveTick', tick(3650 + k * 0.2, Date.now() + k)); await q.waitForTimeout(80); }
   await q.waitForFunction(() => document.getElementById('status').dataset.s === 'live');
   const again = await q.evaluate(([F, T]) => {

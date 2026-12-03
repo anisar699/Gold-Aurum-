@@ -5,7 +5,6 @@
 export const SYMBOL = 'XAUUSD';
 export const TFS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
 export const STEP = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
-// rows kept per timeframe: 1m about 3.5 trading days, 1H about 7 months, 1D over 5 years
 // rows kept per timeframe. 5m, 15m, 1h and 4h keep about two years: the archive the setup backtest runs on
 // (biquote serves only its newest 1,000 candles, so history older than the first collection cannot be fetched later)
 export const KEEP = { '1m': 5000, '5m': 150000, '15m': 50000, '30m': 5000, '1h': 13000, '4h': 4000, '1d': 2000 };
@@ -27,13 +26,17 @@ export const SQL = {
   // 1 row per timeframe instead of SNAP_N (D1 Free allows 5 million rows read a day)
   snapSchema: 'CREATE TABLE IF NOT EXISTS snap (tf TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) WITHOUT ROWID',
   snapGet: 'SELECT at, body FROM snap WHERE tf = ?1',
-  snapPut: 'INSERT INTO snap (tf, at, body) VALUES (?1, ?2, ?3) ON CONFLICT (tf) DO UPDATE SET at = excluded.at, body = excluded.body',
+  // a snapshot never replaces one whose newest candle is later (two writers at once, audit R1: the cron run and a
+  // visitor's backfill); ISO times of one format compare as text
+  snapPut: `INSERT INTO snap (tf, at, body) VALUES (?1, ?2, ?3) ON CONFLICT (tf) DO UPDATE SET at = excluded.at, body = excluded.body
+    WHERE COALESCE(json_extract(excluded.body, '$.bars[0].openTime'), '') >= COALESCE(json_extract(snap.body, '$.bars[0].openTime'), '')`,
   newest: 'SELECT t, o, h, l, c, v, open FROM bars WHERE tf = ?1 ORDER BY t DESC LIMIT ?2'
 };
 export const SNAP_N = 1200;
 
-// A biquote OHLC response -> clean rows, oldest first: valid prices, a time on the timeframe's grid, one row
-// per time (a closed candle wins over an open one).
+// A biquote OHLC response -> clean rows, oldest first: valid prices, a time on the timeframe's grid (a whole number
+// of steps since 1970 UTC; the chart applies the same rule, onGrid in web/xau-live.html), one row per time (a closed
+// candle wins over an open one).
 export function parseRows(payload, tf) {
   const step = STEP[tf];
   if (!step || !payload || !Array.isArray(payload.bars)) return [];
@@ -74,6 +77,13 @@ export function rowsToWrite(rows, stored, from) {
 }
 
 // Stored rows (any order) -> biquote's response shape, newest first, as the page expects.
+// is a stored snapshot behind the table's newest row { t, o, h, l, c, open }? (a run that wrote its rows and
+// stopped before the snapshot, audit R1)
+export function snapBehind(body, top) {
+  if (!top) return false;
+  let b = null; try { b = JSON.parse(body).bars[0]; } catch {}
+  return !b || Date.parse(b.openTime) / 1000 !== top.t || +b.close !== top.c || +b.high !== top.h || +b.low !== top.l || !!b.isOpen !== !!top.open;
+}
 export function toBiquote(rows, tf) {
   const bars = rows.slice().sort((a, b) => b.t - a.t).map(r => ({
     openTime: new Date(r.t * 1000).toISOString(), open: r.o, high: r.h, low: r.l, close: r.c, tickVolume: r.v, isOpen: !!r.open

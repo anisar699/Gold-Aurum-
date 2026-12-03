@@ -219,8 +219,8 @@ changed by the demo.
 
 **Changes:**
 - Homepage:
-  - the CTA reads "Explore the demo · recorded candles";
-  - the badge reads "Interactive demo · recorded candles";
+  - the CTA reads "Preview the Terminal", and the FAQ link uses the same words with "recorded candles, no sign-up" next to it;
+  - the badge reads "Preview the Terminal · recorded candles" (on a phone, "Recorded preview", so the phone mockup does not cover it);
   - the frame title, alt text and FAQ say the same.
 - "Where the stops are" is now "potential liquidity inferred from price action". The liquidity card says "estimated …
   zones".

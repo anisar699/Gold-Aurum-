@@ -136,6 +136,23 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('deleting an account removes its sign-in records', db.prepare('SELECT COUNT(*) AS n FROM logins').get().n === 0 && !db.prepare(Au.SQL.byId).get(2));
   }
 
+  // ---- the published backtest result (worker/validation.mjs) ----
+  {
+    const V = await import(path.resolve(__dirname, '../../worker/validation.mjs'));
+    const T = 1.8e9, base = { source: 'csv', label: 'MT5 <b>gold</b>', from: T - 600 * 86400, to: T - 86400, split: T - 200 * 86400, candles: 140000 };
+    const row = (type, mode, n20, n30, exp20, exp30, pass) => ({ type, mode, n20, n30, exp20, exp30, pass });
+    const c = V.cleanValidation({ ...base, rows: [row('A', 'scalp', 260, 251, 0.21, 0.14, false), row('B', 'scalp', 199, 250, 0.3, 0.2, true), row('C', 'intraday', 300, 300, 0.1, -0.01, true), row('D', 'intraday', 300, 300, 0.123456, 0.001, false)] }, T);
+    ok('the pass rule is the Worker\'s own: N >= 200 and average R > 0 at both spreads (the sent "pass" is ignored)',
+      c.value && c.value.rows.map(r => r.pass).join() === 'true,false,false,true' && c.value.rows[3].exp20 === 0.123 && c.value.at === T, c);
+    ok('the label is cleaned of markup', c.value.label === 'MT5 bgold/b');
+    const bad = [{ ...base, source: 'x', rows: [row('A', 'scalp', 1, 1, 0, 0)] }, { ...base, rows: [] }, { ...base, rows: [row('E', 'scalp', 1, 1, 0, 0)] },
+      { ...base, rows: [row('A', 'scalp', 1, 1, 0, 0), row('A', 'scalp', 1, 1, 0, 0)] }, { ...base, rows: [row('A', 'scalp', 1.5, 1, 0, 0)] }, { ...base, rows: [row('A', 'scalp', 1, 1, NaN, 0)] },
+      { ...base, split: T, rows: [row('A', 'scalp', 1, 1, 0, 0)] }, { ...base, to: T + 30 * 86400, rows: [row('A', 'scalp', 1, 1, 0, 0)] }];
+    ok('a bad source, no rows, an unknown type, a repeated row, a fractional N, a non-number, a split outside the range or a future end are refused', bad.every(b => !!V.cleanValidation(b, T).error), bad.map(b => V.cleanValidation(b, T).error));
+    const back = V.parseValidation(JSON.stringify(c.value));
+    ok('a stored result reads back the same (its date kept); damaged text reads as none', JSON.stringify(back) === JSON.stringify(c.value) && V.parseValidation('{bad') === null && V.parseValidation(null) === null);
+  }
+
   // ---- the landing settings (worker/site.mjs) ----
   {
     const Si = await import(path.resolve(__dirname, '../../worker/site.mjs'));

@@ -410,6 +410,16 @@ body.full.idle .handle { display: inline-flex; }
 .sa-tag.g-C { color: var(--muted); }
 .sa-tag.st { color: var(--fg); background: var(--raise); }
 .sa-tag.warn { color: var(--warn); border-color: rgba(255,167,38,.45); }
+.sa-tag.ok { color: #52d3c4; border-color: rgba(82,211,196,.5); }
+.sa-bt { font-size: 12px; display: grid; gap: 8px; }
+.sa-bt h3 { margin: 6px 0 0; font-size: 12px; }
+.sa-bt .caption { margin: 0; }
+.sa-btf { display: grid; gap: 4px; color: var(--sub); font-size: 11.5px; }
+.sa-btf input, .sa-btf select { font: inherit; color: var(--fg); background: var(--raise); border: 1px solid var(--line); border-radius: 4px; padding: 5px 6px; }
+.sa-btt td.pass { color: #52d3c4; font-weight: 600; }
+.sa-btt td.fail { color: var(--warn); }
+.sa-btt td.pass, .sa-btt td.fail { white-space: nowrap; }
+.sa-btt .sa-btd { color: var(--muted); font-size: 10.5px; }
 .sa-card .via { margin: 5px 0 7px; color: var(--muted); font-size: 11.5px; }
 .sa-lv { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; }
 .sa-lv span:nth-child(3n+1) { color: var(--muted); font-family: var(--font-body); }
@@ -420,6 +430,27 @@ body.full.idle .handle { display: inline-flex; }
 .sa-lv .hit { text-decoration: line-through; text-decoration-color: rgba(82,211,196,.6); }
 .sa-size { margin-top: 7px; color: var(--sub); font-size: 11.5px; }
 .sa-size.warn { color: var(--warn); }
+.sa-why { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; font-size: 11.5px; color: var(--sub); line-height: 1.5; }
+.sa-why summary { cursor: pointer; color: var(--gold-soft); font-weight: 600; font-size: 11.5px; }
+.sa-why p { margin: 6px 0; }
+.sa-why h4 { margin: 8px 0 3px; font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.sa-why ul { margin: 0; padding-left: 16px; }
+.sa-why ul.sa-chk { padding: 0; }
+.sa-why .sa-tgt { list-style: none; padding: 0; font-family: var(--font-mono); font-size: 11px; }
+.sa-why .sa-tgt b { color: #52d3c4; font-weight: 600; }
+.sa-why .sa-note { color: var(--muted); font-size: 11px; }
+.sa-life { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); font-size: 11.5px; display: grid; gap: 3px; }
+.sa-life li { position: relative; display: flex; justify-content: space-between; gap: 8px; color: var(--sub); }
+.sa-life li::before { content: ''; position: absolute; left: -17px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--sub); }
+.sa-life li b { font-weight: 600; }
+.sa-life li span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.sa-life li.good::before { background: var(--up); }
+.sa-life li.good b { color: #52d3c4; }
+.sa-life li.bad::before { background: var(--down); }
+.sa-life li.bad b { color: #ff7d7a; }
+.sa-life li.next { opacity: .6; }
+.sa-life li.next::before { background: transparent; border: 1px solid var(--sub); }
+.sa-life li.next.stop b { color: #ff7d7a; }
 .sa-chk { list-style: none; margin: 8px 0 0; padding: 0; font-size: 11.5px; display: grid; gap: 2px; }
 .sa-chk li { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; color: var(--muted); }
 .sa-chk li.ok { color: var(--sub); }
@@ -634,7 +665,7 @@ details.sa-more summary:hover { color: var(--fg); }
               <span class="seg sm" id="saMode" role="group" aria-label="Analyzer mode"><button type="button" data-m="scalp" aria-pressed="false">Scalp</button><button type="button" data-m="intraday" aria-pressed="false">Intraday</button></span></div>
             <div class="sa-first" id="saFirst" hidden><b>Before you use setups:</b> setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are spot mid prices; your broker's prices and spread can differ.<br><button type="button" class="ghost" id="saAck">I understand</button></div>
             <div class="sa-state" id="saState" role="status"></div>
-            <div class="seg sm sa-views" id="saViews" role="group" aria-label="Setup views"><button type="button" data-v="active" aria-pressed="false">Active</button><button type="button" data-v="liq" aria-pressed="false">Liquidity</button><button type="button" data-v="hist" aria-pressed="false">History</button><button type="button" data-v="stats" aria-pressed="false">Stats</button></div>
+            <div class="seg sm sa-views" id="saViews" role="group" aria-label="Setup views"><button type="button" data-v="active" aria-pressed="false">Active</button><button type="button" data-v="liq" aria-pressed="false">Liquidity</button><button type="button" data-v="hist" aria-pressed="false">History</button><button type="button" data-v="stats" aria-pressed="false">Stats</button><button type="button" data-v="bt" aria-pressed="false" id="saBtBtn" hidden>Backtest</button></div>
             <div id="saBody"></div>
           </section>
           <section class="sec">
@@ -2629,6 +2660,181 @@ details.sa-more summary:hover { color: var(--fg); }
     alLines = AL.levels.map(function (x) { return candle.createPriceLine({ price: x.p, color: C.gold, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Alert' }); });
   }
 
+  /* ---------- setup analyzer: backtest (admin) and the published validation ---------- */
+  // The admin runs this chart's own analyzer over a long 5m history (the server's archive or an MT5 export) with
+  // every type on and the default rules, at a $0.20 and a $0.30 spread, split into a development and a holdout
+  // period, the way web/tests/replay/setups.js does. A type passes for a mode when its holdout has at least
+  // BT_MIN_N filled trades with an average R above zero at both spreads (spec 13.3; the Worker checks it again).
+  // The published result tags each setup type Validated or Unvalidated per mode, for every signed-in chart.
+  var BT_MIN_N = 200, BT_SPREADS = [0.20, 0.30];
+  function btAgg(B, sec) {
+    var out = [];
+    B.forEach(function (b) {
+      var t = Math.floor(b.t / sec) * sec, x = out[out.length - 1];
+      if (x && x.t === t) { x.h = Math.max(x.h, b.h); x.l = Math.min(x.l, b.l); x.c = b.c; x.v += b.v; }
+      else out.push({ t: t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, open: false });
+    });
+    return out;
+  }
+  function btSeries(B5) { return { '5m': B5, '15m': btAgg(B5, 900), '1H': btAgg(B5, 3600), '4H': btAgg(B5, 14400), '1D': mergeSundays(B5) }; }
+  // offset in ms of an IANA zone from UTC at an instant (for exports in a broker's server time that follows DST)
+  function btZoneOff(zone, ms) {
+    var f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }), p = {};
+    f.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = x.value; });
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms;
+  }
+  // tz: hours east of UTC ("2"), or an IANA zone ("Europe/Athens"), for times written without a zone
+  function btLocal(ms, tz) {
+    if (!isFinite(ms)) return NaN;   // a header line or a broken date
+    if (!/^[A-Za-z]/.test(tz)) return ms - (+tz || 0) * 3600000;
+    var u = ms - btZoneOff(tz, ms); return ms - btZoneOff(tz, u);
+  }
+  // an MT5 "Export Bars" file (or any time,open,high,low,close[,volume] CSV) -> closed 5m candles, oldest first
+  function btParseCsv(text, tz) {
+    var rows = [];
+    text.split(/\r?\n/).forEach(function (line) {
+      var f = line.trim().split(/[,;\t]/).map(function (x) { return x.trim().replace(/^"|"$/g, ''); });
+      if (f.length < 5) return;
+      var t, k = 1;
+      if (/^\d{4}[.\-/]\d\d[.\-/]\d\d$/.test(f[0]) && /^\d\d:\d\d(:\d\d)?$/.test(f[1])) { t = btLocal(Date.parse(f[0].replace(/[./]/g, '-') + 'T' + f[1] + 'Z'), tz) / 1000; k = 2; }
+      else if (/^\d{9,10}$/.test(f[0])) t = +f[0];
+      else {
+        var iso = f[0].replace(/^(\d{4})\.(\d\d)\.(\d\d)/, '$1-$2-$3').replace(' ', 'T');
+        t = /(Z|[+-]\d\d:?\d\d)$/.test(iso) ? Date.parse(iso) / 1000 : btLocal(Date.parse(iso + 'Z'), tz) / 1000;
+      }
+      var o = +f[k], h = +f[k + 1], l = +f[k + 2], c = +f[k + 3];
+      if (!isFinite(t) || !(o > 0 && h >= Math.max(o, c, l) && l > 0 && l <= Math.min(o, c, h))) return;
+      rows.push({ t: Math.round(t), o: o, h: h, l: l, c: c, v: 0, open: false });
+    });
+    rows.sort(function (a, b) { return a.t - b.t; });
+    return rows.filter(function (r, i) { return !i || r.t !== rows[i - 1].t; });
+  }
+  // one row of results: N filled trades, share reaching TP1, average R, profit factor, maximum drawdown in R
+  function btSum(tr) {
+    var n = tr.length, sum = 0, win = 0, loss = 0, eq = 0, peak = 0, dd = 0, tp1 = 0;
+    tr.forEach(function (s) { sum += s.R; if (s.R > 0) win += s.R; else loss -= s.R; if (s.tp1) tp1++; eq += s.R; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); });
+    return { n: n, tp1: n ? tp1 / n : 0, avg: n ? sum / n : 0, pf: loss ? win / loss : win ? Infinity : 0, dd: dd };
+  }
+  // the four runs (two spreads x two modes) one at a time, so the page can show progress in between
+  function btRun(series, split, step) {
+    var jobs = [], res = {};
+    BT_SPREADS.forEach(function (sp) { ['scalp', 'intraday'].forEach(function (id) { jobs.push([sp, id]); }); });
+    return jobs.reduce(function (p, j, q) {
+      return p.then(function () {
+        step(q, jobs.length, j);
+        return new Promise(function (ok) { setTimeout(ok, 30); });
+      }).then(function () {
+        var m = saMode(j[1]), set = Object.assign(saDefaults(), { spread: j[0], types: { A: true, B: true, C: true, D: true } });
+        var out = saRun({ m: m, B: series[m.ex], L: series[m.liq], X: series[m.bias], H1: series['1H'], H4: series['4H'], D: series['1D'], set: set, zc: {} });
+        ['A', 'B', 'C', 'D'].forEach(function (ty) {
+          var tr = out.setups.filter(function (s) { return s.type === ty && s.done && s.fill != null; }).sort(function (a, b) { return a.t - b.t; });
+          var key = ty + '|' + j[1], r = res[key] || (res[key] = { type: ty, mode: j[1], dev: {}, hold: {} });
+          r.dev[j[0]] = btSum(tr.filter(function (s) { return s.t < split; }));
+          r.hold[j[0]] = btSum(tr.filter(function (s) { return s.t >= split; }));
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      return Object.keys(res).map(function (k) {
+        var r = res[k], a = r.hold[0.2], b = r.hold[0.3];
+        r.pass = a.n >= BT_MIN_N && b.n >= BT_MIN_N && a.avg > 0 && b.avg > 0;
+        return r;
+      });
+    });
+  }
+  // the server's 5m archive, newest page first (5000 candles a page)
+  function btStored(progress) {
+    var all = [];
+    function page(before, k) {
+      return getJSON('/api/admin/bars?tf=5m' + (before ? '&before=' + before : ''), 20000).then(function (j) {
+        var rows = (j && j.rows) || [];
+        rows.forEach(function (r) { all.push({ t: r[0], o: r[1], h: r[2], l: r[3], c: r[4], v: 0, open: false }); });
+        progress(all.length);
+        return rows.length === 5000 && k < 60 ? page(rows[rows.length - 1][0], k + 1) : null;
+      });
+    }
+    return page(0, 0).then(function () { return all.sort(function (a, b) { return a.t - b.t; }); });
+  }
+  // the published validation (from the page's meta data) for a setup type in a mode
+  var SA_VAL = (function () {
+    try { var m = document.querySelector('meta[name="aurum-site"]'), v = m && JSON.parse(m.getAttribute('content')).validation; return v && Array.isArray(v.rows) ? v : null; } catch (e) { return null; }
+  })();
+  function saVal(type, mode) { return SA_VAL ? SA_VAL.rows.find(function (r) { return r.type === type && r.mode === mode; }) || null : null; }
+  function saValTypes() { var o = {}; if (SA_VAL) SA_VAL.rows.forEach(function (r) { if (r.pass) o[r.type] = true; }); return o; }
+  function btDate(t) { return new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
+  function saValTag(s) {
+    var r = saVal(s.type, s.mode), range = SA_VAL ? ' (holdout ' + btDate(SA_VAL.split) + ' – ' + btDate(SA_VAL.to) + ')' : '';
+    if (r && r.pass) return '<span class="sa-tag ok" title="' + esc('Passed the backtest' + range + ': ' + r.n30 + ' trades, average ' + (r.exp30 >= 0 ? '+' : '') + r.exp30.toFixed(2) + 'R after a $0.30 spread. Past results do not promise future ones.') + '">Validated</span>';
+    return '<span class="sa-tag" title="' + esc(r ? 'Did not pass the backtest' + range + ': ' + r.n30 + ' trades, average ' + (r.exp30 >= 0 ? '+' : '') + r.exp30.toFixed(2) + 'R after a $0.30 spread' : 'This setup type has not passed a backtest yet') + '">Unvalidated</span>';
+  }
+  function btFmtR(x) { return (x >= 0 ? '+' : '') + x.toFixed(2); }
+  function btView() {
+    var b = SA.bt, h = '<div class="sa-bt">';
+    h += '<p class="caption">Runs this chart\'s analyzer over a long 5m history with every setup type on and the default rules (market entry, ' + saDefaults().split.join('/') + ' split, breakeven after TP1, grade B or better), at a $0.20 and a $0.30 spread. A type passes for a mode when its holdout period has at least ' + BT_MIN_N + ' filled trades and an average R above zero at both spreads. Only admins see this view; customers see the published result as a Validated or Unvalidated tag.</p>';
+    h += '<div class="seg sm" role="group" aria-label="Candles"><button type="button" data-bt-src="stored" aria-pressed="' + (b.src === 'stored') + '">Stored candles</button><button type="button" data-bt-src="csv" aria-pressed="' + (b.src === 'csv') + '">MT5 file</button></div>';
+    if (b.src === 'csv') h += '<label class="sa-btf">MT5 export, XAUUSD M5 (.csv)<input type="file" accept=".csv,.txt,text/csv" data-bt="file"></label>' + (b.fileName ? '<div class="caption">Chosen: ' + esc(b.fileName) + '</div>' : '') +
+      '<label class="sa-btf">Times in the file are in<select data-bt="tz">' + [['0', 'UTC'], ['2', 'UTC+2 (fixed)'], ['3', 'UTC+3 (fixed)'], ['Europe/Athens', 'Broker server time (UTC+2, +3 in summer)']].map(function (o) { return '<option value="' + o[0] + '"' + (b.tz === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<p class="caption">In MetaTrader 5: View → Symbols (Ctrl+U) → Bars, choose XAUUSD and M5, set the dates (two years or more), Request, then Export Bars. Most brokers\' server time is UTC+2, UTC+3 in summer.</p>';
+    else h += '<p class="caption">The 5m candles this site has stored (they build up from the day collection began, about two years are kept). A few months are not enough for ' + BT_MIN_N + ' trades per type; use an MT5 file for a real test.</p>';
+    h += '<label class="sa-btf">Holdout starts<input type="date" data-bt="split" value="' + esc(b.split) + '"></label><p class="caption">Empty: the last 30% of the candles. Rules were tuned before the holdout, so only its numbers decide.</p>';
+    h += '<button type="button" class="ghost" data-bt-act="run"' + (b.busy ? ' disabled' : '') + '>' + (b.busy ? 'Running…' : 'Run backtest') + '</button>';
+    if (b.msg) h += '<div class="sa-state' + (b.err ? ' warn' : '') + '">' + esc(b.msg) + '</div>';
+    var r = b.res;
+    if (r) {
+      h += '<h3>' + esc(r.label) + '</h3><p class="caption">' + r.candles + ' candles · ' + btDate(r.from) + ' – ' + btDate(r.to) + ' · holdout from ' + btDate(r.split) + '</p>';
+      h += '<div class="tbl-wrap"><table class="sa-btt"><thead><tr><th>Holdout · type · mode</th><th class="r">N</th><th class="r">R $0.20</th><th class="r">R $0.30</th><th>Verdict</th></tr></thead><tbody>' +
+        r.rows.map(function (x) {
+          var a = x.hold[0.2], c = x.hold[0.3], d = x.dev[0.3];
+          return '<tr><td>' + SA_TYPES[x.type] + ' · ' + saMode(x.mode).name + '<br><span class="sa-btd">TP1 ' + Math.round(c.tp1 * 100) + '% · PF ' + (isFinite(c.pf) ? c.pf.toFixed(2) : '∞') + ' · DD ' + c.dd.toFixed(1) + 'R · dev ' + d.n + ', ' + btFmtR(d.avg) + 'R</span></td>' +
+            '<td class="r num">' + c.n + '</td><td class="r num">' + btFmtR(a.avg) + '</td><td class="r num">' + btFmtR(c.avg) + '</td><td class="' + (x.pass ? 'pass' : 'fail') + '">' +
+            (x.pass ? 'Passes' : c.n < BT_MIN_N || a.n < BT_MIN_N ? 'Too few trades' : 'Loses after spread') + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+      h += '<p class="caption">N and R: holdout trades and their average R after each spread; these decide. Under each type, at $0.30: share reaching TP1, profit factor, deepest drawdown, and the development period\'s N and R. Past results do not promise future ones.</p>';
+      h += '<button type="button" class="ghost" data-bt-act="publish"' + (b.busy ? ' disabled' : '') + '>Publish this result</button> <span class="caption">Charts then tag passing types Validated and switch them on for customers who have not chosen their own types.</span>';
+    }
+    h += '<h3>Published now</h3>' + (SA_VAL ? '<p class="caption">' + esc(SA_VAL.label || (SA_VAL.source === 'csv' ? 'MT5 file' : 'Stored candles')) + ', published ' + btDate(SA_VAL.at) + ' · holdout ' + btDate(SA_VAL.split) + ' – ' + btDate(SA_VAL.to) + ' · passing: ' +
+      (SA_VAL.rows.filter(function (x) { return x.pass; }).map(function (x) { return SA_TYPES[x.type] + ' (' + saMode(x.mode).name + ')'; }).join(', ') || 'none') + '</p><button type="button" class="ghost" data-bt-act="clear">Withdraw it</button>'
+      : '<p class="caption">Nothing published: every type shows Unvalidated and is off until a customer turns it on.</p>');
+    return h + '</div>';
+  }
+  function btSet(fn) { fn(SA.bt); SA.html = ''; renderSetups(); }
+  function btStart() {
+    var b = SA.bt;
+    if (b.busy) return;
+    if (b.src === 'csv' && !b.file) { btSet(function (x) { x.msg = 'Choose the MT5 file first.'; x.err = true; }); return; }
+    btSet(function (x) { x.busy = true; x.err = false; x.res = null; x.msg = b.src === 'csv' ? 'Reading the file…' : 'Loading stored candles…'; });
+    var load = b.src === 'csv'
+      ? b.file.text().then(function (t) { return btParseCsv(t, b.tz); })
+      : btStored(function (n) { b.msg = 'Loading stored candles… ' + n; SA.html = ''; renderSetups(); });
+    var B5, split;
+    load.then(function (rows) {
+      B5 = rows;
+      if (B5.length < 2000) throw new Error('Only ' + B5.length + ' 5m candles: at least 2,000 are needed, and a real test needs about two years.');
+      split = b.split ? Date.parse(b.split + 'T00:00:00Z') / 1000 : B5[Math.floor(B5.length * 0.7)].t;
+      if (!(split > B5[0].t && split < B5[B5.length - 1].t)) throw new Error('The holdout date is outside the candles (' + btDate(B5[0].t) + ' – ' + btDate(B5[B5.length - 1].t) + ').');
+      return btRun(btSeries(B5), split, function (q, n, j) { b.msg = 'Running ' + (q + 1) + ' of ' + n + ': ' + saMode(j[1]).name + ' at $' + j[0].toFixed(2) + ' spread (' + B5.length + ' candles)…'; SA.html = ''; renderSetups(); });
+    }).then(function (rows) {
+      btSet(function (x) {
+        x.busy = false; x.msg = ''; x.res = { label: b.src === 'csv' ? 'MT5 file ' + (b.fileName || '') : 'Stored candles', source: b.src, candles: B5.length, from: B5[0].t, to: B5[B5.length - 1].t, split: split, rows: rows };
+      });
+    }).catch(function (e) { btSet(function (x) { x.busy = false; x.err = true; x.msg = (e && e.message) || 'The backtest failed.'; }); });
+  }
+  function btSend(method, body) {
+    return fetch('/api/admin/validation', { method: method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status); return j.validation; }); });
+  }
+  function btPublish() {
+    var r = SA.bt.res; if (!r || SA.bt.busy) return;
+    var body = { source: r.source, label: r.label, from: r.from, to: r.to, split: r.split, candles: r.candles,
+      rows: r.rows.map(function (x) { return { type: x.type, mode: x.mode, n20: x.hold[0.2].n, n30: x.hold[0.3].n, exp20: x.hold[0.2].avg, exp30: x.hold[0.3].avg }; }) };
+    btSet(function (x) { x.busy = true; x.msg = 'Publishing…'; x.err = false; });
+    btSend('POST', body).then(function (v) { SA_VAL = v; btSet(function (x) { x.busy = false; x.msg = 'Published. Charts pick it up within a minute (on their next load).'; }); },
+      function (e) { btSet(function (x) { x.busy = false; x.err = true; x.msg = 'Not published: ' + e.message; }); });
+  }
+  function btClear() {
+    if (SA.bt.busy || !confirm('Withdraw the published backtest? Every type will show Unvalidated again.')) return;
+    btSend('DELETE').then(function () { SA_VAL = null; btSet(function (x) { x.msg = 'Withdrawn.'; x.err = false; }); }, function (e) { btSet(function (x) { x.err = true; x.msg = 'Not withdrawn: ' + e.message; }); });
+  }
+
   /* ================= setup analyzer: on the page ================= */
   // settings, the journal of decisions made while the page was live, alert watermarks and what is on screen
   function saLoadSet() {
@@ -2646,7 +2852,8 @@ details.sa-more summary:hover { color: var(--fg); }
     if (!(o.lotStep > 0)) o.lotStep = d.lotStep;
     if (!(o.contract > 0)) o.contract = d.contract;
     // settings saved before types became opt-in (no version) do not carry a choice of types: use the defaults
-    if (v.ver !== 2) { o.types = {}; o.alerts = {}; Object.keys(d.types).forEach(function (t) { o.types[t] = d.types[t]; }); Object.keys(d.alerts).forEach(function (t) { o.alerts[t] = d.alerts[t]; }); }
+    // a reader who has not chosen types gets the ones the published backtest passed (none until one is published)
+    if (v.ver !== 2) { var vt = saValTypes(); o.types = {}; o.alerts = {}; Object.keys(d.types).forEach(function (t) { o.types[t] = d.types[t] || !!vt[t]; }); Object.keys(d.alerts).forEach(function (t) { o.alerts[t] = d.alerts[t]; }); }
     o.ver = 2;
     return o;
   }
@@ -2685,8 +2892,12 @@ details.sa-more summary:hover { color: var(--fg); }
     return J;
   }
   var SA = { set: saLoadSet(), mode: load('saMode', 'scalp') === 'intraday' ? 'intraday' : 'scalp', out: {}, key: {}, zc: {}, J: saLoadJournal(),
-    wm: loadObj('saWm'), boot: Date.now() / 1000, hide: [], sel: null, hl: null, hits: [], rev: 0, html: '', jTimer: null };
-  SA.view = ['active', 'liq', 'hist', 'stats'].indexOf(load('saView', 'active')) >= 0 ? load('saView', 'active') : 'active';
+    wm: loadObj('saWm'), boot: Date.now() / 1000, hide: [], sel: null, hl: null, hits: [], rev: 0, html: '', jTimer: null, why: {} };
+  // the Backtest view is the admin's only
+  var SA_ADMIN = !!(ACCOUNT && ACCOUNT.role === 'admin');
+  SA.bt = { src: 'stored', tz: 'Europe/Athens', split: '', busy: false, msg: '', err: false, res: null, file: null, fileName: '' };
+  SA.view = ['active', 'liq', 'hist', 'stats'].concat(SA_ADMIN ? ['bt'] : []).indexOf(load('saView', 'active')) >= 0 ? load('saView', 'active') : 'active';
+  if (SA_ADMIN) $('saBtBtn').hidden = false;
   SA.allCand = false;
   SA.hide = (function () { var v = load('saHide', []); return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }).slice(-100) : []; })();
   function saSave() { store('sa', SA.set); SA.rev++; subCandles(); }
@@ -2951,13 +3162,52 @@ details.sa-more summary:hover { color: var(--fg); }
     });
     return parts.join(' · ') + ' · all targets +$' + fmt(sum);
   }
+  // why the analyzer published a setup, in plain words: what price did, what would prove it wrong, what each target
+  // is, and what the grade means (a checklist, not a chance of winning). Old journal records lack some fields.
+  function saWhy(s) {
+    var L = s.d > 0, up = L ? 'above' : 'below', via = esc(s.via || ''), m = saMode(s.mode), cfg = s.cfg || { pend: m.pend, hold: m.hold, be: SA.set.be };
+    var what = s.type === 'A' ? 'Price ran the ' + (L ? 'sell-side' : 'buy-side') + ' liquidity (' + via.replace(/^(SSL|BSL) · /, '') + '), closed back ' + up + ' it, and a candle then closed ' + up + ' the sweep candle: the ' + (L ? 'sellers' : 'buyers') + ' who broke out are trapped.'
+      : s.type === 'B' ? 'Price closed ' + up + ' the level (' + via + ') with force, came back to test it and held: the old ' + (L ? 'resistance' : 'support') + ' now acts as ' + (L ? 'support' : 'resistance') + '.'
+      : s.type === 'C' ? 'Price went into the ' + via + ' zone and closed back ' + up + ' it with a ' + (L ? 'bullish' : 'bearish') + ' candle: the higher-timeframe zone held.'
+      : 'After a sweep or a break, price left a fair value gap (' + via.replace(/^FVG /, '') + '); a limit order waits in its middle for a pullback.';
+    var wrong = [];
+    if (s.limit) wrong.push('Cancelled (Invalidated) if price reaches the stop ' + saPx(s.sl) + ' before the entry fills, or Expired if it does not fill within ' + cfg.pend + ' ' + s.tf + ' candles.');
+    wrong.push('Wrong if a ' + s.tf + ' candle trades to the stop ' + saPx(s.sl) + (L ? ' (bid)' : ' (ask)') + '.');
+    if (cfg.be) wrong.push('After TP1 the stop moves to the entry ' + saPx(s.entry) + ' (breakeven).');
+    wrong.push('Still open after ' + cfg.hold + ' candles: closed at the market (Timeout).');
+    var tg = s.tps.map(function (p, k) { return '<li><b>TP' + (k + 1) + '</b> ' + saPx(p) + ' · ' + esc(s.tpn && s.tpn[k] ? s.tpn[k] : 'R-target') + '</li>'; }).join('');
+    var h = '<p>' + what + '</p><h4>What cancels it</h4><ul>' + wrong.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' +
+      '<h4>Targets</h4><ul class="sa-tgt">' + tg + '</ul>';
+    if (s.checks) h += '<h4>Checklist · ' + s.score + '/100 = grade ' + esc(s.grade) + '</h4><ul class="sa-chk">' + s.checks.map(function (c) { return '<li class="' + (c[2] ? 'ok' : '') + '"><i>' + (c[2] ? '✓' : '✗') + '</i><span>' + esc(c[0]) + '</span><span>' + (c[2] ? c[1] : 0) + '/' + c[1] + '</span></li>'; }).join('') + '</ul>' +
+      '<p class="sa-note">The grade counts how many conditions line up (A 75+, B 60–74, C below 60). It is not the chance of winning.</p>';
+    var open = SA.why[s.id] != null ? SA.why[s.id] : !s.done;
+    return '<details class="sa-why" data-why="' + esc(s.id) + '"' + (open ? ' open' : '') + '><summary>Why this setup</summary>' + h + '</details>';
+  }
+  // the setup's life so far, step by step with times and prices, then what comes next while it is open. Entry, stop
+  // and targets never move after publishing; a failed idea stays in the list as Invalidated or Expired.
+  function saLife(s) {
+    var cfg = s.cfg || { be: SA.set.be, split: SA.set.split }, hit = 0, li = [];
+    s.ev.forEach(function (e) {
+      var lab = e.k === 'CREATED' ? 'Published · levels locked' : e.k === 'TP_HIT' ? 'TP' + e.n + ' hit' + (e.n === 1 && cfg.be ? ' · stop to entry' : '') : SA_EV[e.k] || e.k;
+      if (e.k === 'TP_HIT') hit = Math.max(hit, e.n);
+      var bad = /SL_HIT|INVALIDATED|EXPIRED/.test(e.k), good = e.k === 'TP_HIT';
+      li.push('<li class="' + (bad ? 'bad' : good ? 'good' : 'ok') + '"><b>' + lab + (e.amb ? ' (ambiguous)' : '') + (e.gap ? ' (gap)' : '') + '</b><span>' + dayTime(e.t * 1000) + ' · ' + saPx(e.p) + '</span></li>');
+    });
+    if (!s.done) {
+      if (s.status === 'PENDING') li.push('<li class="next"><b>Waiting for the entry</b><span>' + saPx(s.entry) + '</span></li>');
+      var sp = cfg.split || [50, 30, 20];
+      s.tps.forEach(function (p, k) { if (k + 1 > hit && sp[k] > 0) li.push('<li class="next"><b>TP' + (k + 1) + '</b><span>' + saPx(p) + '</span></li>'); });
+      li.push('<li class="next stop"><b>Stop</b><span>' + saPx(hit && cfg.be ? s.entry : s.sl) + (hit && cfg.be ? ' (entry)' : '') + '</span></li>');
+    } else li.push('<li class="end ' + (saWin(s) ? 'good' : s.R < 0 ? 'bad' : '') + '"><b>Closed</b><span>' + esc(saBadge(s)) + '</span></li>');
+    return '<ol class="sa-life">' + li.join('') + '</ol>';
+  }
   function saCard(s) {
     var m = saMode(s.mode), R = Math.abs(s.entry - s.sl), z = saSize(s.entry, s.sl, SA.set), hit = {}, now = Date.now() / 1000;
     s.ev.forEach(function (e) { if (e.k === 'TP_HIT') hit[e.n] = 1; });
     var h = '<article class="sa-card ' + (s.d > 0 ? 'long' : 'short') + (s.done ? ' done' : '') + (SA.sel === s.id ? ' sel' : '') + '" data-id="' + esc(s.id) + '">';
     h += '<header><span class="dir">' + saDir(s.d) + '</span><span class="ty">' + SA_TYPES[s.type] + '</span><span class="sa-tag g-' + s.grade + '" title="Checklist score ' + s.score + '/100">' + s.grade + ' · ' + s.score + '</span>' +
       '<span class="sa-tag st">' + (SA_ST[s.status] || s.status) + '</span><span class="sa-tag">' + s.tf + '</span>' + (s.conflict ? '<span class="sa-tag warn" title="An opposite setup was active when this one appeared">Conflict</span>' : '') +
-      (s.type === 'D' ? '<span class="sa-tag warn">Experimental</span>' : '') + '<span class="sa-tag" title="No setup type has passed the holdout validation yet">Unvalidated</span></header>';
+      (s.type === 'D' ? '<span class="sa-tag warn">Experimental</span>' : '') + saValTag(s) + '</header>';
     h += '<div class="via">' + esc(s.via || '') + (s.amb ? ' · stop and target in one candle: counted as the stop (ambiguous)' : '') + '</div>';
     h += '<div class="sa-lv"><span>Entry' + (s.limit ? ' (limit)' : '') + '</span><span class="e">' + saPx(s.entry) + '</span><span></span>' +
       '<span>Stop</span><span class="sl">' + saPx(s.sl) + '</span><span>−1R · $' + fmt(R, 2) + '</span>';
@@ -2965,7 +3215,7 @@ details.sa-more summary:hover { color: var(--fg); }
     h += '</div>';
     h += z.below ? '<div class="sa-size warn">SL too wide for this risk: the minimum lot (' + SA.set.minLot + ') exceeds your $' + fmt(z.riskUsd) + ' risk.</div>'
       : '<div class="sa-size">' + saLots(z.lots) + ' lot · risk $' + fmt(z.atRisk) + ' · ' + saTranches(s, z.lots) + '</div>';
-    if (s.checks) h += '<ul class="sa-chk">' + s.checks.map(function (c) { return '<li class="' + (c[2] ? 'ok' : '') + '"><i>' + (c[2] ? '✓' : '✗') + '</i><span>' + esc(c[0]) + '</span><span>' + (c[2] ? c[1] : 0) + '/' + c[1] + '</span></li>'; }).join('') + '</ul>';
+    h += saLife(s) + saWhy(s);
     var tm = 'Signal ' + dayTime(s.t * 1000) + ' (<span data-ago="' + s.t + '"></span>)';
     if (!s.done && s.status === 'PENDING') tm += ' · expires in <span data-until="' + (s.t + m.pend * m.sec) + '"></span>';
     else if (!s.done) { var fe = s.ev.find(function (e) { return e.k === 'FILLED'; }); if (fe) tm += ' · max hold ends in <span data-until="' + (fe.t + m.hold * m.sec) + '"></span>'; }
@@ -2994,7 +3244,10 @@ details.sa-more summary:hover { color: var(--fg); }
       if (SA.sel) { var sel = saFind(SA.sel); if (sel && act.indexOf(sel) < 0 && sel.mode === SA.mode && !sel.rej) act.unshift(sel); }
       h = act.map(saCard).join('');
       var anyType = ['A', 'B', 'C', 'D'].some(function (t) { return SA.set.types[t]; });
-      if (!anyType) h = '<div class="sa-first"><b>Setup types are off.</b> No type has passed the holdout validation yet (see the Stats view and docs/VERIFICATION.md), so each one is opt-in. The liquidity map works without them.<br><button type="button" class="ghost" data-act="types-on">Turn on A, B and C (unvalidated)</button></div>' + h;
+      var vt = Object.keys(saValTypes());
+      if (!anyType) h = '<div class="sa-first"><b>Setup types are off.</b> ' + (vt.length ? 'The published backtest passed ' + vt.map(function (t) { return SA_TYPES[t]; }).join(', ') + '; the other types have not passed one,'
+        : 'No type has passed a backtest yet,') + ' so each one is opt-in. The liquidity map works without them.<br>' +
+        (vt.length ? '<button type="button" class="ghost" data-act="types-val">Turn on the validated types</button> ' : '') + '<button type="button" class="ghost" data-act="types-on">Turn on A, B and C' + (vt.length ? '' : ' (unvalidated)') + '</button></div>' + h;
       else if (!act.length) {
         var lr = out.rejected[out.rejected.length - 1], ls = out.setups[out.setups.length - 1];
         h = '<div class="empty">No active ' + m.name.toLowerCase() + ' setup.' + (ls ? ' Last setup ' + dayTime(ls.t * 1000) + ': ' + SA_TYPES[ls.type] + ', ' + esc(saBadge(ls)) + '.' : '') +
@@ -3032,6 +3285,8 @@ details.sa-more summary:hover { color: var(--fg); }
           '</span><span class="d sa-out' + cls + '">' + (s.rej ? 'Rejected' : s.done ? esc(saBadge(s)) : (SA_ST[s.status] || s.status)) + '</span><span class="m">' + dayTime(s.t * 1000) + ' · ' + s.tf +
           (s.rej ? ' · ' + esc(s.rej) : ' · SL ' + fmt(s.sl) + ' · TP1 ' + fmt(s.tps[0])) + '</span></button>';
       }).join('') + '</div>' : '<div class="empty">No setups yet in the loaded candles.</div>';
+    } else if (SA.view === 'bt' && SA_ADMIN) {
+      h = btView();
     } else {
       var stats = saStats(saAll('scalp').concat(saAll('intraday')).filter(function (s) { return !s.rej; }));
       h = stats.length ? '<div class="tbl-wrap"><table><thead><tr><th>Type · mode · session</th><th class="r">N</th><th class="r">TP1</th><th class="r">Avg R</th><th class="r">PF</th><th class="r">Max L</th></tr></thead><tbody>' +
@@ -3136,11 +3391,27 @@ details.sa-more summary:hover { color: var(--fg); }
     SA.view = b.dataset.v; store('saView', SA.view); SA.html = ''; renderSetups();
   });
   $('saAck').addEventListener('click', function () { store('saAck', true); renderSetups(); });
-  $('saBody').addEventListener('change', function (e) { if (e.target.id === 'saAllCand') { SA.allCand = e.target.checked; SA.html = ''; renderSetups(); } });
+  $('saBody').addEventListener('change', function (e) {
+    var el = e.target, k = el.dataset && el.dataset.bt;
+    if (el.id === 'saAllCand') { SA.allCand = el.checked; SA.html = ''; renderSetups(); return; }
+    if (k === 'file') { var f = el.files && el.files[0]; btSet(function (x) { x.file = f || null; x.fileName = f ? f.name : ''; x.res = null; x.msg = ''; }); }
+    else if (k === 'tz') SA.bt.tz = el.value;
+    else if (k === 'split') SA.bt.split = /^\d{4}-\d\d-\d\d$/.test(el.value) ? el.value : '';
+  });
+  // the "Why this setup" panel stays open or closed as the reader left it when the list is rebuilt
+  $('saBody').addEventListener('toggle', function (e) { var d = e.target; if (d && d.dataset && d.dataset.why) SA.why[d.dataset.why] = d.open; }, true);
   $('saBody').addEventListener('click', function (e) {
-    if (e.target.closest('.sa-allc')) return;
+    if (e.target.closest('.sa-allc') || e.target.closest('.sa-why')) return;
+    var bb = e.target.closest('[data-bt-act],[data-bt-src]');
+    if (bb) {
+      if (bb.dataset.btSrc) btSet(function (x) { if (!x.busy) { x.src = bb.dataset.btSrc; x.res = null; x.msg = ''; } });
+      else if (bb.dataset.btAct === 'run') btStart();
+      else if (bb.dataset.btAct === 'publish') btPublish();
+      else if (bb.dataset.btAct === 'clear') btClear();
+      return;
+    }
     var a = e.target.closest('[data-act]'), card = e.target.closest('[data-id]'), pool = e.target.closest('[data-pool]');
-    if (a && card && a.dataset.act !== 'types-on') {
+    if (a && card && a.dataset.act !== 'types-on' && a.dataset.act !== 'types-val') {
       var id = card.dataset.id;
       if (a.dataset.act === 'show') saShow(id);
       else if (a.dataset.act === 'copy') saCopy(id);
@@ -3148,6 +3419,7 @@ details.sa-more summary:hover { color: var(--fg); }
       return;
     }
     if (pool) { SA.hl = SA.hl === pool.dataset.pool ? null : pool.dataset.pool; SA.html = ''; renderSetups(); overlay.refresh(); return; }
+    if (a && a.dataset.act === 'types-val') { var vt = saValTypes(); Object.keys(vt).forEach(function (t) { SA.set.types[t] = true; }); saSave(); saFillForm(); saTick(); SA.html = ''; renderSetups(); return; }
     if (a && a.dataset.act === 'types-on') { SA.set.types.A = SA.set.types.B = SA.set.types.C = true; saSave(); saFillForm(); saTick(); SA.html = ''; renderSetups(); return; }
     if (card && SA.view === 'hist') saSelect(card.dataset.id);
   });

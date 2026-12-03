@@ -6,7 +6,9 @@ export const SYMBOL = 'XAUUSD';
 export const TFS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
 export const STEP = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
 // rows kept per timeframe: 1m about 3.5 trading days, 1H about 7 months, 1D over 5 years
-export const KEEP = { '1m': 5000, '5m': 5000, '15m': 5000, '30m': 5000, '1h': 5000, '4h': 3000, '1d': 2000 };
+// rows kept per timeframe. 5m, 15m, 1h and 4h keep about two years: the archive the setup backtest runs on
+// (biquote serves only its newest 1,000 candles, so history older than the first collection cannot be fetched later)
+export const KEEP = { '1m': 5000, '5m': 150000, '15m': 50000, '30m': 5000, '1h': 13000, '4h': 4000, '1d': 2000 };
 
 // SQL for D1 (SQLite), kept here so the Node tests run the same statements against SQLite
 export const SQL = {

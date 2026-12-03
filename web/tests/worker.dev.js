@@ -229,6 +229,21 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('the admin sets the support email and plans (a bad address is refused, a WhatsApp number is no longer kept); a user cannot', bad.status === 400 && site.json.ok &&
       site.json.site.support === 'help@example.com' && !('whatsapp' in site.json.site) &&
       (await get('/api/admin/settings', A)).json.site.plans[0].name === 'Monthly' && (await get('/api/admin/settings', T1)).status === 403);
+    // ---- the setup backtest: the stored candles and the published result (admin only) ----
+    const bars = await get('/api/admin/bars?tf=5m', A);
+    ok('the stored candle archive is the admin\'s only, newest first, closed candles only', bars.status === 200 && Array.isArray(bars.json.rows) && (await get('/api/admin/bars?tf=5m', T1)).status === 403 &&
+      (await get('/api/admin/bars?tf=7m', A)).status === 400 && bars.json.rows.every((r, i, a) => r.length === 5 && (!i || a[i - 1][0] > r[0])), { n: bars.json.rows && bars.json.rows.length });
+    const vt = Math.floor(Date.now() / 1000), vbody = { source: 'stored', label: 'Stored candles', from: vt - 400 * 86400, to: vt - 3600, split: vt - 120 * 86400, candles: 90000,
+      rows: [{ type: 'A', mode: 'scalp', n20: 240, n30: 230, exp20: 0.2, exp30: 0.1, pass: false }, { type: 'B', mode: 'scalp', n20: 50, n30: 50, exp20: 0.5, exp30: 0.4, pass: true }] };
+    const vbad = await post('/api/admin/validation', { ...vbody, rows: [] }, A), vuser = await post('/api/admin/validation', vbody, T1);
+    const vok = await post('/api/admin/validation', vbody, A);
+    ok('the admin publishes a backtest result; the Worker decides pass (A: 230 trades, +0.1R) and fail (B: 50 trades); a bad one and a customer are refused',
+      vok.json.ok && vok.json.validation.rows.map(r => r.pass).join() === 'true,false' && vbad.status === 400 && vuser.status === 403 && (await get('/api/admin/validation', A)).json.validation.rows.length === 2, vok.json);
+    const appMeta = /<meta name="aurum-site" content="([^"]*)">/.exec((await get('/', T1)).text), appSite = appMeta && JSON.parse(appMeta[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
+    ok('a signed-in chart gets the published result in its page data', appSite && appSite.validation && appSite.validation.rows[0].type === 'A' && appSite.validation.rows[0].pass === true, appSite);
+    const vdel = await get('/api/admin/validation', A, { method: 'DELETE' });
+    ok('the admin can withdraw it', vdel.json.ok && (await get('/api/admin/validation', A)).json.validation === null);
+
     await wait(61000);   // the landing page's settings are cached for a minute per isolate
     const land = (await get('/')).text, meta = /<meta name="aurum-site" content="([^"]*)">/.exec(land);
     const siteMeta = meta && JSON.parse(meta[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));

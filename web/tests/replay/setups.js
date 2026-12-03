@@ -27,6 +27,7 @@ function zoneOffset(zone, ms) {
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms;
 }
 function localToUtc(ms, zone, fixed) {
+  if (!Number.isFinite(ms)) return NaN;   // a header line (MT5 writes <DATE> <TIME> …) or a broken date
   if (!zone) return ms - fixed * 1000;
   let utc = ms - zoneOffset(zone, ms);
   utc = ms - zoneOffset(zone, utc);   // second pass settles the hour around a daylight-saving change

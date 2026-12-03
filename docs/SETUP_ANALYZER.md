@@ -125,14 +125,47 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
 | Spread "recorded at signal time" | Setups record the **assumed spread** setting (default $0.25) so a replay of the same candles always gives the same levels; the live spread is checked against the limit when the newest candle is decided, and that decision is frozen in the journal. |
 | Version bump to 3.3.0 | The web chart has no version number; the change is in this repository's history. |
 
-## Validation status
+## Why this setup, and its life (on every card)
 
-The spec allows a setup type to be on by default only after a holdout test (2024–2026) shows positive expectancy
-after spread with N ≥ 200. That needs the 2020–2026 5m archive, which is not in this repository, so **no type has
-been validated yet**. Following the spec's validation gate (section 13.3) over its preferred defaults (section 14),
-**every type is off by default**: the Setups tab says so and turns A, B and C on with one tap; every card says
-**Unvalidated**; D is marked Experimental. Run the replay on the archive (see `docs/VERIFICATION.md`) before
-trusting any type, and leave off any type that fails.
+- **Why this setup** (open while the setup is live, closed once it has finished; it stays as the reader left it):
+  - what price did, in plain words per type (A: the swept pool and the close back; B: the broken level and its retest;
+    C: the higher-timeframe zone that held; D: the fair value gap and its limit);
+  - **what cancels it**: the stop (bid for longs, ask for shorts), the limit's expiry or invalidation, breakeven
+    after TP1 when that rule is on, and the maximum hold (Timeout);
+  - each target with what it is (`BSL · PDH`, `Swing high`, `R-target 3R`);
+  - the checklist with its points, and a line saying the grade counts conditions, it is not a chance of winning.
+- **Life of the setup**: every event with its time and price (Published · levels locked, Entry filled, TP1 hit ·
+  stop to entry, …), then, while it is open, what comes next (the entry for a pending limit, the targets not yet
+  hit, the current stop). Levels never move after publishing; a failed idea stays as Invalidated or Expired.
+
+## Validation
+
+**Backtest view** (Setups tab, admins only; `btView` and friends in the page):
+- Candles: the server's **stored 5m archive** (`GET /api/admin/bars?tf=5m&before=…`, 5,000 a page) or an **MT5
+  export** (View → Symbols → Bars, XAUUSD M5, Export Bars). Naive times are read in the chosen zone: UTC, UTC+2,
+  UTC+3, or broker server time (Europe/Athens, which follows daylight saving). 15m, 1H, 4H and 1D are built from
+  the 5m candles.
+- It runs the page's own `saRun` with every type on and the default rules, at a $0.20 and a $0.30 spread, for both
+  modes, in the browser (about 2–3 s per 100,000 5m candles per run, four runs).
+- The holdout starts at the chosen date, or at 70% of the candles. Per type and mode it shows the holdout N, TP1 %,
+  average R at both spreads, profit factor, maximum drawdown, the development N and R, and a verdict: Passes, Too few
+  trades, or Loses after spread.
+- **Pass rule** (spec 13.3): in the holdout, at least 200 filled trades and an average R above zero, at both spreads.
+
+**Publish this result** stores the summary in D1 settings (`validation`, `worker/validation.mjs`; `POST`, `GET`,
+`DELETE /api/admin/validation`). The Worker applies the pass rule again, so a tag can only mean the rule. Signed-in
+charts get it in their page data (`aurum-site.validation`), and then:
+- each card shows **Validated** (with the holdout N and average R at $0.30) or **Unvalidated** for its type in its
+  mode;
+- a reader who has never chosen setup types gets the passing types switched on (a reader's own choice is kept);
+- with every type off, the Active view offers "Turn on the validated types".
+
+**The archive**: biquote serves only its newest 1,000 candles, so the store keeps its own history. `KEEP`
+(`worker/history.mjs`) keeps about two years of 5m (150,000), 15m (50,000), 1h (13,000) and 4h (4,000). On
+3 Dec 2026 it held only about a week of 5m, so an MT5 file is the way to a real test for now.
+
+**Status**: no result has been published yet, so every type is off by default and shows Unvalidated. The command
+line replay (`npm run replay`, see `docs/VERIFICATION.md`) gives the same figures and stays the reference.
 
 ## Tests
 
@@ -142,7 +175,9 @@ trusting any type, and leave off any type that fails.
   lifecycle (breakeven, timeout, expiry, invalidation, same-candle SL+TP = SL ambiguous), bid/ask fills and exits,
   each filter with its reason, position size and the minimum-lot warning, frozen journal levels, < 20 ms on 720
   candles, "Insufficient sample" below 30.
-- `browser/setups.js` — acceptance 9 and 10: boxes and bands at the right prices, no overlapping labels, finished
+- `browser/backtest.js` — the Backtest view (admin only; an MT5 file in broker time; stored candles a page at a
+  time; Publish), and the Validated / Unvalidated tags and default types from a published result.
+- `browser/setups.js` — acceptance 9 and 10 (and the Why panel and the setup's life on a card): boxes and bands at the right prices, no overlapping labels, finished
   setups faded, a tap on a box opens its details, the panel views, Copy levels, one alert per event and none again
   after a reload (screenshots in `web/tests/out`).
 - `npm run replay` — the validation report (`docs/VERIFICATION.md`).

@@ -167,6 +167,23 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
   });
   ok('a journaled setup outside the loaded candles still opens its card (targets and R from the record)', old.listed && /TP1/.test(old.card) && /\+1\.20R/.test(old.card), old);
   ok('a tampered journal record is dropped, nothing from it reaches the page', !old.bad && !old.xss, old);
+  const why = await q.evaluate(() => {
+    const c = () => document.querySelector('#saBody .sa-card[data-id="iAL1700000000"]'), d = c().querySelector('details.sa-why');
+    const life = [...c().querySelectorAll('.sa-life li')].map(li => li.className + ':' + li.textContent);
+    const r = { open: d.open, text: d.textContent, life };
+    d.open = false; d.dispatchEvent(new Event('toggle'));
+    review.SA.html = ''; review.renderSetups();
+    r.after = c().querySelector('details.sa-why').open;
+    return r;
+  });
+  ok('an open setup explains itself: what price did, what cancels it, each target, and that the grade is a checklist, not a chance of winning',
+    why.open && /Price ran the sell-side liquidity \(Asia L 1996\.00\), closed back above it/.test(why.text) && /What cancels it/.test(why.text) &&
+    /Wrong if a 15m candle trades to the stop 1,995\.00/.test(why.text) && /After TP1 the stop moves to the entry 2,000\.00/.test(why.text) &&
+    /TP1 2,006\.00 · BSL · PDH/.test(why.text) && /not the chance of winning/.test(why.text), why.text.slice(0, 300));
+  ok('its life is shown step by step with times and prices (levels locked at publishing), then what comes next',
+    /^ok:Published · levels locked/.test(why.life[0]) && /^ok:Entry filled/.test(why.life[1]) && /^good:TP1 hit · stop to entry.*2,006\.00/.test(why.life[2]) &&
+    /^next:TP2.*2,012\.00/.test(why.life[3]) && /^next stop:Stop.*2,000\.00 \(entry\)/.test(why.life[why.life.length - 1]), why.life);
+  ok('"Why this setup" stays closed after the panel is rebuilt, once the reader closed it', why.after === false);
   for (let k = 0; k < 3; k++) { send('ReceiveTick', tick(3650 + k * 0.2, Date.now() + k)); await q.waitForTimeout(80); }
   await q.waitForFunction(() => document.getElementById('status').dataset.s === 'live');
   const again = await q.evaluate(([F, T]) => {

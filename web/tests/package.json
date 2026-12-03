@@ -11,7 +11,7 @@
     "ui": "node browser/ui.js",
     "sri": "node browser/sri.js",
     "screens": "node browser/screens.js",
-    "test": "npm run indicators && npm run audit && npm run unit && npm run worker && npm run setups && npm run analysis && npm run stream && npm run ui && npm run features && npm run render && npm run setups-ui && npm run audit-fixes && npm run account && npm run sri && npm run site",
+    "test": "npm run indicators && npm run audit && npm run unit && npm run worker && npm run setups && npm run analysis && npm run stream && npm run ui && npm run features && npm run render && npm run setups-ui && npm run backtest && npm run audit-fixes && npm run account && npm run sri && npm run site",
     "features": "node browser/features.js",
     "site": "node browser/site.js",
     "worker": "node worker.test.js",
@@ -19,6 +19,7 @@
     "render": "node browser/render.js",
     "setups": "node setups.test.js",
     "setups-ui": "node browser/setups.js",
+    "backtest": "node browser/backtest.js",
     "replay": "node replay/setups.js",
     "audit-fixes": "node browser/audit.js",
     "account": "node browser/account.js"

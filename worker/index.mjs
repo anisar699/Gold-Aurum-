@@ -14,6 +14,8 @@
 //           GET /legal (terms, privacy, refunds, risk; /terms, /privacy, /refund, /risk lead there)
 //   admin   /api/admin/stats, /api/admin/users[...], /api/admin/settings, /api/admin/export/{users,orders}.csv,
 //           /api/admin/tickets[/<id>] (the support inbox), /api/admin/sales (the sales dashboard)
+//           GET /api/admin/bars?tf=5m&before=<t>  the stored candle archive, 5000 a page (the chart's Backtest view)
+//           GET|POST|DELETE /api/admin/validation  the published backtest result (validation.mjs)
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
@@ -39,6 +41,7 @@ import * as Mail from './mail.mjs';
 import * as G from './guard.mjs';
 import * as W from './watch.mjs';
 import * as Sales from './sales.mjs';
+import { cleanValidation, parseValidation } from './validation.mjs';
 import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
 
@@ -454,6 +457,24 @@ async function admin(request, env, ctx, url, me) {
     return new Response(ex[1] === 'users' ? Ex.usersCsv(results, t) : Ex.ordersCsv(results), { headers: { 'content-type': 'text/csv; charset=utf-8',
       'content-disposition': `attachment; filename="xauusd-terminal-${name}-${day}.csv"`, ...NO_STORE } });
   }
+  // the candle archive for the Backtest view, newest first, a page at a time (closed candles only)
+  if (path === '/api/admin/bars' && m === 'GET') {
+    const tf = String(url.searchParams.get('tf') || ''), before = Math.floor(+url.searchParams.get('before') || 0);
+    if (!TFS.includes(tf)) return fail(400, 'Unknown timeframe');
+    const { results } = await env.DB.prepare('SELECT t, o, h, l, c FROM bars WHERE tf = ?1 AND open = 0 AND t < ?2 ORDER BY t DESC LIMIT 5000')
+      .bind(tf, before > 0 ? before : 4e9).all();
+    return json({ ok: true, tf, rows: results.map(r => [r.t, r.o, r.h, r.l, r.c]) });
+  }
+  // the backtest result the admin publishes: signed-in charts tag each setup type Validated or Unvalidated from it
+  if (path === '/api/admin/validation') {
+    if (m === 'GET') return json({ ok: true, validation: await validation(env, true) });
+    if (m === 'DELETE') { await env.DB.prepare('DELETE FROM settings WHERE k = ?1').bind('validation').run(); valMem = null; return json({ ok: true, validation: null }); }
+    if (m !== 'POST') return fail(405, 'Method not allowed');
+    const c = cleanValidation(await readJson(request, 8192), t); if (c.error) return fail(400, c.error);
+    await env.DB.prepare(SETTINGS_SQL.put).bind('validation', JSON.stringify(c.value)).run();
+    valMem = null;
+    return json({ ok: true, validation: c.value });
+  }
   if (path === '/api/admin/settings') {
     if (m === 'GET') return json({ ok: true, site: await siteSettings(env, true) });
     if (m !== 'POST') return fail(405, 'Method not allowed');
@@ -584,6 +605,19 @@ async function siteSettings(env, fresh) {
   const v = parseSite(await env.DB.prepare(SETTINGS_SQL.get).bind('site').first('v'));
   siteMem = { at: Date.now(), v };
   return v;
+}
+// the published backtest result (or null), cached a minute per isolate like the site settings
+let valMem = null;
+async function validation(env, fresh) {
+  if (!fresh && valMem && Date.now() - valMem.at < 60000) return valMem.v;
+  const v = parseValidation(await env.DB.prepare(SETTINGS_SQL.get).bind('validation').first('v'));
+  valMem = { at: Date.now(), v };
+  return v;
+}
+// the chart's page data: the support email, and the published backtest result when there is one
+async function chartSite(env) {
+  const v = await validation(env);
+  return { support: (await siteSettings(env)).support, ...(v ? { validation: v } : {}) };
 }
 // the installable app's files and the landing page's pictures: public, cached
 async function publicFile(env, url, path) {
@@ -786,7 +820,7 @@ async function route(request, env, ctx) {
 
   if (path === '/' || path === '/index.html') {
     const w = await who(request, env);
-    if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user), 'aurum-site': { support: (await siteSettings(env)).support } });
+    if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user), 'aurum-site': await chartSite(env) });
     // a session that just ended (another device, expiry…) is told why on the sign-in page; visitors get the landing page
     if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
     return page(env, request, url, 'home.html', { 'aurum-site': publicSite(await siteSettings(env)) });

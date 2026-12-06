@@ -233,8 +233,8 @@ a { color: var(--gold-soft); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tools .push { margin-left: auto; }
 /* the colour theme (Auto, Light, Dark): at the end of the quote bar, in its top-right corner when the bar wraps */
-.theme-btn { flex: none; }
-.theme-btn svg { width: 14px; height: 14px; }
+.hdr-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.hdr-acts .ghost svg { width: 14px; height: 14px; }
 /* the View menu, and on a phone the Layers and Draw menus: framed, so they read as buttons */
 .menu-btn.boxed { border-color: var(--line); background: var(--panel); }
 .menu-btn.boxed:hover { background: var(--panel-2); }
@@ -614,7 +614,7 @@ details.sa-more summary:hover { color: var(--fg); }
   .chart-wrap { height: clamp(430px, 66dvh, 760px); border-right: 0; border-bottom: 1px solid var(--line); }
   .panes { overflow: visible; }
   .qstats { margin-left: 0; width: 100%; }
-  .theme-btn { position: absolute; top: 10px; right: 12px; }
+  .hdr-acts { position: absolute; top: 10px; right: 12px; }
 }
 @media (max-width: 560px) {
   body { padding-block: 8px; }
@@ -657,8 +657,9 @@ details.sa-more summary:hover { color: var(--fg); }
   #tfs { width: 100%; justify-content: space-between; }
   #tfs button { flex: 1; min-width: 0; }
   .statusbar .end { margin-left: 0; }
-  .theme-btn { top: 7px; right: 10px; min-height: 0; width: 32px; height: 32px; padding: 0; justify-content: center; }
-  .inst { padding-right: 40px; }
+  .hdr-acts { top: 7px; right: 10px; }
+  .hdr-acts .ghost { min-height: 0; width: 32px; height: 32px; padding: 0; justify-content: center; }
+  .inst { padding-right: 78px; }
 }
 @media (pointer: coarse) {
   .seg button, .menu-btn, .ghost, .tab { min-height: 40px; }
@@ -690,7 +691,10 @@ details.sa-more summary:hover { color: var(--fg); }
       <div class="range"><dt>Day range</dt><dd><span id="dl">—</span><span class="rbar" aria-hidden="true"><i id="rmark"></i></span><span id="dh">—</span></dd></div>
       <div><dt>ATR 14</dt><dd id="atrv">—</dd></div>
     </dl>
-    <button class="ghost icon theme-btn" id="theme" type="button" aria-label="Colour theme"></button>
+    <div class="hdr-acts">
+      <button class="ghost icon" id="shareBtn" type="button" title="Share a picture of the chart" aria-label="Share a picture of the chart"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 1.6v7.6M4.2 4.2L7 1.4l2.8 2.8"/><path d="M4.6 6.4H3.2a.9.9 0 0 0-.9.9v4.4c0 .5.4.9.9.9h7.6c.5 0 .9-.4.9-.9V7.3a.9.9 0 0 0-.9-.9H9.4"/></svg></button>
+      <button class="ghost icon theme-btn" id="theme" type="button" aria-label="Colour theme"></button>
+    </div>
   </header>
 
   <nav class="tools" aria-label="Chart controls">
@@ -4461,6 +4465,83 @@ details.sa-more summary:hover { color: var(--fg); }
     toast('Theme: <b>' + THEMES[themePick] + '</b>' + (themePick === 'auto' ? ' · follows your device (now ' + themeNow() + ')' : ''));
   });
   if (themeMq) { var onScheme = function () { if (themePick === 'auto') applyTheme(); }; if (themeMq.addEventListener) themeMq.addEventListener('change', onScheme); else if (themeMq.addListener) themeMq.addListener(onScheme); }
+
+  // ---- share a picture of the chart: the chart as it is on screen (every pane, the drawings and zones, no crosshair)
+  // with the instrument, timeframe, price and its time above it and the site's address below. A phone opens its share
+  // sheet (WhatsApp, Telegram…); a computer, or a phone that cannot share files, saves the PNG. Hidden inside a frame
+  // (the landing page's preview, Claude's viewer), where neither works.
+  var SITE_HOST = LIVE_URL.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  function chartPicture() {
+    var shot = chart.takeScreenshot(true, false), cw = $('chart').clientWidth || shot.width;
+    var k = shot.width / cw, W = shot.width, head = Math.round(60 * k), pad = Math.round(12 * k);
+    // a narrow chart (a phone) puts the note under the address instead of beside it
+    var narrow = W / k < 460, foot = Math.round((narrow ? 46 : 30) * k);
+    var c = document.createElement('canvas'); c.width = W; c.height = shot.height + head + foot;
+    var x = c.getContext('2d'), B = S.bars[S.tf], t = S.tick;
+    var last = t ? t.mid : B && B.length ? B[B.length - 1].c : null;
+    var at = t && t.ts ? t.ts : B && B.length ? B[B.length - 1].t * 1000 : Date.now();
+    x.fillStyle = C.frame; x.fillRect(0, 0, W, c.height);
+    x.drawImage(shot, 0, head);
+    x.fillStyle = C.line; x.fillRect(0, head - Math.max(1, Math.round(k)), W, Math.max(1, Math.round(k))); x.fillRect(0, head + shot.height, W, Math.max(1, Math.round(k)));
+    // the "Au" tile, then XAU/USD · timeframe, the price and the day's change
+    var tile = Math.round(30 * k), ty = Math.round(9 * k);
+    x.strokeStyle = C.gold; x.lineWidth = Math.max(1, k); x.fillStyle = rgba(C.gold, 0.12);
+    x.beginPath(); x.rect(pad + 0.5, ty + 0.5, tile, tile); x.fill(); x.stroke();
+    x.fillStyle = C['gold-soft']; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '700 ' + Math.round(15 * k) + 'px ' + DISPLAY; x.fillText('Au', pad + tile / 2, ty + tile / 2 + Math.round(1 * k));
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    var lx = pad + tile + Math.round(10 * k), y1 = Math.round(27 * k), y2 = Math.round(46 * k);
+    x.fillStyle = C.fg; x.font = '700 ' + Math.round(19 * k) + 'px ' + DISPLAY; x.fillText('XAU/USD', lx, y1);
+    var px = lx + x.measureText('XAU/USD').width;
+    x.fillStyle = C.sub; x.font = '600 ' + Math.round(14 * k) + 'px ' + DISPLAY; x.fillText('  ·  ' + S.tf, px, y1);
+    px += x.measureText('  ·  ' + S.tf).width + Math.round(12 * k);
+    if (last != null && isFinite(last)) {
+      x.fillStyle = C.fg; x.font = '600 ' + Math.round(16 * k) + 'px ' + MONO; x.fillText(fmt(last), px, y1);
+      px += x.measureText(fmt(last)).width + Math.round(8 * k);
+      if (t && isFinite(t.pct) && S.market !== 'closed') {
+        var pc = (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '%';
+        x.fillStyle = t.pct >= 0 ? C.up : C.down; x.font = '500 ' + Math.round(12 * k) + 'px ' + MONO;
+        if (px + x.measureText(pc).width <= W - pad) x.fillText(pc, px, y1);   // left out when it would run off the edge
+      }
+    }
+    x.fillStyle = C.muted; x.font = '500 ' + Math.round(11 * k) + 'px ' + MONO;
+    x.fillText(dayTime(at) + ' ' + tzShort(at) + ' · ' + (S.src === 'biquote' ? 'live spot price' : S.src === 'snapshot' ? 'saved snapshot' : 'recorded candles'), lx, y2);
+    // below the chart: the address, and what the picture is
+    var fy = head + shot.height + Math.round(20 * k);
+    x.fillStyle = C['gold-soft']; x.font = '600 ' + Math.round(12.5 * k) + 'px ' + DISPLAY; x.fillText(SITE_HOST, pad, fy);
+    x.fillStyle = C.muted; x.font = '500 ' + Math.round(10.5 * k) + 'px ' + MONO;
+    if (narrow) x.fillText('Chart picture · not financial advice', pad, fy + Math.round(16 * k));
+    else { x.textAlign = 'right'; x.fillText('Chart picture · not financial advice', W - pad, fy); }
+    return c;
+  }
+  function pictureName() {
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return 'xauusd-' + S.tf + '-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.png';
+  }
+  function savePicture(blob, name) {
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    toast('Chart picture saved: <b>' + esc(name) + '</b>', 4000);
+  }
+  function shareChart() {
+    if (!S.A || !S.bars[S.tf]) { toast('The chart is still loading.'); return; }
+    var blob;
+    try {
+      // made in the tap itself (a data URL is synchronous), so the share sheet still counts as the user's own action
+      var url = chartPicture().toDataURL('image/png'), bin = atob(url.slice(url.indexOf(',') + 1)), u8 = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      blob = new Blob([u8], { type: 'image/png' });
+    } catch (e) { toast('Could not make the picture on this device.'); return; }
+    var name = pictureName(), file = null;
+    try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
+    if (file && !canHover && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'XAU/USD ' + S.tf + ' chart', text: 'XAU/USD ' + S.tf + ' · ' + SITE_HOST })
+        .catch(function (e) { if (!e || e.name !== 'AbortError') savePicture(blob, name); });
+    } else savePicture(blob, name);
+  }
+  if (framed) $('shareBtn').hidden = true;
+  else $('shareBtn').addEventListener('click', shareChart);
 
   var TABS = ['overview', 'levels', 'liquidity', 'setups'];
   function selectTab(name) {

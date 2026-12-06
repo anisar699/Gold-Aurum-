@@ -307,12 +307,13 @@ const frame = m => JSON.stringify(m) + '\x1e';
     let frameTheme = null;
     if (fr) {
       await fr.waitForSelector('#banner a.go', { state: 'visible', timeout: 15000 }).catch(() => {});
-      frameTheme = await fr.evaluate(() => [document.documentElement.dataset.theme, matchMedia('(prefers-color-scheme: light)').matches]).catch(() => null);
+      frameTheme = await fr.evaluate(() => [document.documentElement.dataset.theme, matchMedia('(prefers-color-scheme: light)').matches, document.getElementById('shareBtn').hidden]).catch(() => null);
       await Promise.all([H2.p.waitForURL(/\/trial$/, { timeout: 8000 }).catch(() => {}), fr.click('#banner a.go').catch(e => { inFrame = String(e.message).slice(0, 120); })]);
       topUrl = H2.p.url();
     }
     ok('the demo framed in the landing page opens "Start free trial" in the whole window, not inside the frame (audit C8)', !!fr && /\/trial$/.test(topUrl || ''), { framed: !!fr, topUrl, inFrame });
     ok('the demo framed in the dark landing page stays dark on a light device (theme Auto)', !!frameTheme && frameTheme[0] === 'dark' && frameTheme[1] === true, frameTheme);
+    ok('the demo framed in the landing page hides Share (a frame can neither share nor save a file)', !!frameTheme && frameTheme[2] === true, frameTheme);
     await H2.p.close();
   }
   // Turnstile fails (Cloudflare cannot confirm the browser): the checkout says why and what to do, with a retry

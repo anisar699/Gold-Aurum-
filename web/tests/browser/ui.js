@@ -132,6 +132,25 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   ok('phone: All turns every layer on with a note that it crowds a phone; Focus keeps price, key levels and setups, and the note goes',
     c1.pressed === 'All' && /Focus.*Clean/.test(c1.toast || '') && c2.on === 'conf,setups,sr' && c2.pressed === 'Focus' && c2.toast === false, { c1, c2 });
   await pd.close();
+  // share a picture of the chart: a computer saves a PNG (the chart with a header and the site's address); a phone that
+  // can share files opens its share sheet with the same picture
+  const sd = await browser.newContext({ viewport: { width: 1280, height: 720 }, acceptDownloads: true }), sp = await sd.newPage();
+  sp.on('pageerror', e => errors.push(e.message));
+  await sp.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+  await sp.route(/fonts\.(googleapis|gstatic)\.com|biquote/, r => r.abort());
+  await sp.goto(url); await sp.locator('#loading').waitFor({ state: 'hidden' });
+  const [dl] = await Promise.all([sp.waitForEvent('download'), sp.click('#shareBtn')]);
+  const png = fs.readFileSync(await dl.path()), chartBox = await sp.locator('#chart').boundingBox();
+  const pw = png.readUInt32BE(16), phh = png.readUInt32BE(20);
+  ok('Share on a computer saves a PNG of the chart with a header and a footer', /^xauusd-15m-\d{8}-\d{4}\.png$/.test(dl.suggestedFilename()) && png.slice(1, 4).toString() === 'PNG' &&
+    Math.abs(pw - chartBox.width) <= 2 && phh > chartBox.height + 60, { name: dl.suggestedFilename(), pw, phh, chart: chartBox });
+  await sd.close();
+  const sq = await page(390, 844, true);
+  await sq.evaluate(() => { navigator.canShare = o => !!(o && o.files && o.files.length); navigator.share = d => { window.__shared = { n: d.files.length, type: d.files[0].type, size: d.files[0].size, text: d.text }; return Promise.resolve(); }; });
+  await sq.tap('#shareBtn'); await sq.waitForTimeout(200);
+  const shared = await sq.evaluate(() => window.__shared || null);
+  ok('Share on a phone hands one PNG and the site address to the share sheet', !!shared && shared.n === 1 && shared.type === 'image/png' && shared.size > 5000 && /xauusdterminal\.com/.test(shared.text), shared);
+  await sq.close();
   // colour theme: Auto follows the device; the button steps Auto → Light → Dark → Auto, remembers it and recolours the chart
   const th = await page(1280, 720);
   const look = () => th.evaluate(() => ({ t: document.documentElement.dataset.theme, bg: review.chart.options().layout.background.color, saved: localStorage.getItem('aurum.theme'),

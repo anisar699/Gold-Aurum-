@@ -321,8 +321,11 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ct1.last === 'cotSec' && ct1.k === 'Net long' && ct1.net === '89,400' && /^\u2212600 since 24 Nov$/.test(ct1.chg) && /down/.test(ct1.cls) && ct1.when === 'week to 1 Dec 2026 · CFTC' &&
     ct1.bars === 52 && ct1.now === 1 && /^Week to 1 Dec 2026: net long 89,400 \(long 124,500, short 35,100\)$/.test(ct1.read) && ct1.idx === '31 / 100' && ct1.meter === '31' && ct1.legL === 'Long 124,500 (\u2212500)' &&
     ct1.rows === 12 && /^1 Dec 2026124,50035,10089,400\u2212600$/.test(ct1.row1) && /Hedgersnet short 171,590 \(\+9,210\)/.test(ct1.facts), ct1);
-  const hb = await CT.p.$eval('#cotHist', el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; });
+  // the panel is the last one in Overview: brought into view first (what is above it changes with the hour), so the
+  // pointer lands on the bars
+  const hb = await CT.p.$eval('#cotHist', el => { el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; });
   await CT.p.mouse.move(hb.x + 2, hb.y + hb.h / 2);
+  await CT.p.waitForFunction(() => document.querySelectorAll('#cotHist path.sel').length === 1, null, { timeout: 3000 }).catch(() => {});
   const hov = await CT.p.evaluate(() => ({ read: document.getElementById('cotRead').textContent, sel: document.querySelectorAll('#cotHist path.sel').length }));
   await CT.p.mouse.move(hb.x + hb.w / 2, hb.y - 200);
   await CT.p.focus('#cotHist'); await CT.p.keyboard.press('Home'); await CT.p.keyboard.press('ArrowRight');

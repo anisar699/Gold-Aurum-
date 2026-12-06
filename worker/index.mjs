@@ -22,8 +22,9 @@
 //   brief   GET /api/brief  the market brief (brief.mjs; written by DeepSeek or Claude with the secret DEEPSEEK_API_KEY or
 //           ANTHROPIC_API_KEY, else by rules);  POST /api/admin/brief  an admin has it written now
 //   cot     GET /api/cot  the big funds' weekly gold positions (cot.mjs);  POST /api/admin/cot  asks the CFTC now
-//   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
-//           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
+//   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); a forming candle biquote drops
+//           before it closes is closed, rebuilt from the timeframe below (history.mjs closeOrphans); the newest 1200
+//           candles of each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
 //           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed (and the
 //           last sign-in IP and browser kept on an account whose last sign-in is older than that).
 //           Then the USDT scan: payments that arrived while nobody had the order page open; and the price data
@@ -37,7 +38,7 @@
 //
 // Free-plan budget: a page visit is about 9 Worker requests (page, session socket, 7 history timeframes) and one
 // Durable Object request; D1 reads about 16 rows per visit. Keep-alive pings on the socket are free.
-import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, toBiquote, readQuery, mergeSnapshot, snapBehind } from './history.mjs';
+import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, closeOrphans, toBiquote, readQuery, mergeSnapshot, snapBehind } from './history.mjs';
 import * as A from './auth.mjs';
 import { pageHeaders, canonicalRedirect } from './security.mjs';
 import { cleanSite, parseSite, publicSite, validEmail, SETTINGS_SQL } from './site.mjs';
@@ -69,12 +70,12 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   try { if (+(await env.DB.prepare(SETTINGS_SQL.get).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema, ...Al.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.openIndex, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema, ...Al.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   await env.DB.prepare(SETTINGS_SQL.put).bind('schema', String(SCHEMA_VERSION)).run();
@@ -102,7 +103,12 @@ export async function collect(env, only, trim) {
         const { results } = await env.DB.prepare('SELECT t, o, h, l, c, v, open FROM bars WHERE tf = ?1 AND t >= ?2').bind(tf, lo).all();
         results.forEach(r => stored.set(r.t, r));
       }
-      const write = rowsToWrite(rows, stored, from);
+      // open candles the provider dropped before they closed are closed with this run's writes (their own try: a
+      // problem there never holds up the candles themselves)
+      let closed = [];
+      try { closed = await closeOrphans(env.DB, tf, rows); } catch (e) { report[tf + ' closed'] = 'error: ' + (e && e.message); }
+      if (closed.length) report[tf + ' closed'] = closed.map(x => new Date(x.t * 1000).toISOString()).join(' ');
+      const write = rowsToWrite(rows, stored, from).concat(closed);
       if (write.length) await env.DB.prepare(SQL.upsert).bind(tf, JSON.stringify(write.map(x => ({ ...x, open: x.open ? 1 : 0 })))).run();
       if (trim) await env.DB.prepare(SQL.trim).bind(tf, KEEP[tf]).run();
       await refreshSnap(env, tf, write, trim);

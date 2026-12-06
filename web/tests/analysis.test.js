@@ -72,7 +72,17 @@ const pm = L.mergeHistory(held, provider, 0, stored);
 ok('stored history fills only missing older candles; held provider candles keep their values',
   pm.map(b => b.t).join() === '2700,3000,3300,3600,3900' && pm[1].c === 202 && pm[1].h === 204 && pm[2].c === 207, pm.map(b => [b.t, b.c]));
 const late = L.mergeHistory(held, [], 0, stored, [3600, 3600]);
-ok('stored history arriving after biquote is merged the same way (gaps before the window only)', late.map(b => b.t).join() === '2700,3000,3300,3600' && late[1].c === 202, late.map(b => [b.t, b.c]));
+ok('stored history arriving after biquote is merged the same way', late.map(b => b.t).join() === '2700,3000,3300,3600' && late[1].c === 202, late.map(b => [b.t, b.c]));
+// 6 Dec: biquote's window no longer had Friday's last candles (the daily one among them); the stored copies fill those
+// gaps inside the window. Our own unconfirmed candle there gives way to the stored one; a confirmed one we hold keeps
+// its place; nothing stored is added after the window's newest candle.
+const gapHeld = [bar(0, 1, 2, 0.5, 1.1), bar(300, 1, 2, 0.5, 1.2), Object.assign(bar(600, 1, 2, 0.5, 1.3), { open: true }), bar(900, 1, 2, 0.5, 1.4)];
+const gapStored = [bar(600, 1, 2.5, 0.5, 1.35), bar(900, 1, 2, 0.4, 1.45), bar(1200, 1, 2, 0.5, 1.5), bar(1800, 1, 2, 0.5, 1.9)];
+const gap = L.mergeHistory(gapHeld, [bar(300, 1, 2, 0.5, 1.25), bar(1500, 1, 2, 0.5, 1.6)], 0, gapStored);
+ok('stored candles fill gaps inside the provider window too (a candle it dropped), never after its newest; held confirmed candles keep their values',
+  gap.map(b => b.t).join() === '0,300,600,900,1200,1500' && gap[2].c === 1.35 && gap[2].h === 2.5 && gap[3].c === 1.4 && gap[4].c === 1.5, gap.map(b => [b.t, b.c]));
+const gapLate = L.mergeHistory(gapHeld, [], 0, gapStored, [300, 1500]);
+ok('the same when the stored candles arrive after biquote\'s window (its range remembered)', gapLate.map(b => b.t).join() === '0,300,600,900,1200' && gapLate[2].open === true && gapLate[4].c === 1.5, gapLate.map(b => [b.t, b.c]));
 // audit 3 Dec (D04): a provider window that omits an interior candle is not a deletion; only our own quote-built
 // estimates give way inside the window
 const held4 = [bar(0, 1, 2, 0.5, 1.1), bar(300, 1, 2, 0.5, 1.2), bar(600, 1, 2, 0.5, 1.3), bar(900, 1, 2, 0.5, 1.4), Object.assign(bar(1200, 1, 2, 0.5, 1.5), { est: true })];

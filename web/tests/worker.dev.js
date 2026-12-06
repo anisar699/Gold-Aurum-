@@ -5,8 +5,9 @@
 //  - the first admin is created once with the setup code; sign-in, wrong passwords lock the account for a while
 //  - a scheduled run stores every timeframe; the API returns it newest first in biquote's shape, from the
 //    ready-made snapshot row; the next run writes the new candle, closes the one before, and picks up a late
+//    correction 10 candles back (in the table and in the snapshot); a forming candle the provider then drops is
+//    closed, rebuilt from the 5m candles of its quarter hour; status is for admins
 //  - the public demo: /demo (no provider address, same-origin framing) and /api/public/demo (recorded candles)
-//    correction 10 candles back (in the table and in the snapshot); status is for admins
 //  - accounts: created by the admin with an access date; one device at a time (the first device's session
 //    socket is told to sign out, its cookie stops working); expired and disabled accounts cannot sign in;
 //    a user cannot reach the admin API; cross-site posts are refused
@@ -35,6 +36,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
 (async () => {
   execFileSync(process.execPath, [path.join(root, 'web/tools/build_site.mjs')]);
   let extra = null, fix = null;   // a new forming 15m candle and a late correction to an older one, on the second run
+  let drop = null;   // on the third run: that forming candle gone from the answer, newer candles instead (per interval)
   // stand-ins for TronGrid and a BNB Smart Chain RPC: the test adds "payments" to these lists
   const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', BEP = '0x' + 'ab'.repeat(20), USDT_BSC = '0x55d398326f99059ff775485246999027b3197955';
   const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -115,6 +117,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const bars = snap.candles[k].slice();
     if (k === '15m' && fix) bars[fix.k] = { ...bars[fix.k], close: fix.close, high: Math.max(bars[fix.k].high, fix.close) };
     if (k === '15m' && extra) { bars[0] = { ...bars[0], isOpen: false }; bars.unshift(extra); }
+    if (drop && drop[k]) { bars[0] = { ...bars[0], isOpen: false }; bars.unshift(...drop[k]); }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ symbol: 'XAUUSD', interval: u.searchParams.get('interval'), bars }));
   });
   await new Promise(r => mock.listen(0, '127.0.0.1', r));
@@ -217,9 +220,24 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('the previous candle is updated to closed', h2.bars[1].isOpen === false);
     const fixedT = new Date(Date.parse(snap.candles['15m'][10].openTime)).toISOString(), fixedRow = h2.bars.find(b => b.openTime === fixedT);
     ok('a late correction to an older candle reaches the store (overlap reconciliation)', fixedRow && Math.abs(fixedRow.close - fix.close) < 1e-9, fixedRow);
+    // 6 Dec: biquote dropped forming candles before they closed, and they stayed open in the table. The third run's
+    // answer has a newer 15m candle and no longer the forming one; the 5m answer has that quarter hour's candles
+    const L = last.close, at = k => new Date(Date.parse(t) + k * 300000).toISOString(), next = at(3);
+    const m5 = (k, o, h, l, c, v, isOpen) => ({ openTime: at(k), open: L + o, high: L + h, low: L + l, close: L + c, tickVolume: v, isOpen });
+    drop = { '5m': [m5(3, 0.75, 1, 0.5, 0.9, 2, true), m5(2, 2.5, 2.8, -1.5, 0.75, 6, false), m5(1, 1, 3, 0.5, 2.5, 5, false), m5(0, 0, 1.5, -0.5, 1, 4, false)],
+      '15m': [m5(3, 0.75, 1, 0.5, 0.9, 2, true)] };
+    extra = null;
+    await get('/__scheduled?cron=*/15+*+*+*+*');
+    let h3, gone; for (let i = 0; i < 30; i++) { h3 = (await get('/api/history?tf=15m&limit=5000', A)).json; gone = h3.bars.find(b => b.openTime === t); if (gone && !gone.isOpen) break; await wait(500); }
+    const near = (a, b) => Math.abs(a - b) < 1e-9;
+    ok('a forming candle the provider dropped is closed by the next run, rebuilt from the 5m candles of its quarter hour: its open, the highest high (5m), the lowest low (5m), the last close, the ticks summed',
+      gone && !gone.isOpen && near(gone.open, L) && near(gone.high, L + 3) && near(gone.low, L - 1.5) && near(gone.close, L + 0.75) && gone.tickVolume === 15 &&
+      h3.bars[0].openTime === next && h3.bars[0].isOpen === true && h3.bars.length === h2.bars.length + 1, { gone, newest: h3.bars[0] });
     await wait(61000);   // the snapshot row is cached for a minute per isolate
     const s2 = (await get('/api/history?tf=15m', A)).json, fs2 = s2.bars.find(b => b.openTime === fixedT);
-    ok('the snapshot row follows the run: new candle, closed one, correction', s2.bars[0].openTime === t && s2.bars[0].isOpen && !s2.bars[1].isOpen && fs2 && Math.abs(fs2.close - fix.close) < 1e-9);
+    ok('the snapshot row follows the runs: the new candle forming, the dropped one closed and rebuilt, the one before closed, the correction',
+      s2.bars[0].openTime === next && s2.bars[0].isOpen && s2.bars[1].openTime === t && !s2.bars[1].isOpen && near(s2.bars[1].close, L + 0.75) && !s2.bars[2].isOpen &&
+      fs2 && Math.abs(fs2.close - fix.close) < 1e-9, s2.bars.slice(0, 3));
     const lim = (await get('/api/history?tf=1m&limit=50', A)).json;
     ok('limit is honoured', lim.bars.length === 50);
     const hh = (await get('/api/history?tf=1d&limit=1', A)).headers;

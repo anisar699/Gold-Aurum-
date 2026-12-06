@@ -35,6 +35,36 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
   ok('the overlap is bounded (96 candles before the newest); the daily repair reaches the whole window',
     H.overlapFrom(1e6, 900) === 1e6 - 96 * 900 && H.overlapFrom(1e6, 900, true) === -Infinity && H.rowsToWrite([{ ...rows[0], t: 1e6 - 97 * 900 }], new Map(), H.overlapFrom(1e6, 900)).length === 0);
 
+  // ---- 6 Dec: biquote, back from an outage, served Friday's last (still open) candles flat with one tick, then
+  // dropped them at the Sunday open; they stayed open and flat in the table and the daily one made the brief wrong ----
+  {
+    const T = 1796421300, live = { t: T, o: 3794.92, h: 3796.717, l: 3793.966, c: 3794.5, v: 240, open: true };
+    const keep = new Map([[T, { ...live, open: 1 }]]), flat = { t: T, o: 3794.92, h: 3794.92, l: 3794.92, c: 3794.92, v: 1, open: true };
+    ok('a forming candle is not replaced by an open copy that shrank (a narrower range, or fewer ticks): the provider started over',
+      H.rowsToWrite([flat], keep, -Infinity).length === 0 && H.rowsToWrite([{ ...live, v: 200 }], keep, -Infinity).length === 0 &&
+      H.rowsToWrite([{ ...live, h: 3796 }], keep, -Infinity).length === 0 && H.rowsToWrite([{ ...live, l: 3794 }], keep, -Infinity).length === 0);
+    ok('a forming candle that grew is still written, and its closed copy always is (even a narrower one)',
+      H.rowsToWrite([{ ...live, h: 3797, c: 3797, v: 250 }], keep, -Infinity).length === 1 && H.rowsToWrite([{ ...live, c: 3795.1, v: 241 }], keep, -Infinity).length === 1 &&
+      H.rowsToWrite([{ ...flat, open: false }], keep, -Infinity).length === 1);
+    const r5 = (t, open) => ({ t, o: 1, h: 2, l: 0.5, c: 1.5, v: 3, open });
+    const prov = [r5(T - 600, false), r5(T + 300, false), r5(T + 600, true)];
+    ok('a stored open candle the provider dropped while it has newer ones is found; the forming one, one it still sends, and one newer than its answer are not',
+      H.orphans([{ ...flat, t: T }, { ...flat, t: T + 600 }, { ...flat, t: T - 600 }, { ...flat, t: T + 900 }], prov).map(x => x.t).join() === String(T) &&
+      H.orphans([{ ...flat }], []).length === 0 && H.orphans(null, prov).length === 0);
+    // the 5m candle of 21:55 rebuilt from the minute candles stored for it (real rows from the table on 6 Dec)
+    const m1 = [{ t: T, o: 3794.92, h: 3796.717, l: 3794.164, c: 3796.377, v: 119, open: 0 }, { t: T + 60, o: 3796.294, h: 3796.294, l: 3793.966, c: 3793.966, v: 128, open: 0 },
+      { t: T + 120, o: 3794.172, h: 3794.172, l: 3794.172, c: 3794.172, v: 1, open: 0 }];
+    const five = { ...flat, open: 1 }, built = H.closeOrphan(five, m1, true);
+    ok('a dropped candle is rebuilt from the lower timeframe: its open, the highest high, lowest low, last close, ticks summed, closed',
+      built.t === T && built.o === 3794.92 && built.h === 3796.717 && built.l === 3793.966 && built.c === 3794.172 && built.v === 248 && built.open === false, built);
+    const wide = H.closeOrphan({ ...five, h: 3797.5, l: 3793.5, v: 400 }, m1, true);
+    ok('the rebuilt candle never narrows what the stored copy saw (its high, low and ticks)', wide.h === 3797.5 && wide.l === 3793.5 && wide.c === 3794.172 && wide.v === 400, wide);
+    const as = x => x.open === false && x.o === five.o && x.h === five.h && x.l === five.l && x.c === five.c && x.v === five.v;
+    ok('without lower candles that cover the period it is closed as stored: no lower timeframe (1m), none stored, a different open (they start late), the lower timeframe not past the period',
+      as(H.closeOrphan(five, [], false)) && as(H.closeOrphan(five, [], true)) && as(H.closeOrphan(five, m1.slice(1), true)) && as(H.closeOrphan(five, m1, false)) && as(H.closeOrphan(five, null, true)));
+    ok('every timeframe but 1m has the one below it to be rebuilt from', H.TFS.slice(1).every((tf, k) => H.LOWER[tf] === H.TFS[k]) && !H.LOWER['1m']);
+  }
+
   const real = H.parseRows({ bars: snap.candles['15m'] }, '15m');
   const api = H.toBiquote(real, '15m');
   ok('the API answers newest first in biquote\'s shape', api.symbol === 'XAUUSD' && api.interval === '15m' && api.bars.length === real.length &&
@@ -60,6 +90,57 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     const rows = db.prepare(H.SQL.status).all().map(r => ({ ...r }));
     ok('status: one grouped query gives every stored timeframe\'s range, rows and open count',
       rows.length === 2 && rows.find(r => r.tf === '1m').rows === 10 && rows.find(r => r.tf === '1m').open === 1 && rows.find(r => r.tf === '5m').open === 0, rows);
+    // the open candles are found through the partial index (an error, not a full scan, if it cannot be used)
+    db.exec(H.SQL.openIndex); db.exec(H.SQL.openIndex);
+    db.prepare(H.SQL.upsert).run('1m', JSON.stringify([{ t: 1e9 + 18 * 60, o: 1, h: 2, l: 0.5, c: 1.5, v: 3, open: 1 }]));
+    const open1 = db.prepare(H.SQL.openRows).all('1m').map(r => r.t), plan = db.prepare('EXPLAIN QUERY PLAN ' + H.SQL.openRows).all('1m').map(r => r.detail).join(' ');
+    ok('the open candles of a timeframe come from the partial index: only open rows, the index created once',
+      open1.join() === [1e9 + 18 * 60, 1e9 + 24 * 60].join() && /bars_open/.test(plan) && db.prepare(H.SQL.openRows).all('5m').length === 0, { open1, plan });
+    db.prepare(H.SQL.upsert).run('1m', JSON.stringify([{ t: 1e9 + 18 * 60, o: 1, h: 2, l: 0.5, c: 1.5, v: 3, open: 0 }]));
+    ok('a candle written closed leaves the index', db.prepare(H.SQL.openRows).all('1m').map(r => r.t).join() === String(1e9 + 24 * 60));
+    const span = db.prepare(H.SQL.span).all('1m', 1e9 + 15 * 60, 1e9 + 20 * 60).map(r => r.t);
+    ok('a period\'s lower candles, oldest first, end excluded; the first candle from a time on (is the timeframe past the period?)',
+      span.join() === [15, 16, 17, 18, 19].map(k => 1e9 + k * 60).join() && db.prepare(H.SQL.after).get('1m', 1e9 + 20 * 60).t === 1e9 + 20 * 60 && !db.prepare(H.SQL.after).get('1m', 1e9 + 25 * 60), span);
+
+    // 6 Dec, the rows as they were in the table: Friday 4 Dec's last candle of every timeframe open and flat (one tick),
+    // biquote no longer sending them at the Sunday open. collect()'s order (1m up) closes them; the daily candle comes
+    // out of the 4-hour ones, the 4-hour one out of the hours, and so on down to the minutes.
+    const D1 = d => ({ prepare: q => { const st = d.prepare(q); return { bind: (...a) => ({ all: async () => ({ results: st.all(...a).map(r => ({ ...r })) }),
+      first: async () => { const r = st.get(...a); return r ? { ...r } : null; } }) }; } });
+    const inc = new sqlite.DatabaseSync(':memory:'); inc.exec(H.SQL.schema); inc.exec(H.SQL.openIndex);
+    const R = (t, o, h, l, c, v, open) => ({ t, o, h, l, c, v, open });
+    const table = {
+      '1m': [R(1796421300, 3794.92, 3796.717, 3794.164, 3796.377, 119, 0), R(1796421360, 3796.294, 3796.294, 3793.966, 3793.966, 128, 0), R(1796421420, 3794.172, 3794.172, 3794.172, 3794.172, 1, 1)],
+      '5m': [R(1796420700, 3789.814, 3794.473, 3788.601, 3790.665, 936, 0), R(1796421000, 3790.613, 3795.86, 3790.613, 3794.915, 711, 0), R(1796421300, 3794.92, 3794.92, 3794.92, 3794.92, 1, 1)],
+      '15m': [R(1796419800, 3783.968, 3792.622, 3783.914, 3790.093, 1486, 0), R(1796420700, 3789.814, 3789.814, 3789.814, 3789.814, 1, 1)],
+      '30m': [R(1796418000, 3786.514, 3787.09, 3780.666, 3783.767, 2964, 0), R(1796419800, 3783.968, 3783.968, 3783.968, 3783.968, 1, 1)],
+      '1h': [R(1796410800, 3767.388, 3789.724, 3766.178, 3784.51, 9342, 0), R(1796414400, 3784.787, 3790.014, 3778.616, 3786.567, 12783, 0), R(1796418000, 3786.514, 3786.514, 3786.514, 3786.514, 1, 1)],
+      '4h': [R(1796342400, 3728.276, 3754.436, 3688.083, 3690.639, 46490, 0), R(1796356800, 3690.593, 3691.969, 3630.799, 3631.425, 37838, 0), R(1796371200, 3630.648, 3658.528, 3630.648, 3656.04, 26306, 0),
+        R(1796385600, 3655.937, 3741.503, 3630.947, 3732.996, 65667, 0), R(1796400000, 3732.742, 3789.724, 3732.742, 3784.51, 42271, 0), R(1796414400, 3784.787, 3784.787, 3784.787, 3784.787, 1, 1)],
+      '1d': [R(1796256000, 3642.526, 3778.142, 3637.653, 3728.456, 269554, 0), R(1796342400, 3728.276, 3728.276, 3728.276, 3728.276, 1, 1)]
+    };
+    // Sunday 6 Dec: each timeframe's forming candle, the newest in biquote's answer (which lacks Friday's last one)
+    const sun = { '1m': 1796598000, '5m': 1796598000, '15m': 1796598000, '30m': 1796598000, '1h': 1796598000, '4h': 1796587200, '1d': 1796515200 };
+    for (const tf of H.TFS) {
+      table[tf].push(R(sun[tf], 3788.662, 3790, 3788, 3789, 50, 1));
+      inc.prepare(H.SQL.upsert).run(tf, JSON.stringify(table[tf]));
+    }
+    const said = {};
+    for (const tf of H.TFS) {
+      const answer = table[tf].filter(r => !r.open || r.t === sun[tf]).map(r => ({ ...r, open: !!r.open }));
+      const closed = await H.closeOrphans(D1(inc), tf, answer);
+      said[tf] = closed.map(x => x.t);
+      if (closed.length) inc.prepare(H.SQL.upsert).run(tf, JSON.stringify(closed.map(x => ({ ...x, open: x.open ? 1 : 0 }))));
+    }
+    const get = (tf, t) => ({ ...inc.prepare('SELECT o, h, l, c, v, open FROM bars WHERE tf = ?1 AND t = ?2').get(tf, t) });
+    const day = get('1d', 1796342400), h4 = get('4h', 1796414400), m1 = get('1m', 1796421420);
+    ok('Friday 4 Dec rebuilt: open 3728.276, high 3796.717, low 3630.648, close 3794.172 (the last minute), its ticks, closed',
+      day.o === 3728.276 && day.h === 3796.717 && day.l === 3630.648 && day.c === 3794.172 && day.v === 237700 && day.open === 0, day);
+    ok('its 20:00 four-hour candle and 21:00 hour likewise; the last minute (nothing below it) closed as it was',
+      h4.o === 3784.787 && h4.h === 3796.717 && h4.l === 3778.616 && h4.c === 3794.172 && h4.v === 19128 && h4.open === 0 &&
+      get('1h', 1796418000).l === 3780.666 && get('1h', 1796418000).v === 6345 && m1.c === 3794.172 && m1.open === 0, { h4, m1 });
+    ok('one dropped candle per timeframe was closed; the forming ones stay open',
+      H.TFS.every(tf => said[tf].length === 1) && H.TFS.every(tf => inc.prepare(H.SQL.openRows).all(tf).map(r => r.t).join() === String(sun[tf])), said);
   }
   {
     const src = fs.readFileSync(path.resolve(__dirname, '../../worker/index.mjs'), 'utf8');

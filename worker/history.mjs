@@ -1,4 +1,5 @@
-// Pure helpers for the candle history kept in D1 (no I/O, so they run under Node tests as well).
+// Helpers for the candle history kept in D1, pure apart from closeOrphans (which is handed the database), so they run
+// under Node tests as well.
 // Rows are { t (unix seconds), o, h, l, c, v, open }. The API answers in biquote's own shape, so the page
 // parses stored history with the same code it uses for biquote.
 
@@ -30,7 +31,14 @@ export const SQL = {
   // visitor's backfill); ISO times of one format compare as text
   snapPut: `INSERT INTO snap (tf, at, body) VALUES (?1, ?2, ?3) ON CONFLICT (tf) DO UPDATE SET at = excluded.at, body = excluded.body
     WHERE COALESCE(json_extract(excluded.body, '$.bars[0].openTime'), '') >= COALESCE(json_extract(snap.body, '$.bars[0].openTime'), '')`,
-  newest: 'SELECT t, o, h, l, c, v, open FROM bars WHERE tf = ?1 ORDER BY t DESC LIMIT ?2'
+  newest: 'SELECT t, o, h, l, c, v, open FROM bars WHERE tf = ?1 ORDER BY t DESC LIMIT ?2',
+  // the open candles of a timeframe (normally only the forming one). The partial index holds open rows alone, so a
+  // run finds them by reading a row or two, not the whole timeframe (INDEXED BY: an error rather than a full scan)
+  openIndex: 'CREATE INDEX IF NOT EXISTS bars_open ON bars (tf, t) WHERE open = 1',
+  openRows: 'SELECT t, o, h, l, c, v, open FROM bars INDEXED BY bars_open WHERE tf = ?1 AND open = 1',
+  // a lower timeframe's candles inside one period [?2, ?3), and its first candle from ?2 on (is it past the period?)
+  span: 'SELECT t, o, h, l, c, v, open FROM bars WHERE tf = ?1 AND t >= ?2 AND t < ?3 ORDER BY t',
+  after: 'SELECT t FROM bars WHERE tf = ?1 AND t >= ?2 ORDER BY t LIMIT 1'
 };
 export const SNAP_N = 1200;
 
@@ -57,7 +65,10 @@ export function parseRows(payload, tf) {
 // What a run writes: every provider row from `from` on that the store lacks or holds differently. A run
 // reconciles the newest candles plus an overlap before the newest stored one (OVERLAP candles), so a late
 // correction or a row published late is picked up; the daily repair run passes from = -Infinity for the whole
-// window. A closed stored row is never reopened by an open provider row (weaker data).
+// window. A closed stored row is never reopened by an open provider row (weaker data), and an open one is not
+// replaced by an open provider copy that shrank: a forming candle only widens and gains ticks, so a narrower range or
+// fewer ticks is the provider starting over (biquote, back from an outage on 6 Dec, served Friday's last candles
+// flat with one tick), not news.
 //   rows: parseRows output; stored: Map t -> stored row ({ o, h, l, c, v, open }) for t >= from
 export const OVERLAP = 96;
 export function overlapFrom(latestStored, step, full) {
@@ -72,8 +83,51 @@ export function rowsToWrite(rows, stored, from) {
     const s = have.get(r.t);
     if (!s) return true;
     if (r.open && !s.open) return false;
+    if (r.open && s.open && (r.h < s.h || r.l > s.l || r.v < s.v)) return false;
     return s.o !== r.o || s.h !== r.h || s.l !== r.l || s.c !== r.c || s.v !== r.v || !!s.open !== !!r.open;
   });
+}
+
+// Open candles the provider dropped before they closed. Only the newest candle can still be forming, so a stored open
+// row older than the provider's newest candle and missing from its answer is over; collect() closes it. (biquote, at
+// the 6 Dec open, no longer had Friday's last candle of any timeframe: they stayed open, and flat, in the table.)
+//   open: the stored open rows; rows: parseRows output (oldest first)
+export function orphans(open, rows) {
+  if (!rows.length) return [];
+  const newest = rows[rows.length - 1].t, seen = new Set(rows.map(r => r.t));
+  return (open || []).filter(s => s.t < newest && !seen.has(s.t));
+}
+// the timeframe a dropped candle is rebuilt from
+export const LOWER = { '5m': '1m', '15m': '5m', '30m': '15m', '1h': '30m', '4h': '1h', '1d': '4h' };
+// A dropped candle, closed. Rebuilt from `subs`, the next lower timeframe's stored candles inside its period (oldest
+// first), when they cover it: they start with the same open and the lower timeframe goes on past the period (`past`).
+// Then the open is the first one's, the close the last one's, and the high, low and ticks those of the candles
+// together, never narrower or fewer than the stored copy's (prices it did see). Otherwise (no lower timeframe, nothing
+// stored in it, a different open, the lower timeframe not past the period yet) it is closed as stored.
+export function closeOrphan(s, subs, past) {
+  const out = { t: s.t, o: s.o, h: s.h, l: s.l, c: s.c, v: s.v, open: false };
+  if (!past || !Array.isArray(subs) || !subs.length || Math.abs(subs[0].o - s.o) > 1e-9 * Math.abs(s.o)) return out;
+  for (const x of subs) { out.h = Math.max(out.h, x.h); out.l = Math.min(out.l, x.l); }
+  out.c = subs[subs.length - 1].c;
+  out.v = Math.max(s.v, subs.reduce((n, x) => n + (+x.v || 0), 0));
+  return out;
+}
+// The dropped candles of one timeframe, closed (orphans, closeOrphan), for collect() to write with the run's rows.
+// collect() goes through the timeframes from 1m up, so a lower timeframe's own dropped candle is already closed and
+// rebuilt when a higher one is rebuilt from it. DB: the D1 database (prepare, bind, all, first); rows: parseRows output.
+export async function closeOrphans(DB, tf, rows) {
+  if (!rows.length) return [];
+  const { results } = await DB.prepare(SQL.openRows).bind(tf).all();
+  const out = [], lo = LOWER[tf], step = STEP[tf];
+  for (const s of orphans(results, rows)) {
+    let subs = [], past = false;
+    if (lo) {
+      subs = (await DB.prepare(SQL.span).bind(lo, s.t, s.t + step).all()).results;
+      past = !!(await DB.prepare(SQL.after).bind(lo, s.t + step).first());
+    }
+    out.push(closeOrphan(s, subs, past));
+  }
+  return out;
 }
 
 // Stored rows (any order) -> biquote's response shape, newest first, as the page expects.

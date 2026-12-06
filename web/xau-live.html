@@ -4228,12 +4228,14 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   // merge by time with a priority per row: biquote's current window is authoritative inside its range; outside
   // it, candles we already hold (from biquote earlier, or built live) win over stored ones; stored candles only
-  // fill timestamps no one else has, before biquote's window. A forming bar keeps a close fresher than the request.
+  // fill timestamps no one else has: before biquote's window, and gaps inside it (a candle biquote dropped: on
+  // 6 Dec it no longer had Friday's last ones, the daily one among them), never after its newest candle.
+  // A forming bar keeps a close fresher than the request.
   // win: the provider window [first, last] (inc), or the last one seen (pw) when only stored rows are merged.
   function mergeHistory(cur, inc, started, low, pw) {
     cur = cur || []; inc = inc || [];
     var first = inc.length ? inc[0].t : pw ? pw[0] : Infinity, lastT = inc.length ? inc[inc.length - 1].t : pw ? pw[1] : -Infinity, map = new Map(), i;
-    (low || []).forEach(function (b) { if (b.t < first) map.set(b.t, b); });
+    (low || []).forEach(function (b) { if (b.t < first || b.t <= lastT) map.set(b.t, b); });
     // a candle the provider's window does not mention keeps its place if it was confirmed (a sparse answer is not a
     // deletion); only estimates built from our own quotes give way inside the window
     cur.forEach(function (b) { if (!inc.length || b.t < first || b.t > lastT || (!b.open && !b.est && !b.qts)) map.set(b.t, b); });

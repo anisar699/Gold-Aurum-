@@ -481,6 +481,36 @@ body.full.idle .handle { display: inline-flex; }
 .alerts .chip button { min-width: 22px; min-height: 22px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; }
 .alerts .log { margin-top: 9px; font-size: 11.5px; color: var(--sub); }
 .alerts .log:empty { display: none; }
+.cot-tile { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.cot-k, .cot-sub { font-size: 11px; color: var(--muted); }
+.cot-v { font: 600 26px/1.15 var(--font-body); color: var(--fg); }
+.cot-d { font-size: 12px; font-weight: 600; color: var(--sub); white-space: nowrap; padding-bottom: 2px; }
+.cot-d.up { color: var(--up); }
+.cot-d.down { color: var(--down); }
+.cot-split { display: flex; gap: 2px; height: 8px; margin: 12px 0 6px; }
+.cot-split span { border-radius: 4px; min-width: 2px; }
+.cot-split .l, .cot-leg i.l { background: var(--up); }
+.cot-split .s, .cot-leg i.s { background: var(--down); }
+.cot-leg { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--sub); }
+.cot-leg i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.cot-hist { display: block; width: 100%; height: 72px; margin-top: 14px; cursor: crosshair; touch-action: pan-y; }
+.cot-hist path { fill: var(--muted); opacity: .5; }
+.cot-hist path.sel { opacity: 1; fill: var(--sub); }
+.cot-hist path.now { opacity: 1; fill: var(--gold); }
+.cot-hist line { stroke: var(--line); stroke-width: 1; }
+.cot-hist text { fill: var(--muted); font: 10px var(--font-mono); }
+.cot-hist:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+.cot-read { margin: 4px 0 10px; font-size: 11px; color: var(--sub); min-height: 1.5em; }
+.cot-mh { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.cot-mh b { color: var(--fg); font-weight: 600; }
+.cot-meter { position: relative; height: 6px; border-radius: 3px; background: var(--raise); margin: 5px 0 4px; }
+.cot-meter b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--gold); }
+.cot-mt { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.cot-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 10px 0 0; font-size: 11.5px; }
+.cot-facts dt { color: var(--muted); }
+.cot-facts dd { margin: 0; color: var(--sub); text-align: right; font-variant-numeric: tabular-nums; }
+.cot-tbl summary { margin-top: 10px; font-size: 11px; color: var(--sub); cursor: pointer; }
+.cot-tbl td { font-variant-numeric: tabular-nums; }
 .mb-head { margin: 0 0 6px; font: 600 15px/1.35 var(--font-display); letter-spacing: .01em; color: var(--fg); }
 .mb-sum { margin: 0 0 8px; font-size: 12.5px; line-height: 1.55; color: var(--sub); }
 .mb-watch { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.55; color: var(--sub); }
@@ -770,6 +800,23 @@ details.sa-more summary:hover { color: var(--fg); }
           <section class="sec">
             <h2><span class="lbl">Multi-timeframe</span><span class="hint">EMA trend · RSI · MACD</span></h2>
             <div class="tbl-wrap"><table id="mtf"><thead><tr><th>TF</th><th>Trend</th><th class="r">RSI</th><th class="r">MACD</th><th class="r">Rating</th></tr></thead><tbody></tbody></table></div>
+          </section>
+          <section class="sec cot" id="cotSec" aria-labelledby="cotTitle" hidden>
+            <h2><span class="lbl" id="cotTitle">Big funds in gold</span><span class="hint" id="cotWhen">COT · weekly</span></h2>
+            <div class="cot-tile">
+              <div><div class="cot-k" id="cotK">Net long</div><div class="cot-v" id="cotNet">—</div><div class="cot-sub" id="cotSub"></div></div>
+              <div class="cot-d" id="cotChg"></div>
+            </div>
+            <div class="cot-split" id="cotSplit" role="img"><span class="l" id="cotL"></span><span class="s" id="cotS"></span></div>
+            <div class="cot-leg"><span><i class="l"></i><span id="cotLegL"></span></span><span><i class="s"></i><span id="cotLegS"></span></span></div>
+            <svg class="cot-hist" id="cotHist" role="img" tabindex="0" aria-label="The funds' net position, week by week, over the last year. Use the arrow keys to read each week."></svg>
+            <p class="cot-read" id="cotRead" aria-live="polite"></p>
+            <div class="cot-mh"><span id="cotIdxL">Against the last 3 years</span><b id="cotIdxV"></b></div>
+            <div class="cot-meter" id="cotMeter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-labelledby="cotIdxL"><b id="cotIdx"></b></div>
+            <p class="cot-mt" id="cotIdxT"></p>
+            <dl class="cot-facts" id="cotFacts"></dl>
+            <details class="cot-tbl"><summary>Weeks as a table</summary><div class="tbl-wrap"><table id="cotTbl"><thead><tr><th>Week to</th><th class="r">Long</th><th class="r">Short</th><th class="r">Net</th><th class="r">Change</th></tr></thead><tbody></tbody></table></div></details>
+            <p class="caption" id="cotCap">Managed money (hedge funds and other large speculators) in COMEX gold futures, from the CFTC's Commitments of Traders report. Hedgers are the producers and swap dealers, mostly on the other side. Positions are counted on Tuesday and published on Friday. One contract is 100 oz. Positions change slowly: a background view of who is long, not a timing signal.</p>
           </section>
         </div>
         <div class="pane" id="pane-levels" role="tabpanel" aria-labelledby="tab-levels">
@@ -2867,6 +2914,102 @@ details.sa-more summary:hover { color: var(--fg); }
     // armed levels are drawn on the chart as dashed lines with an axis label
     alLines.forEach(function (l) { try { candle.removePriceLine(l); } catch (e) {} });
     alLines = AL.levels.map(function (x) { return candle.createPriceLine({ price: x.p, color: C.gold, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Alert' }); });
+  }
+
+  /* ---------- COT: the big funds' weekly positions in gold, from the CFTC (worker/cot.mjs) ---------- */
+  // signed-in site only; read when the page opens and every 6 hours. The bars are a year of managed money's net position.
+  var COT = { s: null, sel: -1, t: null };
+  var COT_D = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  function cotDay(d, short) { var t = COT_D.format(new Date(d + 'T00:00:00Z')); return short ? t.replace(/ \d{4}$/, '') : t; }
+  function cotNum(v) { return fmt(Math.abs(v), 0); }
+  function cotSigned(v) { return (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt(Math.abs(v), 0); }
+  function cotSide(v) { return (v < 0 ? 'net short ' : 'net long ') + cotNum(v); }
+  function cotCompact(v) { var a = Math.abs(v); return (v < 0 ? '−' : '') + (a >= 1000 ? fmt(a / 1000, a >= 1e5 ? 0 : 1) + 'K' : fmt(a, 0)); }
+  function cotShow(s) {
+    COT.s = s; COT.sel = -1;
+    var sec = $('cotSec');
+    if (!s || !s.weeks || !s.weeks.length) { sec.hidden = true; return; }
+    sec.hidden = false;
+    $('cotWhen').textContent = 'week to ' + cotDay(s.d) + ' · CFTC';
+    $('cotK').textContent = s.net < 0 ? 'Net short' : 'Net long';
+    $('cotNet').textContent = cotNum(s.net);
+    $('cotSub').textContent = 'contracts · ' + fmt(Math.abs(s.netPct), 1) + '% of open interest';
+    var c = $('cotChg');
+    c.textContent = cotSigned(s.dNet) + ' since ' + cotDay(s.prev, true);
+    c.className = 'cot-d' + (s.dNet > 0 ? ' up' : s.dNet < 0 ? ' down' : '');
+    c.title = s.dNet > 0 ? 'The funds added to their net long position this week' : s.dNet < 0 ? 'The funds cut their net long position this week' : '';
+    $('cotL').style.flex = '0 0 calc(' + s.longShare + '% - 1px)'; $('cotS').style.flex = '0 0 calc(' + (100 - s.longShare) + '% - 1px)';
+    $('cotSplit').setAttribute('aria-label', 'Of the funds’ positions, ' + fmt(s.longShare, 1) + '% are long and ' + fmt(100 - s.longShare, 1) + '% short');
+    $('cotLegL').textContent = 'Long ' + cotNum(s.long) + ' (' + cotSigned(s.dLong) + ')';
+    $('cotLegS').textContent = 'Short ' + cotNum(s.short) + ' (' + cotSigned(s.dShort) + ')';
+    var yrs = s.years >= 2.9 ? '3 years' : s.years >= 1 ? fmt(s.years, 1) + ' years' : 'stored weeks';
+    $('cotIdxL').textContent = 'Against the last ' + yrs;
+    $('cotIdxV').textContent = s.index3y + ' / 100';
+    $('cotIdx').style.width = Math.max(2, s.index3y) + '%';
+    $('cotMeter').setAttribute('aria-valuenow', String(s.index3y));
+    $('cotIdxT').textContent = '0 is the least long the funds have been in that time (' + cotSide(s.low3y.net) + ', ' + cotDay(s.low3y.d) + '), 100 the most long (' +
+      cotSide(s.high3y.net) + ', ' + cotDay(s.high3y.d) + '). Over the last year: ' + s.index1y + ' / 100.';
+    var facts = [['Hedgers', cotSide(s.comm) + ' (' + cotSigned(s.dComm) + ')'], ['Small traders', cotSide(s.small)],
+      ['Open interest', cotNum(s.oi) + ' contracts']];
+    $('cotFacts').innerHTML = facts.map(function (f) { return '<dt>' + esc(f[0]) + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('');
+    var W = s.weeks, rows = [];
+    for (var i = W.length - 1; i >= Math.max(0, W.length - 12); i--) {
+      var n = W[i][1] - W[i][2], ch = i ? n - (W[i - 1][1] - W[i - 1][2]) : null;
+      rows.push('<tr><td>' + esc(cotDay(W[i][0])) + '</td><td class="r">' + cotNum(W[i][1]) + '</td><td class="r">' + cotNum(W[i][2]) + '</td><td class="r">' +
+        (n < 0 ? '−' : '') + cotNum(n) + '</td><td class="r">' + (ch == null ? '–' : cotSigned(ch)) + '</td></tr>');
+    }
+    $('cotTbl').tBodies[0].innerHTML = rows.join('');
+    cotDraw();
+  }
+  function cotRead(i) {
+    var w = COT.s.weeks[i];
+    $('cotRead').textContent = 'Week to ' + cotDay(w[0]) + ': ' + cotSide(w[1] - w[2]) + ' (long ' + cotNum(w[1]) + ', short ' + cotNum(w[2]) + ')';
+  }
+  function cotDraw() {
+    var s = COT.s, svg = $('cotHist');
+    if (!s || $('cotSec').hidden) return;
+    var W = Math.round(svg.getBoundingClientRect().width);
+    if (W < 40) return;   // not on screen: drawn when it is
+    var H = 72, top = 14, bot = 2, nets = s.weeks.map(function (w) { return w[1] - w[2]; }), n = nets.length;
+    var hi = Math.max(0, Math.max.apply(null, nets)), lo = Math.min(0, Math.min.apply(null, nets));
+    if (hi === lo) hi = lo + 1;
+    var y = function (v) { return top + (hi - v) / (hi - lo) * (H - top - bot); }, y0 = y(0);
+    var slot = W / n, bw = Math.max(1, Math.min(24, slot - 2)), sel = COT.sel < 0 ? n - 1 : COT.sel;
+    var r2 = function (v) { return Math.round(v * 10) / 10; };
+    var out = '<line x1="0" x2="' + W + '" y1="' + r2(y(hi)) + '" y2="' + r2(y(hi)) + '"/><text x="0" y="10">' + esc(cotCompact(hi)) + '</text>' +
+      '<line x1="0" x2="' + W + '" y1="' + r2(y0) + '" y2="' + r2(y0) + '"/>';
+    nets.forEach(function (v, i) {
+      var x = i * slot + (slot - bw) / 2, yv = y(v), h = Math.abs(yv - y0), r = Math.min(2, bw / 2, h), up = v >= 0, e = up ? yv + r : yv - r;
+      if (h < 0.5) return;
+      var d = 'M' + r2(x) + ',' + r2(y0) + 'V' + r2(e) + 'Q' + r2(x) + ',' + r2(yv) + ' ' + r2(x + r) + ',' + r2(yv) + 'H' + r2(x + bw - r) +
+        'Q' + r2(x + bw) + ',' + r2(yv) + ' ' + r2(x + bw) + ',' + r2(e) + 'V' + r2(y0) + 'Z';
+      out += '<path' + (i === n - 1 ? ' class="now"' : i === sel ? ' class="sel"' : '') + ' d="' + d + '"/>';
+    });
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.innerHTML = out;
+    cotRead(sel);
+  }
+  function cotPick(i) { if (!COT.s) return; var n = COT.s.weeks.length; i = Math.max(0, Math.min(n - 1, i)); if (i !== COT.sel) { COT.sel = i; cotDraw(); } }
+  function cotLoad() {
+    clearTimeout(COT.t); COT.t = setTimeout(cotLoad, 6 * 3600000);
+    fetch('/api/cot', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.ok) cotShow(j.cot); }, function () {});
+  }
+  function cotStart() {
+    if (!ACCOUNT || framed) return;
+    var svg = $('cotHist');
+    svg.addEventListener('pointermove', function (e) { if (!COT.s) return; var b = svg.getBoundingClientRect(); cotPick(Math.floor((e.clientX - b.left) / (b.width / COT.s.weeks.length))); });
+    svg.addEventListener('pointerleave', function () { if (document.activeElement !== svg) { COT.sel = -1; cotDraw(); } });
+    svg.addEventListener('blur', function () { COT.sel = -1; cotDraw(); });
+    svg.addEventListener('keydown', function (e) {
+      if (!COT.s) return;
+      var n = COT.s.weeks.length, cur = COT.sel < 0 ? n - 1 : COT.sel;
+      var k = { ArrowLeft: cur - 1, ArrowRight: cur + 1, Home: 0, End: n - 1 }[e.key];
+      if (k == null) return;
+      e.preventDefault(); cotPick(k);
+    });
+    if (window.ResizeObserver) new ResizeObserver(function () { cotDraw(); }).observe(svg);
+    else window.addEventListener('resize', cotDraw);
+    cotLoad();
   }
 
   /* ---------- market brief: the Worker's short read of the chart, in English (worker/brief.mjs) ---------- */
@@ -5094,7 +5237,7 @@ details.sa-more summary:hover { color: var(--fg); }
   }
 
   buildPanes();
-  /*DEMO-INIT*/accountStart(); mbStart();
+  /*DEMO-INIT*/accountStart(); mbStart(); cotStart();
   appStart();
   briefStart();
   boot();/*/DEMO-INIT*/

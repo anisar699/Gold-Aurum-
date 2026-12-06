@@ -773,5 +773,55 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     const st = Br.stored(f, T, 'rules', nowS, 'no key');
     ok('brief: what the page receives', st.at === nowS && st.src === 'rules' && st.price === f.price && st.headline === T.headline && Array.isArray(st.watch) && st.note === 'no key');
   }
+  // ---- COT: the big funds' weekly gold positions from the CFTC (cot.mjs) ----
+  {
+    const C = await import(path.resolve(__dirname, '../../worker/cot.mjs'));
+    const day = (d0, k) => new Date(Date.parse(d0 + 'T00:00:00Z') + k * 7 * 86400000).toISOString().slice(0, 10);
+    // the report's own shape: strings, newest first, a date with a time
+    const row = (d, L, S, extra = {}) => ({ report_date_as_yyyy_mm_dd: d + 'T00:00:00.000', open_interest_all: '400000', m_money_positions_long_all: String(L),
+      m_money_positions_short_all: String(S), m_money_positions_spread: '30000', prod_merc_positions_long: '12000', prod_merc_positions_short: '14000',
+      swap_positions_long_all: '25000', swap__positions_short_all: '190000', nonrept_positions_long_all: '40000', nonrept_positions_short_all: '20000', ...extra });
+    const u = new URL(C.url());
+    ok('cot: the request asks for COMEX gold (088691) in the disaggregated report, newest first, three years and a week',
+      u.origin + u.pathname === 'https://publicreporting.cftc.gov/resource/72hh-3qpy.json' && u.searchParams.get('cftc_contract_market_code') === '088691' &&
+      u.searchParams.get('$limit') === '157' && /DESC$/.test(u.searchParams.get('$order')) && /m_money_positions_long_all/.test(u.searchParams.get('$select')), C.url());
+    const p = C.parse([row('2026-12-01', 120824, 28530), row('2026-11-24', 125000, 23589), row('2026-11-24', 125000, 23589)]);
+    ok('cot: the report\'s rows are read oldest first, as numbers, one per week', p.length === 2 && p[0].d === '2026-11-24' && p[1].d === '2026-12-01' &&
+      p[1].mmL === 120824 && p[1].mmS === 28530 && p[1].swS === 190000 && p[1].oi === 400000, p);
+    ok('cot: an answer that is not the report is refused (an error object, a bad date, a negative or broken number, longs above the open interest)',
+      [{ error: true }, [], [row('2026-13-45', 1, 1)], [row('2026-12-01', -5, 1)], [row('2026-12-01', '12.5', 1)], [row('2026-12-01', 1, 1, { open_interest_all: 'x' })],
+        [row('2026-12-01', 500000, 1)], [{ report_date_as_yyyy_mm_dd: '2026-12-01' }]].every(x => C.parse(x) === null));
+    // weeks: corrections replace, three years kept
+    const many = Array.from({ length: 170 }, (_, k) => ({ ...C.parse([row(day('2023-09-12', k), 100000 + k * 100, 30000)])[0] }));
+    const fixedWk = { ...many[169], mmL: 1 };
+    const mg = C.merge(many, [fixedWk]);
+    ok('cot: a corrected week replaces the stored copy; the last 157 weeks are kept', mg.length === 157 && mg[156].mmL === 1 && mg[0].d === many[13].d, mg.length);
+    const at = iso => Date.parse(iso) / 1000;
+    ok('cot: the newest report out is Tuesday\'s from Friday 20:30 UTC on (15:30 in New York)',
+      C.expected(at('2026-12-04T20:29:00Z')) === '2026-11-24' && C.expected(at('2026-12-04T20:31:00Z')) === '2026-12-01' && C.expected(at('2026-12-06T09:00:00Z')) === '2026-12-01' &&
+      C.expected(at('2026-12-08T12:00:00Z')) === '2026-12-01' && C.expected(at('2026-12-11T21:00:00Z')) === '2026-12-08',
+      ['2026-12-04T20:29:00Z', '2026-12-04T20:31:00Z', '2026-12-06T09:00:00Z', '2026-12-08T12:00:00Z', '2026-12-11T21:00:00Z'].map(x => C.expected(at(x))));
+    const wk = d => [{ d, mmL: 1, mmS: 1 }], sun = at('2026-12-06T09:00:00Z');
+    ok('cot: asked when nothing is stored or the week is missing; not when up to date, after a holiday\'s Monday report, or within an hour of the last try',
+      C.due(null, sun) && C.due({ weeks: wk('2026-11-24') }, sun) && !C.due({ weeks: wk('2026-12-01') }, sun) && !C.due({ weeks: wk('2026-11-30') }, sun) &&
+      !C.due({ weeks: wk('2026-11-24'), tried: sun - 600 }, sun) && C.due({ weeks: wk('2026-11-24'), tried: sun - 4000 }, sun));
+    let asked = [];
+    const answer = (status, body) => async (url) => { asked.push(new URL(url).searchParams.get('$limit')); return { ok: status === 200, status, json: async () => body }; };
+    const f1 = await C.fetchWeeks(null, sun, { fetchImpl: answer(200, [row('2026-12-01', 120824, 28530), row('2026-11-24', 125000, 23589)]) });
+    const f2 = await C.fetchWeeks({ at: 1, tried: 1, weeks: many.slice(-150) }, sun, { fetchImpl: answer(200, [row(day('2023-09-12', 170), 1, 1)]) });
+    const f3 = await C.fetchWeeks(f1.st, sun + 9000, { fetchImpl: answer(503, {}) });
+    const f4 = await C.fetchWeeks(f1.st, sun + 9000, { fetchImpl: answer(200, { message: 'bad' }) });
+    const f5 = await C.fetchWeeks(f1.st, sun + 9000, { fetchImpl: async () => { throw new Error('timeout'); } });
+    ok('cot: three years the first time, the last weeks after; a failed try keeps the stored weeks and waits an hour',
+      asked.join() === '157,6,157,157' && f1.said === 'new week 2026-12-01' && f1.st.weeks.length === 2 && f1.st.at === sun && f2.st.weeks.length === 151 &&
+      f3.said === 'cftc 503' && f3.st.weeks.length === 2 && f3.st.tried === sun + 9000 && f3.st.at === sun && f4.said === 'not the report' && /^error: timeout/.test(f5.said) &&
+      !C.due(f3.st, sun + 9100), { asked, s: [f1.said, f2.said, f3.said, f4.said, f5.said] });
+    const S = C.summary(f1.st), S3 = C.summary({ at: 5, weeks: many });
+    ok('cot: the summary: net long, its share of open interest, the week\'s changes, longs\' share, the hedgers\' net and a year of weeks',
+      S.d === '2026-12-01' && S.prev === '2026-11-24' && S.net === 92294 && S.netPct === 23.1 && S.dLong === -4176 && S.dShort === 4941 && S.dNet === -9117 &&
+      S.longShare === 80.9 && S.comm === 12000 + 25000 - 14000 - 190000 && S.dComm === 0 && S.small === 20000 && S.weeks.length === 2 && S.weeks[1].join() === '2026-12-01,120824,28530', S);
+    ok('cot: where the funds stand in their 1- and 3-year ranges (0 = least long, 100 = most long)', S3.index3y === 100 && S3.index1y === 100 && S3.years === 3 &&
+      S3.high3y.d === many[169].d && S3.low3y.d === many[14].d && S3.weeks.length === 52 && C.summary({ weeks: many.slice(0, 1) }) === null, { i: [S3.index1y, S3.index3y], hi: S3.high3y, lo: S3.low3y });
+  }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

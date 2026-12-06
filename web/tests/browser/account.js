@@ -79,6 +79,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
       await p.route('**/api/brief', r => { calls.push('brief'); return r.fulfill({ json: { ok: true, brief: opts.brief } }); });
       await p.route('**/api/admin/brief', r => { calls.push('brief:' + r.request().method()); return r.fulfill({ json: { ok: true, ran: 'ai', brief: opts.rewritten } }); });
     }
+    if (opts.cot !== undefined) await p.route('**/api/cot', r => { calls.push('cot'); return r.fulfill({ json: { ok: true, cot: opts.cot } }); });
     await p.goto(base + '/');
     return { p, ctx, sockets, calls };
   }
@@ -303,6 +304,40 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('brief: an admin sees why the AI text was not used and can have the brief written again at once',
     !/AI$/.test(mba1.when) && /Admin: AI text not used \(guard: price 4150/.test(mba1.note) && mba1.run && mba2 === 'Rewritten headline' && MBA.calls.includes('brief:POST'), { mba1, mba2 });
   await MBA.ctx.close();
+
+  // ---- COT (worker/cot.mjs): the big funds' weekly gold positions, at the end of Overview ----
+  const wks = Array.from({ length: 52 }, (_, k) => [new Date(Date.parse('2025-12-09T00:00:00Z') + k * 7 * 86400000).toISOString().slice(0, 10), 150000 - k * 500, 30000 + k * 100]);
+  const COTS = { d: wks[51][0], prev: wks[50][0], at: 1, oi: 349733, long: wks[51][1], short: wks[51][2], net: wks[51][1] - wks[51][2], netPct: 26.4, longShare: 80.9,
+    dLong: -500, dShort: 100, dNet: -600, index1y: 0, index3y: 31, years: 3, high3y: { d: '2024-09-24', net: 219029 }, low3y: { d: '2024-02-13', net: 34176 },
+    comm: -171590, dComm: 9210, small: 20352, weeks: wks };
+  const CT = await open({ u: 'sara', role: 'user', exp: later }, { cot: COTS, brief: null });
+  await CT.p.waitForFunction(() => !document.getElementById('cotSec').hidden && document.querySelectorAll('#cotHist path').length, null, { timeout: 15000 }).catch(() => {});
+  const ct1 = await CT.p.evaluate(() => ({ net: document.getElementById('cotNet').textContent, k: document.getElementById('cotK').textContent, chg: document.getElementById('cotChg').textContent,
+    cls: document.getElementById('cotChg').className, when: document.getElementById('cotWhen').textContent, bars: document.querySelectorAll('#cotHist path').length,
+    now: document.querySelectorAll('#cotHist path.now').length, read: document.getElementById('cotRead').textContent, idx: document.getElementById('cotIdxV').textContent,
+    meter: document.getElementById('cotMeter').getAttribute('aria-valuenow'), legL: document.getElementById('cotLegL').textContent, rows: document.querySelectorAll('#cotTbl tbody tr').length,
+    row1: document.querySelector('#cotTbl tbody tr').textContent, facts: document.getElementById('cotFacts').textContent, last: document.getElementById('pane-overview').lastElementChild.id }));
+  ok('cot: the big funds\' net position, its weekly change, the long / short split, a year of weekly bars, the 3-year meter, the hedgers and a 12-week table',
+    ct1.last === 'cotSec' && ct1.k === 'Net long' && ct1.net === '89,400' && /^\u2212600 since 24 Nov$/.test(ct1.chg) && /down/.test(ct1.cls) && ct1.when === 'week to 1 Dec 2026 · CFTC' &&
+    ct1.bars === 52 && ct1.now === 1 && /^Week to 1 Dec 2026: net long 89,400 \(long 124,500, short 35,100\)$/.test(ct1.read) && ct1.idx === '31 / 100' && ct1.meter === '31' && ct1.legL === 'Long 124,500 (\u2212500)' &&
+    ct1.rows === 12 && /^1 Dec 2026124,50035,10089,400\u2212600$/.test(ct1.row1) && /Hedgersnet short 171,590 \(\+9,210\)/.test(ct1.facts), ct1);
+  const hb = await CT.p.$eval('#cotHist', el => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; });
+  await CT.p.mouse.move(hb.x + 2, hb.y + hb.h / 2);
+  const hov = await CT.p.evaluate(() => ({ read: document.getElementById('cotRead').textContent, sel: document.querySelectorAll('#cotHist path.sel').length }));
+  await CT.p.mouse.move(hb.x + hb.w / 2, hb.y - 200);
+  await CT.p.focus('#cotHist'); await CT.p.keyboard.press('Home'); await CT.p.keyboard.press('ArrowRight');
+  const key = await CT.p.evaluate(() => document.getElementById('cotRead').textContent);
+  ok('cot: pointing at a bar or moving with the arrow keys reads that week', /^Week to 9 Dec 2025: net long 120,000 \(long 150,000, short 30,000\)$/.test(hov.read) && hov.sel === 1 &&
+    /^Week to 16 Dec 2025: net long 119,400/.test(key), { hov, key });
+  await CT.p.setViewportSize({ width: 390, height: 844 }); await CT.p.waitForTimeout(400);
+  const narrow = await CT.p.evaluate(() => ({ vb: document.getElementById('cotHist').getAttribute('viewBox'), w: Math.round(document.getElementById('cotHist').getBoundingClientRect().width), sw: document.documentElement.scrollWidth }));
+  ok('cot: the bars are drawn again to the panel\'s width on a phone, without a side scroll', narrow.vb === '0 0 ' + narrow.w + ' 72' && narrow.sw <= 390, narrow);
+  await CT.ctx.close();
+  const CN = await open({ u: 'sara', role: 'user', exp: later }, { cot: null, brief: null });
+  await CN.p.waitForFunction(() => window.LightweightCharts, null, { timeout: 15000 });
+  await CN.p.waitForTimeout(800);
+  ok('cot: before the first report is stored there is no empty panel', await CN.p.evaluate(() => document.getElementById('cotSec').hidden) && CN.calls.includes('cot'));
+  await CN.ctx.close();
 
   // no account (the Claude copy, a local file): nothing of the above
   const N = await open(null);

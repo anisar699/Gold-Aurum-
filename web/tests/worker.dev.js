@@ -24,6 +24,7 @@
 //    a subscription stops when the account signs in elsewhere
 //  - the market brief: an admin has it written (from the chart's own numbers when there is no ANTHROPIC_API_KEY); a
 //    customer reads it without the admin note
+//  - COT: the admin has the CFTC report fetched from a stand-in (three years, then the last weeks); a customer reads it
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -38,6 +39,11 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', BEP = '0x' + 'ab'.repeat(20), USDT_BSC = '0x55d398326f99059ff775485246999027b3197955';
   const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
   const chain = { tron: [], logs: [], block: 1000 };
+  // the CFTC report: 160 weeks to Tuesday 1 Dec 2026, newest first, in the API's own shape (strings)
+  const cftcAsked = [], cftcWeeks = Array.from({ length: 160 }, (_, k) => ({ report_date_as_yyyy_mm_dd: new Date(Date.parse('2026-12-01T00:00:00Z') - k * 7 * 86400000).toISOString().slice(0, 10) + 'T00:00:00.000',
+    open_interest_all: '350000', m_money_positions_long_all: String(120000 + (k % 30) * 1000), m_money_positions_short_all: String(28000 + k * 10), m_money_positions_spread: '33000',
+    prod_merc_positions_long: '12000', prod_merc_positions_short: '13000', swap_positions_long_all: '25000', swap__positions_short_all: '196000',
+    nonrept_positions_long_all: '40000', nonrept_positions_short_all: '20000' }));
   const pushed = []; let pushHigh = 4000.5;   // the stand-in push service's messages; the minute high it serves
   // the site's push key for this run (the real one is a Worker secret)
   const vk = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']), vj = await crypto.subtle.exportKey('jwk', vk.privateKey);
@@ -70,6 +76,12 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       let body = ''; q.on('data', d => body += d); q.on('end', () => { const f = new URLSearchParams(body);
         r.end(JSON.stringify({ success: f.get('secret') === 'test-secret' && f.get('response') === 'good-token', hostname: '127.0.0.1' })); });
       return;
+    }
+    // a stand-in for the CFTC's report API: the weeks newest first, as many as asked for
+    if (u.pathname === '/cftc') {
+      cftcAsked.push(u.searchParams.get('$limit') + ':' + u.searchParams.get('cftc_contract_market_code'));
+      const n = Math.min(+u.searchParams.get('$limit') || 1, cftcWeeks.length);
+      r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(cftcWeeks.slice(0, n)));
     }
     // a stand-in push service: records what the Worker posts
     if (u.pathname.startsWith('/push/')) {
@@ -107,7 +119,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     '--var', 'BIQUOTE:http://127.0.0.1:' + mock.address().port + '/api', '--var', 'SETUP_TOKEN:' + SETUP,
     '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc',
     '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile',
-    '--var', 'VAPID_PRIVATE:' + VAPID, '--var', 'PUSH_TEST_ORIGIN:http://127.0.0.1:' + mock.address().port], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    '--var', 'VAPID_PRIVATE:' + VAPID, '--var', 'PUSH_TEST_ORIGIN:http://127.0.0.1:' + mock.address().port,
+    '--var', 'COT_SOURCE:http://127.0.0.1:' + mock.address().port + '/cftc'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = ''; dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   // the emails wrangler dev would have sent: it logs the .eml file of each one
   const emails = () => [...new Set([...log.matchAll(/(\/[^\s'"]+\.eml)/g)].map(m => m[1]))].filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
@@ -579,6 +592,17 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       const stop = await get('/api/push', P2, { method: 'DELETE' });
       ok('push: a subscription the push service no longer knows is removed; Notifications off deletes it', pushed.length === 2 && pushed[1].id === 'gone' && del.json.ok &&
         stop.json.ok && (await get('/api/push', P2)).json.endpoint === null, pushed.map(x => x.id));
+    }
+    // ---- COT (cot.mjs): the admin asks the CFTC now (the cron does it at minute 37); a customer reads the summary ----
+    {
+      const P4 = (await post('/api/login', { username: 'pushy', password: 'pushy-password' })).cookie;
+      const before = (await get('/api/cot', P4)).json;
+      const userRun = await post('/api/admin/cot', {}, P4), run = await post('/api/admin/cot', {}, A), again = await post('/api/admin/cot', {}, A);
+      const c = (await get('/api/cot', P4)).json.cot;
+      ok('cot: nothing before the first report; the admin\'s request stores three years (the next asks for the last weeks); a customer reads the summary and cannot ask',
+        before.ok && before.cot === null && userRun.status === 403 && run.json.ok && run.json.ran === 'new week 2026-12-01' && again.json.ran === 'no new week' &&
+        cftcAsked.join() === '157:088691,6:088691' && c && c.d === '2026-12-01' && c.prev === '2026-11-24' && c.net === 92000 && c.dNet === -990 && c.weeks.length === 52 &&
+        c.years === 3 && (await get('/api/cot')).status === 401, { before: before.cot, run: run.json.ran, again: again.json.ran, asked: cftcAsked, c: c && { ...c, weeks: c.weeks.length } });
     }
     // ---- the market brief (brief.mjs): with no ANTHROPIC_API_KEY it is written from the chart's own numbers ----
     {

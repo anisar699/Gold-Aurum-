@@ -20,6 +20,7 @@
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   push    GET|POST|DELETE /api/push  the device's push alerts (alerts.mjs, webpush.mjs; docs/SETUP_PUSH.md)
 //   brief   GET /api/brief  the market brief (brief.mjs);  POST /api/admin/brief  an admin has it written now
+//   cot     GET /api/cot  the big funds' weekly gold positions (cot.mjs);  POST /api/admin/cot  asks the CFTC now
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
 //           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
 //           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed (and the
@@ -27,7 +28,8 @@
 //           Then the USDT scan: payments that arrived while nobody had the order page open; and the price data
 //           watchdog (watch.mjs): an email to the owner when prices stop during market hours, and when they are back.
 //           Every minute: push alerts (pushRun) for devices with an alert armed. At minute 7 of each hour the market
-//           brief is written again when it is due (every BRIEF_MINUTES, default 120, while the market is open).
+//           brief is written again when it is due (every BRIEF_MINUTES, default 120, while the market is open). At
+//           minute 37 the CFTC's COT report is fetched when a newer week is out and not yet stored.
 //
 // One device per account: each login stores a new session hash in users.sid, so the older device's cookie stops
 // matching at once, and its open page is signed out through the user's SessionHub (session-hub.mjs).
@@ -50,6 +52,7 @@ import { cleanValidation, parseValidation } from './validation.mjs';
 import * as Al from './alerts.mjs';
 import * as WP from './webpush.mjs';
 import * as Br from './brief.mjs';
+import * as Cot from './cot.mjs';
 import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
 
@@ -529,6 +532,26 @@ export async function briefRun(env, t = now(), force = false) {
   return src + (note ? ' (' + note + ')' : '');
 }
 
+// ---- COT: the big funds' weekly positions in gold (cot.mjs) ----
+let cotMem = null;
+async function cotApi(env, ran) {
+  if (!cotMem || Date.now() - cotMem.at > 600000 || ran) {
+    let st = null; try { st = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('cot').first('v')); } catch {}
+    cotMem = { at: Date.now(), s: Cot.summary(st) };
+  }
+  return json({ ok: true, cot: cotMem.s, ...(ran ? { ran } : {}) });
+}
+// COT_SOURCE stands in for the CFTC's address in the wrangler dev test only
+export async function cotRun(env, t = now(), force = false) {
+  await ensureSchema(env);
+  let st = null; try { st = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('cot').first('v')); } catch {}
+  if (!force && !Cot.due(st, t)) return 'not due';
+  const r = await Cot.fetchWeeks(st, t, { source: env.COT_SOURCE || Cot.SOURCE });
+  await env.DB.prepare(SETTINGS_SQL.put).bind('cot', JSON.stringify(r.st)).run();
+  cotMem = null;
+  return r.said;
+}
+
 // the signed-in customer's own password: the current one is checked first (wrong tries count towards the same lock as
 // sign-in); the session stays signed in
 async function changePassword(request, env, url, me) {
@@ -957,6 +980,7 @@ async function route(request, env, ctx) {
     if (path === '/api/account/password' && m === 'POST') return changePassword(request, env, url, w.user);
     if (path === '/api/push') return pushApi(request, env, url, w);
     if (path === '/api/brief' && m === 'GET') return briefApi(env, w.user);
+    if (path === '/api/cot' && m === 'GET') return cotApi(env);
     const isAdmin = w.user.role === 'admin';
     if (path === '/api/history/status' && m === 'GET') return isAdmin ? historyStatus(env) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/tickets')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminTickets(request, env, url)) : fail(403, 'Admins only');
@@ -966,6 +990,12 @@ async function route(request, env, ctx) {
       if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
       const r = await briefRun(env, now(), true);
       return briefApi(env, w.user, r);
+    }
+    if (path === '/api/admin/cot' && m === 'POST') {
+      if (!isAdmin) return fail(403, 'Admins only');
+      if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+      const r = await cotRun(env, now(), true);
+      return cotApi(env, r);
     }
     if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, ctx, url, w.user) : fail(403, 'Admins only');
     return fail(404, 'Not found');
@@ -1045,7 +1075,9 @@ export default {
       const t = Math.floor(event.scheduledTime / 1000);
       ctx.waitUntil(pushRun(env, t).then(r => { if (r && typeof r === 'object' && (r.sent || r.errors || r.gone || r.dropped)) console.log('push', JSON.stringify(r)); },
         e => console.log('push error', e && e.message)));
-      if (new Date(event.scheduledTime).getUTCMinutes() === 7) ctx.waitUntil(briefRun(env, t).then(r => { if (r !== 'not due') console.log('brief', r); }, e => console.log('brief error', e && e.message)));
+      const min = new Date(event.scheduledTime).getUTCMinutes();
+      if (min === 7) ctx.waitUntil(briefRun(env, t).then(r => { if (r !== 'not due') console.log('brief', r); }, e => console.log('brief error', e && e.message)));
+      if (min === 37) ctx.waitUntil(cotRun(env, t).then(r => { if (r !== 'not due') console.log('cot', r); }, e => console.log('cot error', e && e.message)));
       return;
     }
     // the run in the first quarter hour of each UTC day also repairs, trims old rows and old login records

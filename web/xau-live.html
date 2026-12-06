@@ -481,6 +481,13 @@ body.full.idle .handle { display: inline-flex; }
 .alerts .chip button { min-width: 22px; min-height: 22px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; }
 .alerts .log { margin-top: 9px; font-size: 11.5px; color: var(--sub); }
 .alerts .log:empty { display: none; }
+.mb-head { margin: 0 0 6px; font: 600 15px/1.35 var(--font-display); letter-spacing: .01em; color: var(--fg); }
+.mb-sum { margin: 0 0 8px; font-size: 12.5px; line-height: 1.55; color: var(--sub); }
+.mb-watch { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.55; color: var(--sub); }
+.mb-watch li::marker { color: var(--gold); }
+.mb .ghost { margin-top: 8px; }
+.alerts .push-state { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--sub); }
+.alerts .push-state b { color: var(--fg); font-weight: 600; }
 .alerts .log div { padding: 3px 0; border-top: 1px solid var(--line-soft); }
 .alerts .log time { margin-right: 6px; color: var(--muted); font-family: var(--font-mono); }
 .statusbar select { font: inherit; color: var(--sub); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
@@ -739,6 +746,14 @@ details.sa-more summary:hover { color: var(--fg); }
       </div>
       <div class="panes">
         <div class="pane" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview">
+          <section class="sec mb" id="mbSec" aria-labelledby="mbTitle" hidden>
+            <h2><span class="lbl" id="mbTitle">Market brief</span><span class="hint" id="mbWhen"></span></h2>
+            <p class="mb-head" id="mbHead"></p>
+            <p class="mb-sum" id="mbSum"></p>
+            <ul class="mb-watch" id="mbWatch" aria-label="Levels to watch"></ul>
+            <p class="caption" id="mbNote"></p>
+            <button type="button" class="ghost" id="mbRun" hidden>Write it again now</button>
+          </section>
           <section class="sec">
             <h2><span class="lbl">Technical score</span><span class="hint" id="sumTf">15m</span></h2>
             <div class="gauge-row">
@@ -769,16 +784,17 @@ details.sa-more summary:hover { color: var(--fg); }
             <p class="caption">Each timeframe's own zones from its closed candles: swing highs and lows within half an ATR clustered, kept while price respects them; ×n counts separate tests. The small figure is the distance from price in dollars. Tap a level to be alerted when price reaches it.</p>
           </section>
           <section class="sec alerts" aria-labelledby="alertsTitle">
-            <h2><span class="lbl" id="alertsTitle">Alerts</span><span class="hint">while this page is open</span></h2>
+            <h2><span class="lbl" id="alertsTitle">Alerts</span><span class="hint">here, and pushed to this device</span></h2>
             <div class="opts">
               <button type="button" class="ghost" id="alBos" aria-pressed="false">New BOS / CHoCH</button>
               <button type="button" class="ghost" id="alSweep" aria-pressed="false">New sweep</button>
               <button type="button" class="ghost" id="alSound" aria-pressed="true">Sound</button>
-              <button type="button" class="ghost" id="alNotify" aria-pressed="false">Notify in background</button>
+              <button type="button" class="ghost" id="alNotify" aria-pressed="false">Notifications</button>
             </div>
+            <p class="push-state" id="alPushState" role="status" hidden></p>
             <div class="armed" id="alArmed"></div>
             <div class="log" id="alLog"></div>
-            <p class="caption">Press the bell on a level above to be told when price reaches it. Structure and sweep alerts follow closed candles on the chart's timeframe. Alerts need this page open; "Notify in background" also reaches you when the tab is hidden.</p>
+            <p class="caption">Press the bell on a level above to be told when price reaches it. Structure and sweep alerts follow closed candles on the chart's timeframe. With Notifications on, level, BOS / CHoCH and sweep alerts also reach this device while the app is closed: the site checks them every minute (levels against each minute's high and low). Setup alerts and the sound need the page open.</p>
           </section>
         </div>
         <div class="pane" id="pane-liquidity" role="tabpanel" aria-labelledby="tab-liquidity">
@@ -1100,7 +1116,7 @@ details.sa-more summary:hover { color: var(--fg); }
   var AL = (function () {
     var d = loadObj('alerts');
     var lv = Array.isArray(d.levels) ? d.levels.filter(function (x) { return x && typeof x.p === 'number' && isFinite(x.p) && (x.dir === 1 || x.dir === -1); }) : [];
-    return { levels: lv.slice(0, 24).map(function (x) { return { p: x.p, dir: x.dir, name: String(x.name || 'Level').slice(0, 60) }; }),
+    return { levels: lv.slice(0, 24).map(function (x) { return { p: x.p, dir: x.dir, name: String(x.name || 'Level').slice(0, 60), at: typeof x.at === 'number' && isFinite(x.at) ? x.at : 0 }; }),
       bos: d.bos === true, sweep: d.sweep === true, sound: d.sound !== false, notify: d.notify === true };
   })();
 
@@ -2768,7 +2784,7 @@ details.sa-more summary:hover { color: var(--fg); }
   }
   var alCursor = {}, alLog = [], audioCtx = null, alLines = [];
   function alertAt(p) { for (var i = 0; i < AL.levels.length; i++) if (Math.abs(AL.levels[i].p - p) < 0.005) return i; return -1; }
-  function saveAlerts() { store('alerts', AL); }
+  function saveAlerts() { store('alerts', AL); pushSync(); }
   function announce(text) { var el = $('srLive'); el.textContent = ''; setTimeout(function () { el.textContent = text; }, 30); }
   function primeAudio() {
     try {
@@ -2796,7 +2812,9 @@ details.sa-more summary:hover { color: var(--fg); }
     if (document.hidden) {
       S.flash = title; renderHeader();
       if (AL.notify && window.Notification && Notification.permission === 'granted') {
-        try { new Notification('XAUUSD Terminal · ' + title, { body: body, tag: 'xauusd-' + title }); } catch (e) {}
+        var nt = 'XAUUSD Terminal · ' + title, no = { body: body, tag: 'xauusd-' + title, icon: '/icons/icon-192.png' };
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(function (r) { return r.showNotification(nt, no); }).catch(function () {});
+        else try { new Notification(nt, no); } catch (e) {}
       }
     }
     renderAlerts();
@@ -2805,7 +2823,7 @@ details.sa-more summary:hover { color: var(--fg); }
     var i = alertAt(p), cur = S.tick ? S.tick.mid : S.A ? S.A.price : null;
     if (i >= 0) { AL.levels.splice(i, 1); announce('Alert at ' + fmt(p) + ' cancelled'); }
     else if (cur == null || !isFinite(cur) || cur === p) return;
-    else { AL.levels.push({ p: p, dir: p > cur ? 1 : -1, name: name }); primeAudio(); announce('Alert set at ' + fmt(p) + ', ' + name); }
+    else { AL.levels.push({ p: p, dir: p > cur ? 1 : -1, name: name, at: Date.now() }); primeAudio(); announce('Alert set at ' + fmt(p) + ', ' + name); }
     AL.levels = AL.levels.slice(-24);
     // the pressed state shows at once; the ladder catches up on its next refresh
     var on = alertAt(p) >= 0;
@@ -2850,6 +2868,130 @@ details.sa-more summary:hover { color: var(--fg); }
     alLines.forEach(function (l) { try { candle.removePriceLine(l); } catch (e) {} });
     alLines = AL.levels.map(function (x) { return candle.createPriceLine({ price: x.p, color: C.gold, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Alert' }); });
   }
+
+  /* ---------- market brief: the Worker's short read of the chart, in English (worker/brief.mjs) ---------- */
+  // signed-in site only; read again every 15 minutes. Admins can have it written at once (and see why Claude's text was
+  // not used, when it was not).
+  var MB = { t: null, busy: false };
+  function mbShow(b, ran) {
+    var sec = $('mbSec');
+    if (!b) { sec.hidden = !(ACCOUNT && ACCOUNT.role === 'admin'); $('mbHead').textContent = 'No brief yet'; $('mbSum').textContent = 'It is written every two hours while the market is open.'; $('mbWatch').innerHTML = ''; $('mbWhen').textContent = ''; $('mbNote').textContent = ran ? 'Last try: ' + ran : ''; return; }
+    sec.hidden = false;
+    $('mbHead').textContent = String(b.headline || '');
+    $('mbSum').textContent = String(b.summary || '');
+    $('mbWatch').innerHTML = (Array.isArray(b.watch) ? b.watch : []).map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('');
+    $('mbWhen').textContent = dayTime(b.at * 1000) + ' ' + tzShort(b.at * 1000) + (b.src === 'ai' ? ' · AI' : '');
+    $('mbNote').textContent = (b.src === 'ai' ? 'Written by AI from this chart’s own numbers (price ' + fmt(b.price) + ' at the time), checked so it quotes only those numbers.' :
+      'Written from this chart’s own numbers (price ' + fmt(b.price) + ' at the time).') + ' A description of the chart, not financial advice.' +
+      (ACCOUNT && ACCOUNT.role === 'admin' && b.note ? ' Admin: AI text not used (' + b.note + ').' : '');
+  }
+  function mbLoad() {
+    clearTimeout(MB.t); MB.t = setTimeout(mbLoad, 15 * 60000);
+    fetch('/api/brief', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.ok) mbShow(j.brief); }, function () {});
+  }
+  function mbStart() {
+    if (!ACCOUNT || framed) return;
+    if (ACCOUNT.role === 'admin') {
+      $('mbRun').hidden = false;
+      $('mbRun').addEventListener('click', function () {
+        if (MB.busy) return; MB.busy = true; var b = $('mbRun'); b.disabled = true; b.textContent = 'Writing…';
+        fetch('/api/admin/brief', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' })
+          .then(function (r) { return r.json().catch(function () { return {}; }); }).then(function (j) { if (j && j.ok) { mbShow(j.brief, j.ran); toast('Brief: ' + esc(j.ran || 'done')); } else toast(esc((j && j.error) || 'Not written')); }, function () { toast('Not written: no connection'); })
+          .then(function () { MB.busy = false; b.disabled = false; b.textContent = 'Write it again now'; });
+      });
+    }
+    mbLoad();
+  }
+
+  /* ---------- push alerts: alerts reach this device while the app is closed (worker/alerts.mjs) ---------- */
+  // Only on the site itself (a signed-in account, the Worker's /api/push and its service worker) in a browser with Web
+  // Push; anywhere else Notifications reach a hidden tab only. The page sends its armed alerts whenever they change
+  // (and the chart's timeframe and time zone, which the pushed BOS / sweep alerts and their times follow); on load it
+  // lists what was pushed while it was closed and drops the levels that fired.
+  var PUSH = { can: !!(ACCOUNT && !framed && window.isSecureContext && 'serviceWorker' in navigator && window.PushManager && window.Notification),
+    state: 'off', sub: null, t: null, busy: false, again: false, err: '', seen: +load('pushSeen', 0) || 0 };
+  var IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function pushAlerts() {
+    var tz = TZ;
+    if (tz === 'local') { try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { tz = 'UTC'; } }
+    return { levels: AL.levels.map(function (x) { return { p: x.p, dir: x.dir, name: x.name, at: x.at || Date.now() }; }), bos: AL.bos, sweep: AL.sweep, tf: S.tf, tz: tz };
+  }
+  function pushApi(method, body, keep) {
+    return fetch('/api/push', { method: method, credentials: 'same-origin', keepalive: !!keep, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }); });
+  }
+  function keyBytes(k) {
+    var s = atob(k.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((k.length + 3) % 4)), a = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    return a;
+  }
+  function keyText(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function pushSay() {
+    var el = $('alPushState'), t = '';
+    if (!AL.notify) t = '';
+    else if (PUSH.state === 'blocked') t = 'Notifications are blocked for this site: allow them in the browser’s site settings, then turn Notifications on again.';
+    else if (!PUSH.can) t = ACCOUNT && IOS && !navigator.standalone ? 'Alerts reach you while this page is open. On iPhone and iPad, add the app to the Home Screen (Share, Add to Home Screen), open it from there and turn Notifications on to get them while it is closed.'
+      : 'Alerts reach you while this page is open, also in a hidden tab' + (ACCOUNT && !framed ? '; this browser cannot receive them while it is closed.' : '.');
+    else if (PUSH.state === 'wait') t = 'Turning on alerts for this device…';
+    else if (PUSH.state === 'on') t = '<b>On for this device.</b> Price levels, BOS / CHoCH and sweeps (' + esc(S.tf) + ') arrive even when the app is closed. Signing in on another device stops them here.';
+    else if (PUSH.state === 'unset') t = 'Alerts reach you while this page is open. Alerts to a closed app are not available on the site yet.';
+    else if (PUSH.state === 'error') t = 'Alerts to a closed app could not be turned on (' + esc(PUSH.err) + '). They still reach you while this page is open; turn Notifications off and on to try again.';
+    el.innerHTML = t; el.hidden = !t;
+  }
+  // what the site pushed while this page was closed: listed in the alert log; the levels that fired are disarmed
+  function pushMissed(j) {
+    var fired = Array.isArray(j && j.fired) ? j.fired : [], top = PUSH.seen, gone = 0;
+    fired.forEach(function (f) {
+      var at = +f.at * 1000; if (!(at > 0)) return;
+      if (f.lv && typeof f.lv.p === 'number') AL.levels = AL.levels.filter(function (x) {
+        var hit = Math.abs(x.p - f.lv.p) < 0.005 && x.dir === f.lv.dir && at > (x.at || 0) - 60000; if (hit) gone++; return !hit;
+      });
+      if (at > PUSH.seen) { alLog.push({ at: at, title: String(f.title || 'Alert'), body: String(f.body || '') + ' · sent while the app was closed' }); top = Math.max(top, at); }
+    });
+    if (top > PUSH.seen) { PUSH.seen = top; store('pushSeen', top); alLog.sort(function (a, b) { return b.at - a.at; }); alLog = alLog.slice(0, 6); }
+    if (gone) { store('alerts', AL); ladderHtml = ''; srHtml = ''; scheduleSide(); }
+    renderAlerts();
+  }
+  function pushOn(granted) {
+    pushSay();
+    if (!PUSH.can || !AL.notify || PUSH.busy) return;
+    if (!granted && Notification.permission !== 'granted') { PUSH.state = Notification.permission === 'denied' ? 'blocked' : 'off'; pushSay(); return; }
+    PUSH.busy = true; if (PUSH.state !== 'on') PUSH.state = 'wait'; pushSay();
+    var reg = null;
+    pushApi('GET').then(function (j) {
+      pushMissed(j);
+      if (!j.key) { PUSH.state = 'unset'; return; }
+      return navigator.serviceWorker.register('/sw.js').then(function () { return navigator.serviceWorker.ready; })
+        .then(function (r) { reg = r; return r.pushManager.getSubscription(); })
+        // a subscription made with another key cannot be used: it is replaced
+        .then(function (sub) { return sub && sub.options && sub.options.applicationServerKey && keyText(sub.options.applicationServerKey) !== j.key ? sub.unsubscribe().then(function () { return null; }) : sub; })
+        .then(function (sub) { return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(j.key) }); })
+        .then(function (sub) { PUSH.sub = sub; return pushApi('POST', { sub: sub.toJSON(), alerts: pushAlerts() }); })
+        .then(function () { PUSH.state = AL.notify ? 'on' : 'off'; });
+    }).catch(function (e) { PUSH.state = 'error'; PUSH.err = String(e && e.message || 'error').slice(0, 120); })
+      .then(function () { PUSH.busy = false; pushSay(); if (PUSH.again) { PUSH.again = false; pushSync(); } });
+  }
+  function pushOff() {
+    if (!PUSH) return;
+    clearTimeout(PUSH.t); PUSH.t = null;
+    var sub = PUSH.sub, was = PUSH.state; PUSH.sub = null; PUSH.state = 'off'; pushSay();
+    if (!PUSH.can || was === 'off' && !sub) return;
+    pushApi('DELETE').catch(function () {});
+    (sub ? Promise.resolve(sub) : navigator.serviceWorker.getRegistration().then(function (r) { return r && r.pushManager.getSubscription(); }))
+      .then(function (x) { if (x) return x.unsubscribe(); }).catch(function () {});
+  }
+  // the armed alerts go to the site shortly after each change (at once when the page is being hidden or closed)
+  function pushSend(keep) {
+    clearTimeout(PUSH.t); PUSH.t = null;
+    if (PUSH.state !== 'on' || !PUSH.sub) return;
+    pushApi('POST', { sub: PUSH.sub.toJSON(), alerts: pushAlerts() }, keep).catch(function () { if (!keep) PUSH.t = setTimeout(function () { pushSend(); }, 30000); });
+  }
+  function pushSync() {
+    if (!PUSH || PUSH.state !== 'on' && !PUSH.busy) return;
+    if (PUSH.busy) { PUSH.again = true; return; }
+    clearTimeout(PUSH.t); PUSH.t = setTimeout(function () { pushSend(); }, 700);
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden && PUSH.t) pushSend(true); });
 
   /* ---------- setup analyzer: backtest (admin) and the published validation ---------- */
   // The admin runs this chart's own analyzer over a long 5m history (the server's archive or an MT5 export) with
@@ -4025,6 +4167,7 @@ details.sa-more summary:hover { color: var(--fg); }
     SA.pendingShow = show != null ? show : null;   // a "Show on chart" scroll target, applied once the candles are in
     S.measure = null;   // a measurement belongs to the bars it was drawn on
     delete alCursor[tf];   // events already on this timeframe's chart are not news
+    pushSync();            // pushed BOS / sweep alerts follow the chart's timeframe
     kbCursor = null;
     Array.prototype.forEach.call($('tfs').children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.tf === tf)); });
     // fit the view once per switch; a later refresh of the same data must not undo the viewer's zoom
@@ -4567,7 +4710,7 @@ details.sa-more summary:hover { color: var(--fg); }
     $('tzLocal').textContent = 'Local (UTC' + (o >= 0 ? '+' : '−') + String(Math.floor(a / 60)).padStart(2, '0') + ':' + String(a % 60).padStart(2, '0') + ')';
     $('tz').value = TZ;
     $('tz').addEventListener('change', function () {
-      makeFormats(TZS.indexOf(this.value) >= 0 ? this.value : 'local'); store('tz', TZ);
+      makeFormats(TZS.indexOf(this.value) >= 0 ? this.value : 'local'); store('tz', TZ); pushSync();
       // fresh formatter functions make the library relabel the time axis
       chart.applyOptions({ timeScale: { tickMarkFormatter: function (t, type) { return axisTime(t, type); } }, localization: { timeFormatter: function (t) { return crossTime(t); } } });
       legend(null); renderAlerts(); tickStatus(); scheduleSide(); overlay.refresh();
@@ -4590,11 +4733,12 @@ details.sa-more summary:hover { color: var(--fg); }
   $('alSweep').addEventListener('click', function () { AL.sweep = !AL.sweep; primeAudio(); saveAlerts(); renderAlerts(); });
   $('alSound').addEventListener('click', function () { AL.sound = !AL.sound; if (AL.sound) { primeAudio(); beep(); } saveAlerts(); renderAlerts(); });
   $('alNotify').addEventListener('click', function () {
-    if (AL.notify) { AL.notify = false; saveAlerts(); renderAlerts(); return; }
-    if (!window.Notification) { toast('This browser cannot show notifications.'); return; }
+    if (AL.notify) { AL.notify = false; saveAlerts(); pushOff(); renderAlerts(); return; }
+    if (!window.Notification) { pushSay(); toast('This browser cannot show notifications.'); return; }
     var done = function (p) {
       AL.notify = p === 'granted'; saveAlerts(); renderAlerts();
-      if (!AL.notify) toast('Notifications are blocked for this page. Allow them in the browser’s site settings.', 6000);
+      if (!AL.notify) { PUSH.state = 'blocked'; pushSay(); toast('Notifications are blocked for this page. Allow them in the browser’s site settings.', 6000); }
+      else pushOn(true);
     };
     if (Notification.permission === 'granted') done('granted');
     else try { var r = Notification.requestPermission(done); if (r && r.then) r.then(done); } catch (x) { done('denied'); }
@@ -4605,6 +4749,7 @@ details.sa-more summary:hover { color: var(--fg); }
   document.addEventListener('keydown', unlockAudio, { once: true });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && S.flash) { S.flash = null; renderHeader(); } });
   renderAlerts();
+  if (AL.notify) pushOn(); else pushSay();
 
   // ---- keyboard on the focused chart: pan, zoom, step through candles (read out), Escape clears ----
   var kbCursor = null, wrapEl = document.querySelector('.chart-wrap');
@@ -4949,7 +5094,7 @@ details.sa-more summary:hover { color: var(--fg); }
   }
 
   buildPanes();
-  /*DEMO-INIT*/accountStart();
+  /*DEMO-INIT*/accountStart(); mbStart();
   appStart();
   briefStart();
   boot();/*/DEMO-INIT*/

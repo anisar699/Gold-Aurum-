@@ -19,6 +19,11 @@
 //  - a visitor's own free trial: Turnstile, email, one per network a day, signed in at once
 //  - Help & Support: the page, the public status, the contact form, the admin's inbox, the legal page
 //  - an admin's sign-in code by email; alerts (payment address changed, new admin); the sales dashboard; the watchdog
+//  - push alerts: a device subscribes with its armed alerts, the minute's cron run finds the level reached in a fresh
+//    minute candle and posts an encrypted, VAPID-signed message to a stand-in push service; the device decrypts it;
+//    a subscription stops when the account signs in elsewhere
+//  - the market brief: an admin has it written (from the chart's own numbers when there is no ANTHROPIC_API_KEY); a
+//    customer reads it without the admin note
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
 const env = require('./lib/env.js'), { ok, done } = require('./lib/check.js');
@@ -33,6 +38,10 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', BEP = '0x' + 'ab'.repeat(20), USDT_BSC = '0x55d398326f99059ff775485246999027b3197955';
   const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
   const chain = { tron: [], logs: [], block: 1000 };
+  const pushed = []; let pushHigh = 4000.5;   // the stand-in push service's messages; the minute high it serves
+  // the site's push key for this run (the real one is a Worker secret)
+  const vk = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']), vj = await crypto.subtle.exportKey('jwk', vk.privateKey);
+  const VAPID = JSON.stringify({ kty: 'EC', crv: 'P-256', d: vj.d, x: vj.x, y: vj.y });
   const payTron = (units, txid) => chain.tron.push({ transaction_id: txid, token_info: { address: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', decimals: 6 }, block_timestamp: Date.now(), to: TRON, type: 'Transfer', value: String(units) });
   const payBsc = (units, txid, block) => chain.logs.push({ address: USDT_BSC, topics: [TRANSFER, '0x' + '0'.repeat(24) + '11'.repeat(20), '0x' + '0'.repeat(24) + BEP.slice(2)],
     data: '0x' + BigInt(units).toString(16).padStart(64, '0'), transactionHash: txid, blockNumber: '0x' + block.toString(16), logIndex: '0x0' });
@@ -62,6 +71,21 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
         r.end(JSON.stringify({ success: f.get('secret') === 'test-secret' && f.get('response') === 'good-token', hostname: '127.0.0.1' })); });
       return;
     }
+    // a stand-in push service: records what the Worker posts
+    if (u.pathname.startsWith('/push/')) {
+      const parts = []; q.on('data', d => parts.push(d)); q.on('end', () => {
+        pushed.push({ id: u.pathname.slice(6), headers: q.headers, body: new Uint8Array(Buffer.concat(parts)) });
+        r.statusCode = u.pathname === '/push/gone' ? 410 : 201; r.end('');
+      });
+      return;
+    }
+    // the push run's fresh minute candles (limit 10): the newest closed one reaches pushHigh
+    if (u.searchParams.get('interval') === '1m' && u.searchParams.get('limit') === '10') {
+      const t = Math.floor(Date.now() / 60000) * 60;
+      const mb = Array.from({ length: 10 }, (_, k) => { const ts = t - k * 60, h = k === 1 ? pushHigh : 4000.5;
+        return { openTime: new Date(ts * 1000).toISOString(), open: 4000, high: h, low: 3999.5, close: 4000.2, tickVolume: 5, isOpen: k === 0 }; });
+      return r.end(JSON.stringify({ symbol: 'XAUUSD', interval: '1m', bars: mb }));
+    }
     const k = KEYS[u.searchParams.get('interval')];
     if (!k) { r.statusCode = 404; return r.end('{}'); }
     const bars = snap.candles[k].slice();
@@ -82,7 +106,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   const dev = spawn('npx', ['-y', 'wrangler@4.169.1', 'dev', '-c', confFile, '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', state,
     '--var', 'BIQUOTE:http://127.0.0.1:' + mock.address().port + '/api', '--var', 'SETUP_TOKEN:' + SETUP,
     '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc',
-    '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile',
+    '--var', 'VAPID_PRIVATE:' + VAPID, '--var', 'PUSH_TEST_ORIGIN:http://127.0.0.1:' + mock.address().port], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = ''; dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   // the emails wrangler dev would have sent: it logs the .eml file of each one
   const emails = () => [...new Set([...log.matchAll(/(\/[^\s'"]+\.eml)/g)].map(m => m[1]))].filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
@@ -497,6 +522,75 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const stopMail = await findMail(/^Price data stopped/);
     ok('the watchdog runs with each cron run: with the old test prices in open market hours it emails "price data stopped" once, otherwise it stays quiet',
       wd.length >= 2 && (mk.open && mk.since >= 50 ? wd[0] === 'tell down' && wd.slice(1).every(x => x === 'down') && !!stopMail : wd.every(x => x === 'ok' || x === 'tell down' || x === 'down')), { mk, wd });
+
+    // ---- push alerts ----
+    {
+      const WP = await import(path.join(root, 'worker/webpush.mjs')), subtle = crypto.subtle;
+      await post('/api/admin/users', { username: 'pushy', password: 'pushy-password', expires: now() + 30 * 86400 }, A);
+      const P1 = (await post('/api/login', { username: 'pushy', password: 'pushy-password' })).cookie;
+      const ua = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+      const uaPub = new Uint8Array(await subtle.exportKey('raw', ua.publicKey)), authS = crypto.getRandomValues(new Uint8Array(16));
+      const pbase = 'http://127.0.0.1:' + mock.address().port + '/push/';
+      const sub = id => ({ endpoint: pbase + id, keys: { p256dh: WP.b64u(uaPub), auth: WP.b64u(authS) } });
+      const g0 = await get('/api/push', P1);
+      const alerts = { levels: [{ p: 4010, dir: 1, name: 'R1 15m', at: Date.now() - 300000 }, { p: 4100, dir: 1, name: 'Far', at: Date.now() - 300000 }], bos: false, sweep: false, tf: '15m', tz: 'Asia/Karachi' };
+      const bad = await post('/api/push', { sub: { ...sub('x'), endpoint: 'https://example.com/push' }, alerts }, P1);
+      const cross = await post('/api/push', { sub: sub('dev1'), alerts }, P1, { origin: 'https://evil.example' });
+      const s1 = await post('/api/push', { sub: sub('dev1'), alerts }, P1);
+      ok('push: the page gets the site\'s key; a subscription to an unknown push service or from another site is refused; a good one is stored',
+        g0.json.key === WP.readVapid(VAPID).publicKey && g0.json.endpoint === null && bad.status === 400 && cross.status === 403 && s1.json.ok && s1.json.armed === true &&
+        (await get('/api/push')).status === 401, { g0: g0.json, bad: bad.status, cross: cross.status, s1: s1.json });
+      pushHigh = 4000.5;
+      await get('/__scheduled?cron=*+*+*+*+*'); await wait(1500);
+      ok('push: no message while the level is not reached', pushed.length === 0, pushed.length);
+      pushHigh = 4012.3;
+      await get('/__scheduled?cron=*+*+*+*+*');
+      for (let i = 0; i < 20 && !pushed.length; i++) await wait(300);
+      const m1 = pushed[0];
+      let msg = null;
+      if (m1) {
+        const b = m1.body, salt = b.slice(0, 16), key = b.slice(21, 21 + b[20]), te = new TextEncoder();
+        const sec = await subtle.deriveBits({ name: 'ECDH', public: await subtle.importKey('raw', key, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, ua.privateKey, 256);
+        const hk = async (ikm, s2, info, bits) => new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: s2, info }, await subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), bits));
+        const ikm = await hk(sec, authS, new Uint8Array([...te.encode('WebPush: info\0'), ...uaPub, ...key]), 256);
+        const pt = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: await hk(ikm, salt, te.encode('Content-Encoding: nonce\0'), 96) },
+          await subtle.importKey('raw', await hk(ikm, salt, te.encode('Content-Encoding: aes128gcm\0'), 128), 'AES-GCM', false, ['decrypt']), b.slice(21 + b[20])));
+        msg = JSON.parse(new TextDecoder().decode(pt.slice(0, -1)));
+      }
+      ok('push: the minute run posts the alert to the device\'s push service, encrypted and VAPID-signed; the device reads it',
+        pushed.length === 1 && m1.id === 'dev1' && m1.headers['content-encoding'] === 'aes128gcm' && /^vapid t=.+, k=/.test(m1.headers.authorization) &&
+        msg && msg.t === 'R1 15m reached' && /rose to 4,010\.00 · high 4,012\.30/.test(msg.b) && /PKT|GMT\+5/.test(msg.b) && msg.tag === 'xauusd-R1 15m reached', { n: pushed.length, msg, log: log.slice(-600) });
+      const g1 = await get('/api/push', P1);
+      ok('push: the fired level is disarmed on the site and listed for the page; the other stays armed', g1.json.alerts.levels.map(x => x.name).join() === 'Far' &&
+        g1.json.fired.length === 1 && g1.json.fired[0].title === 'R1 15m reached' && g1.json.fired[0].lv.p === 4010 && g1.json.endpoint === pbase + 'dev1', g1.json);
+      await get('/__scheduled?cron=*+*+*+*+*'); await wait(1500);
+      ok('push: a level fires once', pushed.length === 1, pushed.length);
+      // the account signs in on another device: the first device's subscription stops
+      const P2 = (await post('/api/login', { username: 'pushy', password: 'pushy-password' })).cookie;
+      pushHigh = 4105;
+      await get('/__scheduled?cron=*+*+*+*+*'); await wait(1500);
+      ok('push: after the account signs in elsewhere the old device gets nothing and its subscription is removed', pushed.length === 1 && (await get('/api/push', P2)).json.endpoint === null, pushed.length);
+      // a push service that says the subscription is gone: removed
+      await post('/api/push', { sub: sub('gone'), alerts: { ...alerts, levels: [{ p: 4001, dir: 1, name: 'Near', at: Date.now() - 300000 }] } }, P2);
+      await get('/__scheduled?cron=*+*+*+*+*');
+      for (let i = 0; i < 20 && pushed.length < 2; i++) await wait(300);
+      await wait(500);
+      const del = await post('/api/push', { sub: sub('dev3'), alerts }, P2);
+      const stop = await get('/api/push', P2, { method: 'DELETE' });
+      ok('push: a subscription the push service no longer knows is removed; Notifications off deletes it', pushed.length === 2 && pushed[1].id === 'gone' && del.json.ok &&
+        stop.json.ok && (await get('/api/push', P2)).json.endpoint === null, pushed.map(x => x.id));
+    }
+    // ---- the market brief (brief.mjs): with no ANTHROPIC_API_KEY it is written from the chart's own numbers ----
+    {
+      const P3 = (await post('/api/login', { username: 'pushy', password: 'pushy-password' })).cookie;
+      const none = await get('/api/brief', P3);
+      const run = await post('/api/admin/brief', {}, A), userRun = await post('/api/admin/brief', {}, P3);
+      const ub = (await get('/api/brief', P3)).json.brief, ab = run.json.brief;
+      ok('brief: written on an admin\'s request (rules, no key: the admin is told why); a customer reads it without the admin note and cannot ask for one',
+        none.status === 200 && run.json.ok && /^rules \(no ANTHROPIC_API_KEY/.test(run.json.ran) && ab && ab.src === 'rules' && /ANTHROPIC_API_KEY/.test(ab.note) &&
+        ub && ub.headline === ab.headline && ub.note === undefined && typeof ub.summary === 'string' && Array.isArray(ub.watch) && ub.watch.length > 0 &&
+        userRun.status === 403 && (await get('/api/brief')).status === 401, { run: run.json, ub, userRun: userRun.status });
+    }
   } finally {
     if (browser) await browser.close().catch(() => {});
     try { process.kill(-dev.pid); } catch {}

@@ -583,5 +583,195 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       R('https://www.xauusdterminal.com/api/login', 'POST') === null && R('https://www.xauusdterminal.com/x', 'POST') === null && R('http://127.0.0.1:8787/') === null &&
       Sec.canonicalRedirect(new URL('https://a.workers.dev/'), 'GET', undefined) === null && R('https://evil.example/') === null);
   }
+  // ---- push alerts: Web Push encryption and VAPID (webpush.mjs), the checks (alerts.mjs), the engine copy ----
+  {
+    const WP = await import(path.resolve(__dirname, '../../worker/webpush.mjs'));
+    const Al = await import(path.resolve(__dirname, '../../worker/alerts.mjs'));
+    const Gen = await import(path.resolve(__dirname, '../../web/tools/gen_engine.mjs'));
+    const subtle = crypto.subtle;
+    // RFC 8291 appendix A: the published example, byte for byte
+    const asPub = WP.unb64u('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8');
+    const asKeys = { privateKey: await subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', x: WP.b64u(asPub.slice(1, 33)), y: WP.b64u(asPub.slice(33)) },
+      { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']), publicKey: await subtle.importKey('raw', asPub, { name: 'ECDH', namedCurve: 'P-256' }, true, []) };
+    const rfc = await WP.encrypt({ p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+      'When I grow up, I want to be a watermelon', { keys: asKeys, salt: WP.unb64u('DGv6ra1nlYgDCS1FRnbzlw') });
+    ok('push: the message is encrypted exactly as in RFC 8291 appendix A', WP.b64u(rfc) ===
+      'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+    // a real browser key pair: the receiver decrypts what was sent (fresh sender key and salt each time)
+    const ua = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const uaPub = new Uint8Array(await subtle.exportKey('raw', ua.publicKey)), authS = crypto.getRandomValues(new Uint8Array(16));
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: WP.b64u(uaPub), auth: WP.b64u(authS) };
+    const body = await WP.encrypt(sub, JSON.stringify({ t: 'Hi', b: 'there' }));
+    const decrypt = async b => {
+      const salt = b.slice(0, 16), idlen = b[20], key = b.slice(21, 21 + idlen), ct = b.slice(21 + idlen), te = new TextEncoder();
+      const sec = await subtle.deriveBits({ name: 'ECDH', public: await subtle.importKey('raw', key, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, ua.privateKey, 256);
+      const hk = async (ikm, s2, info, bits) => new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: s2, info }, await subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), bits));
+      const ikm = await hk(sec, authS, new Uint8Array([...te.encode('WebPush: info\0'), ...uaPub, ...key]), 256);
+      const cek = await hk(ikm, salt, te.encode('Content-Encoding: aes128gcm\0'), 128), nonce = await hk(ikm, salt, te.encode('Content-Encoding: nonce\0'), 96);
+      const pt = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: nonce }, await subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt']), ct));
+      return pt[pt.length - 1] === 2 ? new TextDecoder().decode(pt.slice(0, -1)) : null;
+    };
+    const body2 = await WP.encrypt(sub, 'x');
+    ok('push: the browser decrypts the message; each message has its own salt and sender key', (await decrypt(body)) === '{"t":"Hi","b":"there"}' &&
+      WP.b64u(body.slice(0, 16)) !== WP.b64u(body2.slice(0, 16)) && WP.b64u(body.slice(21, 86)) !== WP.b64u(body2.slice(21, 86)));
+    // VAPID: the site's key from the secret; the JWT verifies with the public key the browsers subscribe with
+    const kp = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']), jwk = await subtle.exportKey('jwk', kp.privateKey);
+    const vapid = WP.readVapid(JSON.stringify({ kty: 'EC', crv: 'P-256', d: jwk.d, x: jwk.x, y: jwk.y }));
+    const hdr = await WP.vapidHeader('https://fcm.googleapis.com/fcm/send/abc', vapid, 'https://xauusdterminal.com', 1800000000);
+    const m = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/.exec(hdr), claims = m && JSON.parse(new TextDecoder().decode(WP.unb64u(m[2])));
+    const verified = m && await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await subtle.importKey('raw', WP.unb64u(m[4]), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']),
+      WP.unb64u(m[3]), new TextEncoder().encode(m[1] + '.' + m[2]));
+    ok('push: the VAPID signature verifies with the public key; audience is the push service, 12 hours, the site as subject', verified === true &&
+      claims.aud === 'https://fcm.googleapis.com' && claims.exp === 1800000000 + 43200 && claims.sub === 'https://xauusdterminal.com' && m[4] === vapid.publicKey && WP.unb64u(vapid.publicKey).length === 65);
+    ok('push: a missing or malformed key turns push off', WP.readVapid(undefined) === null && WP.readVapid('{}') === null && WP.readVapid('not json') === null &&
+      WP.readVapid(JSON.stringify({ kty: 'EC', crv: 'P-384', d: jwk.d, x: jwk.x, y: jwk.y })) === null);
+    const keys = { p256dh: WP.b64u(uaPub), auth: WP.b64u(authS) };
+    const good = ['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/QG', 'https://wns2-par02p.notify.windows.com/w/?token=x'];
+    const bad = ['http://fcm.googleapis.com/x', 'https://example.com/push', 'https://fcm.googleapis.com.evil.com/x', 'https://user:pw@fcm.googleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'https://127.0.0.1/x'];
+    ok('push: only the browsers\' own push services are accepted as an address (the Worker posts to it)',
+      good.every(e => WP.cleanSubscription({ endpoint: e, keys }) !== null) && bad.every(e => WP.cleanSubscription({ endpoint: e, keys }) === null),
+      good.concat(bad).map(e => !!WP.cleanSubscription({ endpoint: e, keys })));
+    ok('push: a subscription with a wrong key is refused', WP.cleanSubscription({ endpoint: good[0], keys: { p256dh: WP.b64u(uaPub.slice(1)), auth: keys.auth } }) === null &&
+      WP.cleanSubscription({ endpoint: good[0], keys: { p256dh: keys.p256dh, auth: 'abc' } }) === null && WP.cleanSubscription({ endpoint: good[0] }) === null && WP.cleanSubscription(null) === null);
+    let posted = null;
+    const fakeFetch = status => async (u, o) => { posted = { u, o }; return { status, ok: status >= 200 && status < 300 }; };
+    const r201 = await WP.send(sub, { t: 'x' }, vapid, 'https://xauusdterminal.com', { fetchImpl: fakeFetch(201) });
+    ok('push: a send posts the encrypted body with the push headers; 201 is sent, 410 and 404 are gone, others an error', r201 === 'sent' && posted.u === sub.endpoint &&
+      posted.o.headers['content-encoding'] === 'aes128gcm' && /^vapid t=/.test(posted.o.headers.authorization) && posted.o.headers.ttl === '1800' && posted.o.body instanceof Uint8Array &&
+      (await WP.send(sub, {}, vapid, 's', { fetchImpl: fakeFetch(410) })) === 'gone' && (await WP.send(sub, {}, vapid, 's', { fetchImpl: fakeFetch(404) })) === 'gone' &&
+      (await WP.send(sub, {}, vapid, 's', { fetchImpl: fakeFetch(429) })) === 'error' && (await WP.send(sub, {}, vapid, 's', { fetchImpl: async () => { throw new Error('down'); } })) === 'error');
+
+    // the Worker's structure rules are the page's own, and the committed copy is current
+    const page = fs.readFileSync(env.html, 'utf8');
+    ok('push: worker/engine.gen.mjs is generated from the current chart page (run node web/tools/gen_engine.mjs)', fs.readFileSync(Gen.TARGET, 'utf8') === Gen.engineSource(page));
+    const P = require('./audit/load.js')(env.html);
+    const B15 = Al.prepBars('15m', { bars: snap.candles['15m'] }), S15 = Al.structureOf('15m', B15);
+    const Bc = B15.filter(b => !b.open), sw = P.swings(Bc, 4), st = P.structure(Bc, sw, 4), swp = P.sweeps(Bc, sw, 4);
+    ok('push: the breaks and sweeps the Worker finds are the ones the chart draws', S15.breaks.length > 3 && JSON.stringify(S15.breaks) === JSON.stringify(st.breaks) &&
+      JSON.stringify(S15.sweeps) === JSON.stringify(swp), { breaks: S15.breaks.length, sweeps: S15.sweeps.length });
+    const D = Al.prepBars('1D', { bars: snap.candles['1D'] });
+    ok('push: daily candles fold Sunday into Monday as on the chart', D.length > 50 && D.every(b => [0, 6].indexOf(new Date(b.t * 1000).getUTCDay()) < 0));
+
+    // levels: the first minute candle after the arming minute that reaches the level
+    const t0 = 1800000000 - 1800000000 % 60, nowMs = (t0 + 30) * 1000;
+    const M = [0, 1, 2, 3].map(k => ({ t: t0 + k * 60, o: 100, h: [105, 100.5, 101.2, 100.4][k], l: [95, 99.6, 98.7, 99.8][k], c: 100, v: 1, open: k === 3 }));
+    const al = Al.cleanAlerts({ levels: [{ p: 101, dir: 1, name: 'R1 15m', at: nowMs }, { p: 99, dir: -1, name: 'S1', at: nowMs }, { p: 104, dir: 1, name: 'Far', at: nowMs }], tz: 'Asia/Karachi', tf: '15m' }, nowMs);
+    const L = Al.checkLevels(al, M);
+    ok('push: a level fires on the first later minute that trades through it, not on the minute it was armed in (whose earlier high does not count)',
+      L.msgs.length === 2 && L.msgs[0].t === 'R1 15m reached' && /rose to 101\.00 · high 101\.20/.test(L.msgs[0].b) && L.msgs[0].at === (t0 + 120) * 1000 && L.msgs[0].tag === 'xauusd-R1 15m reached' &&
+      L.msgs[1].t === 'S1 reached' && /fell to 99\.00 · low 98\.70/.test(L.msgs[1].b) && L.levels.length === 1 && L.levels[0].name === 'Far' && /PKT|GMT\+5/.test(L.msgs[0].b), L.msgs);
+    ok('push: the alerts the page sends are checked (bad levels, timeframe and zone dropped, 24 levels at most)', (() => {
+      const c = Al.cleanAlerts({ levels: [{ p: 'x', dir: 1 }, { p: 5, dir: 2 }, { p: -1, dir: 1 }, { p: 3000.123, dir: -1, name: 'a\u0000b', at: 9e15 }].concat(Array.from({ length: 30 }, (_, k) => ({ p: 3000 + k, dir: 1 }))),
+        bos: 'yes', sweep: true, tf: '2h', tz: 'Mars/Base' }, nowMs);
+      return c.levels.length === 24 && c.levels.every(x => x.dir === 1 || x.dir === -1) && c.bos === false && c.sweep === true && c.tf === '15m' && c.tz === 'UTC' &&
+        Al.cleanAlerts(null) === null && Al.cleanAlerts({ levels: [{ p: 3000.123, dir: -1, name: 'a\u0000b', at: 9e15 }] }, nowMs).levels[0].at === nowMs &&
+        Al.cleanAlerts({ levels: [{ p: 3000.123, dir: -1, name: 'a\u0000b' }] }, nowMs).levels[0].name === 'a b';
+    })());
+
+    // structure alerts: the first look sets the cursor; a break or sweep on a newer closed candle is announced once
+    const last = S15.breaks[S15.breaks.length - 1], tBreak = S15.B[last.to].t, nowS = tBreak + 900 + 60;
+    const ev0 = Al.checkEvents({ bos: true, sweep: false, tf: '15m', tz: 'UTC' }, null, S15, nowS);
+    const ev1 = Al.checkEvents({ bos: true, sweep: false, tf: '15m', tz: 'UTC' }, tBreak - 900, { ...S15, newest: S15.newest }, nowS);
+    const ev2 = Al.checkEvents({ bos: true, sweep: false, tf: '15m', tz: 'UTC' }, ev1.cursor, S15, nowS);
+    ok('push: BOS / CHoCH: the first look only sets the cursor; a newer break is announced with the page\'s title; not again', ev0.msgs.length === 0 && ev0.cursor === S15.newest &&
+      ev1.msgs.some(x => x.t === '15m ' + last.kind + (last.dir > 0 ? ' up' : ' down')) && ev2.msgs.length === 0, { ev1: ev1.msgs });
+    const ev3 = Al.checkEvents({ bos: true, sweep: false, tf: '15m', tz: 'UTC' }, tBreak - 900, S15, nowS + 86400);
+    ok('push: a break on a candle that closed long ago (a feed back after a gap) is not announced', ev3.msgs.length === 0 && ev3.cursor === S15.newest);
+    const feedT = S15.newest + 3600;
+    ok('push: a timeframe\'s candles are fetched only when a newer candle should have closed, and a late one is asked again after a pause',
+      Al.needsBars({ bos: true, tf: '15m' }, {}, feedT, feedT + 10) === true &&
+      Al.needsBars({ bos: true, tf: '15m' }, { tf: '15m', c: feedT - 900 }, feedT, feedT + 10) === false &&
+      Al.needsBars({ bos: true, tf: '15m' }, { tf: '15m', c: feedT - 1800 }, feedT, feedT + 10) === true &&
+      Al.needsBars({ bos: true, tf: '15m' }, { tf: '15m', c: feedT - 1800, k: feedT - 20 }, feedT, feedT + 10) === false &&
+      Al.needsBars({ bos: true, tf: '15m' }, { tf: '1H', c: feedT - 900 }, feedT, feedT + 10) === true && Al.needsBars({ levels: [], tf: '15m' }, {}, feedT, feedT) === false);
+
+    // one run over the subscriptions
+    const row = (uid, alerts, extra) => ({ uid, sid: 'h' + uid, usid: 'h' + uid, sid_at: t0 - 100, disabled: 0, expires: null, endpoint: 'https://fcm.googleapis.com/fcm/send/' + uid,
+      p256dh: keys.p256dh, auth: keys.auth, alerts: JSON.stringify(alerts), state: '{}', fired: '[]', at: t0 - 10, fails: 0, ...extra });
+    const sessOk = r => r.usid === r.sid && !r.disabled;
+    const rows = [row(1, al), row(2, al, { usid: 'other' }), row(3, { levels: [], bos: false, sweep: false, tf: '15m', tz: 'UTC' })];
+    const plan = Al.plan(rows, M, {}, t0 + 200, sessOk);
+    ok('push: a run sends what fired, keeps the rest armed, logs it; a device whose session ended is dropped; nothing armed is left alone',
+      plan[0].msgs.length === 2 && plan[0].alerts.levels.length === 1 && plan[0].fired.length === 2 && plan[0].fired[0].lv.p === 101 && plan[0].sub.endpoint === rows[0].endpoint &&
+      plan[1].drop === true && plan[2].idle === true, plan.map(p => ({ ...p, sub: undefined })));
+    ok('push: nothing is checked while the feed is quiet (market closed); the timeframes fetched are only those needed',
+      Al.plan([row(1, al)], M, {}, t0 + 3600, sessOk)[0].idle === true && Al.tfsNeeded([row(1, { ...al, bos: true })], M, t0 + 200, sessOk).join() === '15m' &&
+      Al.tfsNeeded([row(1, al)], M, t0 + 200, sessOk).length === 0 && Al.tfsNeeded([row(1, { ...al, bos: true })], M, t0 + 3600, sessOk).length === 0);
+
+    // the statements on SQLite
+    if (sqlite) {
+      const db = new sqlite.DatabaseSync(':memory:');
+      Au.SQL.schema.forEach(q => db.exec(q)); Al.SQL.schema.forEach(q => db.exec(q));
+      db.prepare(Au.SQL.create).run('ana', 'x', 'user', null, '', 1, 0);
+      const uid = db.prepare('SELECT id FROM users').get().id;
+      db.prepare('UPDATE users SET sid = ?2, sid_at = ?3 WHERE id = ?1').run(uid, 'hashA', 100);
+      db.prepare(Al.SQL.put).run(uid, 'hashA', 'https://fcm.googleapis.com/a', 'k', 'a', '{"levels":[]}', 10);
+      db.prepare(Al.SQL.saveState).run(uid, '{"c":5}', '[{"at":1}]', 50, 0);
+      db.prepare(Al.SQL.put).run(uid, 'hashA', 'https://fcm.googleapis.com/a', 'k', 'a', '{"levels":[1]}', 20);
+      const same = db.prepare('SELECT * FROM push').get();
+      db.prepare(Al.SQL.put).run(uid, 'hashA', 'https://fcm.googleapis.com/b', 'k', 'a', '{"levels":[2]}', 30);
+      const moved = db.prepare('SELECT * FROM push').get();
+      db.prepare(Al.SQL.put).run(uid, 'hashB', 'https://fcm.googleapis.com/c', 'k', 'a', '{"levels":[3]}', 40);
+      const other = db.prepare('SELECT * FROM push').get();
+      ok('push SQL: one row per account; the same subscription keeps its cursors, a new one starts fresh, a new device also clears the log',
+        db.prepare('SELECT COUNT(*) AS n FROM push').get().n === 1 && same.state === '{"c":5}' && same.alerts === '{"levels":[1]}' && same.fired === '[{"at":1}]' &&
+        moved.state === '{}' && moved.fired === '[{"at":1}]' && other.state === '{}' && other.fired === '[]' && other.sid === 'hashB', { same, moved, other });
+      db.prepare(Al.SQL.saveAlerts).run(uid, '{"levels":["cron"]}', 39);
+      const kept = db.prepare('SELECT alerts FROM push').get().alerts;
+      db.prepare(Al.SQL.saveAlerts).run(uid, '{"levels":["cron"]}', 40);
+      ok('push SQL: the run writes the alerts back only if the page has not changed them meanwhile', kept === '{"levels":[3]}' && db.prepare('SELECT alerts FROM push').get().alerts === '{"levels":["cron"]}');
+      const all = db.prepare(Al.SQL.all).all();
+      ok('push SQL: the run reads each subscription with its account\'s session', all.length === 1 && all[0].usid === 'hashA' && all[0].sid === 'hashB' && all[0].sid_at === 100 &&
+        db.prepare(Al.SQL.get).get(uid, 'hashA') === undefined && db.prepare(Al.SQL.get).get(uid, 'hashB').endpoint === 'https://fcm.googleapis.com/c');
+      db.prepare(Al.SQL.renew).run(uid, 'hashB', 'https://fcm.googleapis.com/d', 'k2', 'a2');
+      db.prepare(Al.SQL.gone).run(uid, 'https://fcm.googleapis.com/c');
+      const renewed = db.prepare('SELECT endpoint FROM push').get();
+      db.prepare(Al.SQL.gone).run(uid, 'https://fcm.googleapis.com/d');
+      ok('push SQL: a renewed subscription keeps the row; a gone one is deleted only by its own address', renewed.endpoint === 'https://fcm.googleapis.com/d' && db.prepare('SELECT COUNT(*) AS n FROM push').get().n === 0);
+    }
+  }
+  // ---- the market brief (brief.mjs): facts from the chart's own functions, the written text guarded ----
+  {
+    const Br = await import(path.resolve(__dirname, '../../worker/brief.mjs'));
+    const Al = await import(path.resolve(__dirname, '../../worker/alerts.mjs'));
+    const bars = {}; for (const k of ['1m', '15m', '1H', '4H', '1D']) bars[k] = Al.prepBars(k, { bars: snap.candles[k] });
+    const nowS = bars['15m'][bars['15m'].length - 1].t + 300, f = Br.facts(bars, nowS);
+    const P = require('./audit/load.js')(env.html);
+    const B1h = bars['1H'].filter(b => !b.open), c1h = B1h.map(b => b.c), rsiPage = P.rsi(c1h, 14).filter(x => x != null).pop();
+    ok('brief: the facts are the chart\'s own numbers (price, day change, 1H RSI, pivots, zones on both sides of price)', f && f.price === Math.round(bars['1m'][bars['1m'].length - 1].c * 100) / 100 &&
+      Math.abs(f.timeframes.find(x => x.tf === '1H').rsi14 - rsiPage) < 0.06 && f.timeframes.length === 4 && f.pivots && f.pivots.R1 > f.pivots.P && f.pivots.P > f.pivots.S1 &&
+      f.zones.filter(z => z.side === 'resistance').every(z => z.from > f.price) && f.zones.filter(z => z.side === 'support').every(z => z.to < f.price) &&
+      Math.abs(f.day.changePct - (f.price - f.day.prevClose) / f.day.prevClose * 100) < 0.01, f);
+    ok('brief: too little data gives no facts', Br.facts({ '15m': bars['15m'].slice(0, 30), '1D': bars['1D'] }, nowS) === null);
+    const T = Br.template(f);
+    ok('brief: the rules-written brief passes its own guard and names the price, the day\'s change and a level to watch', Br.guard(T, f) === null &&
+      T.headline.includes(Br.fmt(f.price)) && T.headline.includes(Math.abs(f.day.changePct).toFixed(2) + '%') && T.watch.length >= 2 && T.summary.length > 40, T);
+    const R = f.zones.find(z => z.side === 'resistance');
+    const good = { headline: 'Gold holds ' + Br.fmt(f.price) + ' after a ' + f.day.changePct.toFixed(2) + '% day', summary: 'Price trades below the 1H resistance at ' + Br.fmt(R.from) + ' – ' + Br.fmt(R.to) +
+      ' with RSI near 55 on 1H; the daily trend is down. Around ' + Math.round(f.pivots.P) + ' sits the daily pivot. Data as of ' + f.time + ', 27 Nov 2026, 19:35.', watch: ['Daily pivot ' + Br.fmt(f.pivots.P), '1H resistance ' + Br.fmt(R.from)] };
+    ok('brief: a text that only quotes the facts passes (rounded to the dollar, dates, times, RSI and timeframes are not prices)', Br.guard(good, f) === null, Br.guard(good, f));
+    const bad = [
+      [{ ...good, summary: good.summary + ' Next stop 3,750.00.' }, /^price/],
+      [{ ...good, headline: 'Gold up 3.10% today' }, /^percent/],
+      [{ ...good, summary: 'You should buy the dip near ' + Br.fmt(f.pivots.P) + '.' }, /^advice/],
+      [{ ...good, watch: ['Gold will rise to ' + Br.fmt(R.to)] }, /^advice/],
+      [{ ...good, watch: ['Take profit at ' + Br.fmt(R.to)] }, /^advice/],
+      [{ ...good, watch: [] }, /^length/], [{ headline: 'x' }, /^shape/], [null, /^shape/]];
+    ok('brief: an invented price, a wrong percentage, advice, a prediction or a bad shape is refused', bad.every(([b, re]) => re.test(Br.guard(b, f) || '')), bad.map(([b]) => Br.guard(b, f)));
+    // the call to Claude (a stand-in client): the request, and what is kept
+    let req = null;
+    const fake = reply => ({ beta: { messages: { create: async q => { req = q; if (reply instanceof Error) throw reply; return reply; } } } });
+    const text = o => ({ model: Br.MODEL, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(o) }] });
+    const w1 = await Br.write(f, 'k', fake(text(good)));
+    ok('brief: Claude is asked with the facts, structured output, low effort and the fallback on a decline; a good answer is kept', w1.brief && w1.brief.headline === good.headline &&
+      req.model === 'claude-opus-5-5' && req.output_config.format.type === 'json_schema' && req.output_config.effort === 'low' && req.fallbacks === 'default' &&
+      req.betas.includes('server-side-fallback-2026-07-01') && req.messages[0].content.includes(JSON.stringify(f)) && /Do not give advice/.test(req.system) && !('temperature' in req), req && { ...req, messages: undefined, system: undefined });
+    const outs = [await Br.write(f, 'k', fake(text(bad[0][0]))), await Br.write(f, 'k', fake({ stop_reason: 'refusal', content: [] })),
+      await Br.write(f, 'k', fake({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'not json' }] })), await Br.write(f, 'k', fake(Object.assign(new Error('rate limited'), { status: 429 })))];
+    ok('brief: an answer that fails the guard, a decline, a broken answer or an API error leaves the rules-written brief in place', outs.every(o => o.brief === null) &&
+      /^guard: price/.test(outs[0].why) && outs[1].why === 'refused' && outs[2].why === 'not JSON' && /^api: 429/.test(outs[3].why), outs.map(o => o.why));
+    const st = Br.stored(f, T, 'rules', nowS, 'no key');
+    ok('brief: what the page receives', st.at === nowS && st.src === 'rules' && st.price === f.price && st.headline === T.headline && Array.isArray(st.watch) && st.note === 'no key');
+  }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -8,6 +8,9 @@
 //  - the status bar (account, Renew, Password, Sign out) stays inside the frame when no notice is shown
 //  - 3 days before the access ends a reminder offers the renewal ("×" hides it until the next day); a trial says so
 //  - Password: the customer changes their own password (current one checked by the server), with a support link
+//  - Notifications with push (worker/alerts.mjs): the page subscribes with the site's key and sends its armed alerts,
+//    re-sends them when they change, lists what was pushed while it was closed and disarms the levels that fired,
+//    unsubscribes when turned off; without the site's key, or without an account, alerts stay on the open page
 //  - without the <meta> (the Claude copy, a local file) there is no account bar and no session socket
 const fs = require('node:fs'), http = require('node:http');
 const { chromium } = require('playwright');
@@ -49,6 +52,33 @@ const frame = m => JSON.stringify(m) + '\x1e';
       return r.fulfill(mode === '500' ? { status: 500, json: { ok: false, error: 'Temporarily unavailable' } } : { json: { ok: true } }); });
     await p.route('**/api/account/password', r => { const b = JSON.parse(r.request().postData() || '{}'); calls.push('password:' + b.current + '>' + b.password);
       return r.fulfill(b.current === 'right-pass' ? { json: { ok: true } } : { status: 403, json: { ok: false, error: 'Your current password is not right' } }); });
+    if (opts.push) {
+      // the browser's push service is stood in for: a subscription object, a service worker registration
+      await ctx.grantPermissions(['notifications']);
+      if (opts.store) await ctx.addInitScript(o => { for (const k in o) localStorage.setItem('aurum.' + k, JSON.stringify(o[k])); }, opts.store);
+      await ctx.addInitScript(() => {
+        window.__push = { subscribed: 0, keyLen: 0, unsubscribed: 0 };
+        const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/test', options: {},
+          toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'P', auth: 'A' } }; }, unsubscribe() { window.__push.unsubscribed++; cur = null; return Promise.resolve(true); } };
+        let cur = null;
+        const reg = { showNotification: () => Promise.resolve(), pushManager: { getSubscription: () => Promise.resolve(cur),
+          subscribe: o => { window.__push.subscribed++; window.__push.keyLen = o.applicationServerKey.length; window.__push.visible = o.userVisibleOnly; cur = sub; return Promise.resolve(sub); } } };
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register: () => Promise.resolve(reg), ready: Promise.resolve(reg), getRegistration: () => Promise.resolve(reg), controller: null } });
+        window.PushManager = window.PushManager || function () {};
+        // headless Chromium reports "denied" here even with the permission granted
+        Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
+      });
+      await p.route('**/api/push', r => {
+        const q = r.request(), b = q.postData() ? JSON.parse(q.postData()) : null;
+        calls.push({ push: q.method(), body: b });
+        if (q.method() === 'GET') return r.fulfill({ json: opts.push });
+        return r.fulfill({ json: { ok: true } });
+      });
+    }
+    if (opts.brief !== undefined) {
+      await p.route('**/api/brief', r => { calls.push('brief'); return r.fulfill({ json: { ok: true, brief: opts.brief } }); });
+      await p.route('**/api/admin/brief', r => { calls.push('brief:' + r.request().method()); return r.fulfill({ json: { ok: true, ran: 'ai', brief: opts.rewritten } }); });
+    }
     await p.goto(base + '/');
     return { p, ctx, sockets, calls };
   }
@@ -187,6 +217,92 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('a trial account is told its free trial ends in hours, with "Get full access"; without a support email there is no support link',
     /Your free trial ends in 5 hours\./.test(tb.text) && /Get full access/.test(tb.text) && tb.forgot, tb);
   await TR.ctx.close();
+
+  // ---- Notifications with push ----
+  const KEY = 'B' + 'A'.repeat(86);   // a 65-byte key, base64url
+  const PU = await open({ u: 'sara', role: 'user', exp: later }, { push: { ok: true, key: KEY, endpoint: null, alerts: null, fired: [] } });
+  await PU.p.waitForFunction(() => window.LightweightCharts && !document.getElementById('acct').hidden, null, { timeout: 15000 });
+  await PU.p.click('#tab-levels');
+  await PU.p.click('#alNotify');
+  await PU.p.waitForFunction(() => /On for this device/.test(document.getElementById('alPushState').textContent), null, { timeout: 5000 }).catch(() => {});
+  const on1 = await PU.p.evaluate(() => ({ state: document.getElementById('alPushState').textContent, pressed: document.getElementById('alNotify').getAttribute('aria-pressed'), push: window.__push }));
+  const posts = () => PU.calls.filter(c => c.push === 'POST');
+  const first = posts()[0];
+  ok('push: Notifications subscribes this browser with the site\'s key and sends the armed alerts (timeframe and zone included)',
+    on1.pressed === 'true' && /On for this device/.test(on1.state) && on1.push.subscribed === 1 && on1.push.keyLen === 65 && on1.push.visible === true &&
+    first && first.body.sub.endpoint === 'https://fcm.googleapis.com/fcm/send/test' && first.body.alerts.tf === '15m' && first.body.alerts.tz === 'UTC' &&
+    first.body.alerts.bos === false && Array.isArray(first.body.alerts.levels), { on1, first });
+  await PU.p.click('#alBos');
+  await PU.p.waitForTimeout(1200);
+  const second = posts()[1];
+  ok('push: a change to the alerts is sent again shortly after', posts().length === 2 && second.body.alerts.bos === true, posts().map(c => c.body.alerts));
+  await PU.p.click('#alNotify');
+  await PU.p.waitForTimeout(400);
+  const off = await PU.p.evaluate(() => ({ state: document.getElementById('alPushState').hidden, pressed: document.getElementById('alNotify').getAttribute('aria-pressed'), push: window.__push }));
+  ok('push: turning Notifications off stops push on the site and unsubscribes the browser', off.pressed === 'false' && off.state && off.push.unsubscribed === 1 &&
+    PU.calls.some(c => c.push === 'DELETE'), { off, calls: PU.calls.filter(c => c.push) });
+  await PU.ctx.close();
+
+  // reopened: what was pushed while the app was closed is listed, and the level that fired is disarmed
+  const firedAt = Math.floor(Date.now() / 1000) - 120;
+  const RE = await open({ u: 'sara', role: 'user', exp: later }, {
+    store: { alerts: { levels: [{ p: 4123.5, dir: 1, name: 'R1 15m', at: Date.now() - 3600000 }, { p: 3900, dir: -1, name: 'S1', at: Date.now() - 3600000 }], bos: true, sweep: false, sound: true, notify: true } },
+    push: { ok: true, key: KEY, endpoint: 'https://fcm.googleapis.com/fcm/send/test', fired: [
+      { at: firedAt, title: 'R1 15m reached', body: 'XAU/USD rose to 4,123.50 · high 4,124.10 in the minute from 6 Dec, 10:02 UTC', lv: { p: 4123.5, dir: 1 } },
+      { at: firedAt - 600, title: '15m BOS up', body: 'Close above 4,110.00 · 6 Dec, 09:45 UTC' }] } });
+  await RE.p.waitForFunction(() => window.LightweightCharts && /On for this device/.test(document.getElementById('alPushState').textContent), null, { timeout: 15000 }).catch(() => {});
+  const back = await RE.p.evaluate(() => ({ log: [...document.querySelectorAll('#alLog div')].map(d => d.textContent), chips: [...document.querySelectorAll('#alArmed .chip')].map(c => c.textContent),
+    saved: JSON.parse(localStorage.getItem('aurum.alerts')).levels.map(x => x.p), seen: +localStorage.getItem('aurum.pushSeen') }));
+  const rePost = RE.calls.filter(c => c.push === 'POST')[0];
+  ok('push: on reopening, the pushes sent while the app was closed are listed and the fired level is disarmed; the rest is sent back',
+    back.log.length === 2 && /R1 15m reached/.test(back.log[0]) && /sent while the app was closed/.test(back.log[0]) && /15m BOS up/.test(back.log[1]) &&
+    back.saved.join() === '3900' && back.chips.length === 1 && back.seen === firedAt * 1000 && rePost && rePost.body.alerts.levels.map(x => x.p).join() === '3900' && rePost.body.alerts.bos === true, { back, rePost });
+  await RE.ctx.close();
+  const RE2 = await open({ u: 'sara', role: 'user', exp: later }, { store: { pushSeen: firedAt * 1000, alerts: { levels: [], bos: true, notify: true } },
+    push: { ok: true, key: KEY, fired: [{ at: firedAt, title: 'R1 15m reached', body: 'x', lv: { p: 4123.5, dir: 1 } }] } });
+  await RE2.p.waitForFunction(() => /On for this device/.test(document.getElementById('alPushState').textContent), null, { timeout: 15000 }).catch(() => {});
+  ok('push: a push already listed once is not listed again', (await RE2.p.evaluate(() => document.querySelectorAll('#alLog div').length)) === 0);
+  await RE2.ctx.close();
+
+  // the site has no push key yet: alerts stay on the open page, and the page says so
+  const NK = await open({ u: 'sara', role: 'user', exp: later }, { store: { alerts: { levels: [], notify: true } }, push: { ok: true, key: null, fired: [] } });
+  await NK.p.waitForFunction(() => /not available on the site yet/.test(document.getElementById('alPushState').textContent), null, { timeout: 15000 }).catch(() => {});
+  const nk = await NK.p.evaluate(() => ({ state: document.getElementById('alPushState').textContent, push: window.__push }));
+  ok('push: without the site\'s key nothing is subscribed and the page says alerts need it open', /not available on the site yet/.test(nk.state) && nk.push.subscribed === 0 &&
+    !NK.calls.some(c => c.push === 'POST'), nk);
+  await NK.ctx.close();
+
+  // ---- Market brief (worker/brief.mjs): shown at the top of Overview to signed-in customers ----
+  const at = Math.floor(Date.now() / 1000) - 600;
+  const BRIEF = { at, src: 'ai', price: 4123.45, headline: 'Gold holds above 4,120 after a quiet Asia', summary: 'Price is 4,123.45, up 0.4% on the day.',
+    watch: ['Resistance 4,140.20 (1H zone)', 'Support 4,101.00 (daily pivot)'], note: 'should not show' };
+  const MBU = await open({ u: 'sara', role: 'user', exp: later }, { brief: { ...BRIEF, note: undefined } });
+  await MBU.p.waitForFunction(() => !document.getElementById('mbSec').hidden, null, { timeout: 15000 }).catch(() => {});
+  const mbu = await MBU.p.evaluate(() => ({ hidden: document.getElementById('mbSec').hidden, head: document.getElementById('mbHead').textContent,
+    sum: document.getElementById('mbSum').textContent, watch: [...document.querySelectorAll('#mbWatch li')].map(li => li.textContent),
+    when: document.getElementById('mbWhen').textContent, note: document.getElementById('mbNote').textContent, run: !document.getElementById('mbRun').hidden,
+    first: document.getElementById('pane-overview').firstElementChild.id }));
+  ok('brief: a customer sees the market brief first in Overview, with its time, the AI mark, the levels to watch and the not-advice line; no rewrite button',
+    !mbu.hidden && mbu.first === 'mbSec' && mbu.head === BRIEF.headline && mbu.sum === BRIEF.summary && mbu.watch.length === 2 && mbu.watch[0] === BRIEF.watch[0] &&
+    /· AI$/.test(mbu.when) && /not financial advice/.test(mbu.note) && !/Admin/.test(mbu.note) && !mbu.run, mbu);
+  await MBU.ctx.close();
+
+  const MBN = await open({ u: 'sara', role: 'user', exp: later }, { brief: null });
+  await MBN.p.waitForFunction(() => window.LightweightCharts, null, { timeout: 15000 });
+  await MBN.p.waitForTimeout(800);
+  ok('brief: with no brief written yet a customer sees no empty box', await MBN.p.evaluate(() => document.getElementById('mbSec').hidden) && MBN.calls.includes('brief'));
+  await MBN.ctx.close();
+
+  const MBA = await open({ u: 'admin', role: 'admin', exp: later }, { brief: { ...BRIEF, src: 'rules', note: 'guard: price 4150 is not in the facts' },
+    rewritten: { ...BRIEF, headline: 'Rewritten headline', at: at + 500 } });
+  await MBA.p.waitForFunction(() => !document.getElementById('mbSec').hidden, null, { timeout: 15000 }).catch(() => {});
+  const mba1 = await MBA.p.evaluate(() => ({ when: document.getElementById('mbWhen').textContent, note: document.getElementById('mbNote').textContent, run: !document.getElementById('mbRun').hidden }));
+  await MBA.p.click('#mbRun');
+  await MBA.p.waitForFunction(() => document.getElementById('mbHead').textContent === 'Rewritten headline', null, { timeout: 5000 }).catch(() => {});
+  const mba2 = await MBA.p.evaluate(() => document.getElementById('mbHead').textContent);
+  ok('brief: an admin sees why the AI text was not used and can have the brief written again at once',
+    !/AI$/.test(mba1.when) && /Admin: AI text not used \(guard: price 4150/.test(mba1.note) && mba1.run && mba2 === 'Rewritten headline' && MBA.calls.includes('brief:POST'), { mba1, mba2 });
+  await MBA.ctx.close();
 
   // no account (the Claude copy, a local file): nothing of the above
   const N = await open(null);

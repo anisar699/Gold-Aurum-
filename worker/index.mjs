@@ -18,12 +18,16 @@
 //           GET|POST|DELETE /api/admin/validation  the published backtest result (validation.mjs)
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
+//   push    GET|POST|DELETE /api/push  the device's push alerts (alerts.mjs, webpush.mjs; docs/SETUP_PUSH.md)
+//   brief   GET /api/brief  the market brief (brief.mjs);  POST /api/admin/brief  an admin has it written now
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
 //           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
 //           Once a day: a full repair, trimming to KEEP rows, login records older than 90 days removed (and the
 //           last sign-in IP and browser kept on an account whose last sign-in is older than that).
 //           Then the USDT scan: payments that arrived while nobody had the order page open; and the price data
 //           watchdog (watch.mjs): an email to the owner when prices stop during market hours, and when they are back.
+//           Every minute: push alerts (pushRun) for devices with an alert armed. At minute 7 of each hour the market
+//           brief is written again when it is due (every BRIEF_MINUTES, default 120, while the market is open).
 //
 // One device per account: each login stores a new session hash in users.sid, so the older device's cookie stops
 // matching at once, and its open page is signed out through the user's SessionHub (session-hub.mjs).
@@ -43,6 +47,9 @@ import * as G from './guard.mjs';
 import * as W from './watch.mjs';
 import * as Sales from './sales.mjs';
 import { cleanValidation, parseValidation } from './validation.mjs';
+import * as Al from './alerts.mjs';
+import * as WP from './webpush.mjs';
+import * as Br from './brief.mjs';
 import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
 
@@ -58,12 +65,12 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   try { if (+(await env.DB.prepare(SETTINGS_SQL.get).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema, ...Al.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows)
   for (const q of A.SQL.migrate) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   await env.DB.prepare(SETTINGS_SQL.put).bind('schema', String(SCHEMA_VERSION)).run();
@@ -408,8 +415,118 @@ async function logout(request, env, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
   await readJson(request, 256);   // JSON only, like every other post (no cross-site form can send it)
   const w = await who(request, env);
-  if (w.user) { await env.DB.prepare(A.SQL.signOutIf).bind(w.user.id, w.hash).run(); await kick(env, w.user.id, null, 'logged-out'); }
+  if (w.user) {
+    await env.DB.batch([env.DB.prepare(A.SQL.signOutIf).bind(w.user.id, w.hash), env.DB.prepare(Al.SQL.del).bind(w.user.id)]);
+    await kick(env, w.user.id, null, 'logged-out');
+  }
   return json({ ok: true }, 200, { 'set-cookie': A.clearCookie(url.protocol === 'https:') });
+}
+
+// ---------------------------------------------------------------- push alerts (alerts.mjs, webpush.mjs) ----------
+// GET: the site's public push key and this device's subscription and recent pushes; POST {sub, alerts}: subscribe or
+// update the armed alerts ({sub, renew: true} from the service worker keeps the alerts); DELETE: stop.
+// Without the VAPID_PRIVATE secret push is off (GET says key: null, POST answers 503).
+async function pushApi(request, env, url, w) {
+  const m = request.method, vapid = WP.readVapid(env.VAPID_PRIVATE), uid = w.user.id;
+  if (m === 'GET') {
+    const row = await env.DB.prepare(Al.SQL.get).bind(uid, w.hash).first();
+    let fired = [], alerts = null;
+    try { fired = JSON.parse(row.fired); alerts = JSON.parse(row.alerts); } catch {}
+    return json({ ok: true, key: vapid ? vapid.publicKey : null, endpoint: row ? row.endpoint : null, alerts: row ? alerts : null, fired: Array.isArray(fired) ? fired : [] });
+  }
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  if (m === 'DELETE') { await env.DB.prepare(Al.SQL.del).bind(uid).run(); return json({ ok: true }); }
+  if (m !== 'POST') return fail(405, 'Method not allowed');
+  if (!vapid) return fail(503, 'Push alerts are not set up on this site yet');
+  const b = await readJson(request, 8192), sub = WP.cleanSubscription(b.sub, env.PUSH_TEST_ORIGIN);
+  if (!sub) return fail(400, 'This browser\'s push subscription was not accepted');
+  if (b.renew === true) {
+    await env.DB.prepare(Al.SQL.renew).bind(uid, w.hash, sub.endpoint, sub.p256dh, sub.auth).run();
+    return json({ ok: true });
+  }
+  const alerts = Al.cleanAlerts(b.alerts);
+  if (!alerts) return fail(400, 'Bad alerts');
+  await env.DB.prepare(Al.SQL.put).bind(uid, w.hash, sub.endpoint, sub.p256dh, sub.auth, JSON.stringify(alerts), now()).run();
+  return json({ ok: true, armed: Al.armed(alerts) });
+}
+// the minute's run: nothing is fetched unless some device has an alert armed
+async function ohlc(env, tf, limit) {
+  const base = env.BIQUOTE || 'https://biquote.io/api';
+  try {
+    const r = await fetch(`${base}/${SYMBOL}/ohlc?interval=${Al.TF_BQ[tf]}&limit=${limit}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(FETCH_MS) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+export async function pushRun(env, t = now(), send = WP.send) {
+  const vapid = WP.readVapid(env.VAPID_PRIVATE);
+  if (!vapid) return 'no key';
+  await ensureSchema(env);
+  const { results: rows } = await env.DB.prepare(Al.SQL.all).all();
+  if (!rows.length) return 'none';
+  const ok = r => !A.sessionProblem({ sid: r.usid, sid_at: r.sid_at, disabled: r.disabled, expires: r.expires }, r.sid, t);
+  let M = null;
+  if (rows.some(r => { let a = null; try { a = Al.cleanAlerts(JSON.parse(r.alerts)); } catch {} return ok(r) && Al.armed(a); })) {
+    const p = await ohlc(env, '1m', 10);
+    M = p ? Al.prepBars('1m', p) : null;
+  }
+  const tfs = {};
+  for (const tf of Al.tfsNeeded(rows, M, t, ok)) { const p = await ohlc(env, tf, 500); if (p) tfs[tf] = Al.structureOf(tf, Al.prepBars(tf, p)); }
+  const report = { rows: rows.length, sent: 0, dropped: 0, gone: 0, errors: 0 }, subject = siteUrl(env);
+  for (const p of Al.plan(rows, M, tfs, t, ok)) {
+    if (p.drop) { await env.DB.prepare(Al.SQL.del).bind(p.uid).run(); report.dropped++; continue; }
+    if (p.idle) continue;
+    let fails = p.fails, sent = null, gone = false;
+    for (const m of p.msgs) {
+      const r = await send(p.sub, m, vapid, subject);
+      if (r === 'gone') { gone = true; break; }
+      if (r === 'sent') { sent = t; fails = 0; report.sent++; } else { fails++; report.errors++; }
+    }
+    if (gone || fails >= 60) { await env.DB.prepare(Al.SQL.gone).bind(p.uid, p.endpoint).run(); report.gone++; continue; }
+    const row = rows.find(r => r.uid === p.uid), state = JSON.stringify(p.state);
+    const writes = [];
+    if (p.alerts) writes.push(env.DB.prepare(Al.SQL.saveAlerts).bind(p.uid, JSON.stringify(p.alerts), p.at));
+    if (p.msgs.length || state !== row.state || fails !== p.fails) writes.push(env.DB.prepare(Al.SQL.saveState).bind(p.uid, state, JSON.stringify(p.fired), sent, fails));
+    if (writes.length) await env.DB.batch(writes);
+  }
+  return report;
+}
+
+// ---------------------------------------------------------------- market brief (brief.mjs) --------------------
+// Written from the stored candles (the snapshot rows) and the newest minute candles; kept as one settings row that
+// every chart reads (re-read at most once a minute per isolate). The reason Claude's text was not used is shown to admins.
+let briefMem = null;
+async function briefApi(env, me, ran) {
+  if (!briefMem || Date.now() - briefMem.at > 60000 || ran) {
+    let b = null; try { b = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('brief').first('v')); } catch {}
+    briefMem = { at: Date.now(), b };
+  }
+  const b = briefMem.b;
+  if (!b) return json({ ok: true, brief: null, ...(ran ? { ran } : {}) });
+  const { note, ...pub } = b;
+  return json({ ok: true, brief: me.role === 'admin' ? b : pub, ...(ran ? { ran } : {}) });
+}
+export async function briefRun(env, t = now(), force = false) {
+  await ensureSchema(env);
+  let cur = null; try { cur = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('brief').first('v')); } catch {}
+  const every = Math.max(30, +env.BRIEF_MINUTES || 120) * 60;
+  if (!force && (!W.market(t).open || (cur && t - cur.at < every - 300))) return 'not due';
+  const bars = {};
+  for (const [tf, key] of [['15m', '15m'], ['1H', '1h'], ['4H', '4h'], ['1D', '1d']]) {
+    const row = await env.DB.prepare(SQL.snapGet).bind(key).first();
+    if (row) { try { bars[tf] = Al.prepBars(tf, JSON.parse(row.body)); } catch {} }
+  }
+  const m1 = await ohlc(env, '1m', 5);
+  if (m1) bars['1m'] = Al.prepBars('1m', m1);
+  const newest = Math.max(...['1m', '15m'].map(k => bars[k] && bars[k].length ? bars[k][bars[k].length - 1].t : 0));
+  if (!force && t - newest > 1800) return 'stale data';
+  const f = Br.facts(bars, t);
+  if (!f) return 'no data';
+  let text = null, src = 'rules', note = null;
+  if (env.ANTHROPIC_API_KEY) { const w = await Br.write(f, env.ANTHROPIC_API_KEY); if (w.brief) { text = w.brief; src = 'ai'; } else note = w.why; }
+  else note = 'no ANTHROPIC_API_KEY secret';
+  await env.DB.prepare(SETTINGS_SQL.put).bind('brief', JSON.stringify(Br.stored(f, text || Br.template(f), src, t, note))).run();
+  briefMem = null;
+  return src + (note ? ' (' + note + ')' : '');
 }
 
 // the signed-in customer's own password: the current one is checked first (wrong tries count towards the same lock as
@@ -838,10 +955,18 @@ async function route(request, env, ctx) {
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (path === '/api/history' && m === 'GET') return history(url, env, ctx);
     if (path === '/api/account/password' && m === 'POST') return changePassword(request, env, url, w.user);
+    if (path === '/api/push') return pushApi(request, env, url, w);
+    if (path === '/api/brief' && m === 'GET') return briefApi(env, w.user);
     const isAdmin = w.user.role === 'admin';
     if (path === '/api/history/status' && m === 'GET') return isAdmin ? historyStatus(env) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/tickets')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminTickets(request, env, url)) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/orders')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminOrders(request, env, url)) : fail(403, 'Admins only');
+    if (path === '/api/admin/brief' && m === 'POST') {
+      if (!isAdmin) return fail(403, 'Admins only');
+      if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+      const r = await briefRun(env, now(), true);
+      return briefApi(env, w.user, r);
+    }
     if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, ctx, url, w.user) : fail(403, 'Admins only');
     return fail(404, 'Not found');
   }
@@ -915,6 +1040,14 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
+    // every minute: push alerts (the quarter-hourly run below is the other cron)
+    if (event.cron === '* * * * *') {
+      const t = Math.floor(event.scheduledTime / 1000);
+      ctx.waitUntil(pushRun(env, t).then(r => { if (r && typeof r === 'object' && (r.sent || r.errors || r.gone || r.dropped)) console.log('push', JSON.stringify(r)); },
+        e => console.log('push error', e && e.message)));
+      if (new Date(event.scheduledTime).getUTCMinutes() === 7) ctx.waitUntil(briefRun(env, t).then(r => { if (r !== 'not due') console.log('brief', r); }, e => console.log('brief error', e && e.message)));
+      return;
+    }
     // the run in the first quarter hour of each UTC day also repairs, trims old rows and old login records
     const d = new Date(event.scheduledTime), daily = d.getUTCHours() === 0 && d.getUTCMinutes() < 15;
     ctx.waitUntil((async () => {

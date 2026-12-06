@@ -22,7 +22,9 @@
   "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "SessionHub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionHub"] }, { "tag": "v2", "new_sqlite_classes": ["PerfHub"] },
     { "tag": "v3", "deleted_classes": ["PerfHub"] }],
-  "triggers": { "crons": ["*/15 * * * *"] },
+  // */15: candles to D1, payments, watchdog; every minute: push alerts (worker/alerts.mjs; nothing is fetched or
+  // written unless a device has an alert armed)
+  "triggers": { "crons": ["*/15 * * * *", "* * * * *"] },
   // the main address: the workers.dev address and www. send page visits here (the domains are attached to this Worker
   // in the dashboard: Settings, Domains & Routes).
   // TURNSTILE_SITEKEY: the checkout's Cloudflare Turnstile widget (public); its secret is the Worker secret

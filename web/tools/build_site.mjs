@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, cpSync } fr
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIB, inlineScripts, pageHeaders } from '../../worker/security.mjs';
+import { writeEngine } from './gen_engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
@@ -41,6 +42,8 @@ async function minifyPage(html, label) {
   return html.slice(0, m.index) + '<script>' + r.code + '</script>' + html.slice(m.index + m[0].length);
 }
 
+// the Worker's copy of the chart's structure rules (push alerts) is regenerated from the page before Wrangler bundles it
+writeEngine();
 mkdirSync(out, { recursive: true });
 if (existsSync(join(out, 'index.html'))) rmSync(join(out, 'index.html'));   // the chart used to be index.html
 const rules = [];

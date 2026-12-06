@@ -3,13 +3,17 @@
 // it works out itself with the chart's own functions (engine.gen.mjs): trend, RSI and the last structure break per
 // timeframe, the nearest zones, the daily pivots, recent sweeps, the day's range. Nothing a user sends goes into it.
 //
-// With the Worker secret ANTHROPIC_API_KEY, Claude writes the text from those facts (structured output: a headline, a
-// summary and the levels to watch). Every price in its text must be one of the facts and the text must give no advice;
-// otherwise, or without the key, the brief is written from the same facts by rules (template).
-// The Anthropic SDK is loaded only when a brief is written (a dynamic import), so page and API requests do not pay for it.
+// An AI writes the text from those facts (a headline, a summary and the levels to watch): DeepSeek with the Worker
+// secret DEEPSEEK_API_KEY (writeDeepSeek, JSON output), Claude with ANTHROPIC_API_KEY (write, structured output); with
+// both, DeepSeek is asked first and Claude when DeepSeek's text cannot be used. Every price in the text must be one of
+// the facts and the text must give no advice (guard); otherwise, or without a key, the brief is written from the same
+// facts by rules (template).
+// The Anthropic SDK is loaded only when Claude writes a brief (a dynamic import), so page and API requests do not pay for it.
 import * as E from './engine.gen.mjs';
 
 export const MODEL = 'claude-opus-5-5';
+export const DEEPSEEK_MODEL = 'deepseek-flash';
+export const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 export const TFS = { '15m': 900, '1H': 3600, '4H': 14400, '1D': 86400 };
 const r2 = v => Math.round(v * 100) / 100;
 const NF = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -132,6 +136,48 @@ export const SYSTEM = [
 export const SCHEMA = { type: 'object', additionalProperties: false, required: ['headline', 'summary', 'watch'],
   properties: { headline: { type: 'string' }, summary: { type: 'string' }, watch: { type: 'array', items: { type: 'string' } } } };
 
+// the written text, kept when it is a json object that passes the guard
+function use(t, f, model) {
+  let b = null; try { b = JSON.parse(t); } catch { return { brief: null, why: 'not JSON' }; }
+  const bad = guard(b, f);
+  if (bad) return { brief: null, why: 'guard: ' + bad };
+  return { brief: { headline: b.headline.trim(), summary: b.summary.trim(), watch: b.watch.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()).slice(0, 4) }, model };
+}
+
+// DeepSeek writes the brief (its chat completions API, JSON output, thinking off); null (with the reason) when it
+// cannot be used. JSON output can come back blank, and the service can be busy: one more try then.
+// `fetchImpl` and `url` are for the tests.
+export const DEEPSEEK_SYSTEM = SYSTEM + '\nAnswer with one json object and nothing else, in this format:\n' +
+  JSON.stringify({ headline: 'one line', summary: 'two to four sentences', watch: ['a level from the facts and what it is', 'another level'] });
+export async function writeDeepSeek(f, apiKey, { fetchImpl = fetch, url = DEEPSEEK_URL, timeoutMs = 60000 } = {}) {
+  const body = JSON.stringify({ model: DEEPSEEK_MODEL, thinking: { type: 'disabled' }, response_format: { type: 'json_object' }, max_tokens: 1500, temperature: 0.4,
+    messages: [{ role: 'system', content: DEEPSEEK_SYSTEM }, { role: 'user', content: 'Facts (times in UTC), as json:\n' + JSON.stringify(f) }] });
+  let why = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let r, j;
+    try {
+      r = await fetchImpl(url, { method: 'POST', body, signal: AbortSignal.timeout(timeoutMs),
+        headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json', accept: 'application/json' } });
+    } catch (e) { why = 'deepseek: ' + String((e && e.message) || e).slice(0, 120); continue; }
+    if (!r.ok) {
+      let m = ''; try { const e = await r.json(); m = String((e && e.error && e.error.message) || '').slice(0, 120); } catch {}
+      why = 'deepseek: ' + r.status + (m ? ' ' + m : '');
+      if (r.status === 429 || r.status >= 500) continue;
+      return { brief: null, why };   // a wrong key (401), no balance (402) or a bad request: no second try
+    }
+    try { j = await r.json(); } catch { why = 'deepseek: not JSON'; continue; }
+    const ch = j && Array.isArray(j.choices) ? j.choices[0] : null;
+    if (!ch) { why = 'deepseek: no answer'; continue; }
+    if (ch.finish_reason === 'length') return { brief: null, why: 'deepseek: cut off' };
+    if (ch.finish_reason === 'content_filter') return { brief: null, why: 'deepseek: refused' };
+    const t = String((ch.message && ch.message.content) || '').trim();
+    if (!t) { why = 'deepseek: ' + (ch.finish_reason === 'insufficient_system_resource' ? 'busy' : 'empty'); continue; }
+    const u = use(t, f, j.model || DEEPSEEK_MODEL);
+    return u.brief ? u : { brief: null, why: 'deepseek: ' + u.why };
+  }
+  return { brief: null, why };
+}
+
 // Claude writes the brief; null (with the reason) when it cannot be used. `client` is injected by the tests.
 export async function write(f, apiKey, client) {
   let r;
@@ -150,14 +196,10 @@ export async function write(f, apiKey, client) {
   }
   if (r.stop_reason === 'refusal') return { brief: null, why: 'refused' };
   if (r.stop_reason === 'max_tokens') return { brief: null, why: 'cut off' };
-  const t = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-  let b = null; try { b = JSON.parse(t); } catch { return { brief: null, why: 'not JSON' }; }
-  const bad = guard(b, f);
-  if (bad) return { brief: null, why: 'guard: ' + bad };
-  return { brief: { headline: b.headline.trim(), summary: b.summary.trim(), watch: b.watch.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()).slice(0, 4) }, model: r.model || MODEL };
+  return use((r.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), f, r.model || MODEL);
 }
 
 // the stored brief, as the page receives it
-export function stored(f, text, src, nowSec, note) {
-  return { at: nowSec, src, price: f.price, priceTime: f.priceTime, session: f.session, ...text, ...(note ? { note } : {}) };
+export function stored(f, text, src, nowSec, note, model) {
+  return { at: nowSec, src, price: f.price, priceTime: f.priceTime, session: f.session, ...text, ...(model ? { model } : {}), ...(note ? { note } : {}) };
 }

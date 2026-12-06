@@ -19,7 +19,8 @@
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   push    GET|POST|DELETE /api/push  the device's push alerts (alerts.mjs, webpush.mjs; docs/SETUP_PUSH.md)
-//   brief   GET /api/brief  the market brief (brief.mjs);  POST /api/admin/brief  an admin has it written now
+//   brief   GET /api/brief  the market brief (brief.mjs; written by DeepSeek or Claude with the secret DEEPSEEK_API_KEY or
+//           ANTHROPIC_API_KEY, else by rules);  POST /api/admin/brief  an admin has it written now
 //   cot     GET /api/cot  the big funds' weekly gold positions (cot.mjs);  POST /api/admin/cot  asks the CFTC now
 //   cron    every 15 min: biquote -> D1, only new or changed rows (96-candle overlap); the newest 1200 candles of
 //           each timeframe are also kept as one ready-made row (snap), so a page visit reads 7 rows, not 8,400.
@@ -505,7 +506,7 @@ async function briefApi(env, me, ran) {
   }
   const b = briefMem.b;
   if (!b) return json({ ok: true, brief: null, ...(ran ? { ran } : {}) });
-  const { note, ...pub } = b;
+  const { note, model, ...pub } = b;
   return json({ ok: true, brief: me.role === 'admin' ? b : pub, ...(ran ? { ran } : {}) });
 }
 export async function briefRun(env, t = now(), force = false) {
@@ -524,12 +525,21 @@ export async function briefRun(env, t = now(), force = false) {
   if (!force && t - newest > 1800) return 'stale data';
   const f = Br.facts(bars, t);
   if (!f) return 'no data';
-  let text = null, src = 'rules', note = null;
-  if (env.ANTHROPIC_API_KEY) { const w = await Br.write(f, env.ANTHROPIC_API_KEY); if (w.brief) { text = w.brief; src = 'ai'; } else note = w.why; }
-  else note = 'no ANTHROPIC_API_KEY secret';
-  await env.DB.prepare(SETTINGS_SQL.put).bind('brief', JSON.stringify(Br.stored(f, text || Br.template(f), src, t, note))).run();
+  // DeepSeek first, then Claude; the rules when neither text can be used (DEEPSEEK_URL: the wrangler dev test only)
+  const writers = [];
+  if (env.DEEPSEEK_API_KEY) writers.push(() => Br.writeDeepSeek(f, env.DEEPSEEK_API_KEY, { url: env.DEEPSEEK_URL || Br.DEEPSEEK_URL }));
+  if (env.ANTHROPIC_API_KEY) writers.push(() => Br.write(f, env.ANTHROPIC_API_KEY));
+  let text = null, src = 'rules', model = null;
+  const why = [];
+  for (const go of writers) {
+    const w = await go();
+    if (w.brief) { text = w.brief; src = 'ai'; model = w.model; break; }
+    why.push(w.why);
+  }
+  const note = text ? null : writers.length ? why.join('; ') : 'no AI key (DEEPSEEK_API_KEY or ANTHROPIC_API_KEY secret)';
+  await env.DB.prepare(SETTINGS_SQL.put).bind('brief', JSON.stringify(Br.stored(f, text || Br.template(f), src, t, note, model))).run();
   briefMem = null;
-  return src + (note ? ' (' + note + ')' : '');
+  return src + (model ? ' ' + model : '') + (note ? ' (' + note + ')' : '');
 }
 
 // ---- COT: the big funds' weekly positions in gold (cot.mjs) ----

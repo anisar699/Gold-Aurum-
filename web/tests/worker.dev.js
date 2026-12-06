@@ -22,8 +22,8 @@
 //  - push alerts: a device subscribes with its armed alerts, the minute's cron run finds the level reached in a fresh
 //    minute candle and posts an encrypted, VAPID-signed message to a stand-in push service; the device decrypts it;
 //    a subscription stops when the account signs in elsewhere
-//  - the market brief: an admin has it written (from the chart's own numbers when there is no ANTHROPIC_API_KEY); a
-//    customer reads it without the admin note
+//  - the market brief: an admin has it written by a stand-in DeepSeek (by rules when DeepSeek fails); a customer
+//    reads it without the admin note
 //  - COT: the admin has the CFTC report fetched from a stand-in (three years, then the last weeks); a customer reads it
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
 const { spawn, execFileSync } = require('node:child_process');
@@ -40,7 +40,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
   const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
   const chain = { tron: [], logs: [], block: 1000 };
   // the CFTC report: 160 weeks to Tuesday 1 Dec 2026, newest first, in the API's own shape (strings)
-  const cftcAsked = [], cftcWeeks = Array.from({ length: 160 }, (_, k) => ({ report_date_as_yyyy_mm_dd: new Date(Date.parse('2026-12-01T00:00:00Z') - k * 7 * 86400000).toISOString().slice(0, 10) + 'T00:00:00.000',
+  const dsCalls = [], cftcAsked = [], cftcWeeks = Array.from({ length: 160 }, (_, k) => ({ report_date_as_yyyy_mm_dd: new Date(Date.parse('2026-12-01T00:00:00Z') - k * 7 * 86400000).toISOString().slice(0, 10) + 'T00:00:00.000',
     open_interest_all: '350000', m_money_positions_long_all: String(120000 + (k % 30) * 1000), m_money_positions_short_all: String(28000 + k * 10), m_money_positions_spread: '33000',
     prod_merc_positions_long: '12000', prod_merc_positions_short: '13000', swap_positions_long_all: '25000', swap__positions_short_all: '196000',
     nonrept_positions_long_all: '40000', nonrept_positions_short_all: '20000' }));
@@ -83,6 +83,18 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       const n = Math.min(+u.searchParams.get('$limit') || 1, cftcWeeks.length);
       r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(cftcWeeks.slice(0, n)));
     }
+    // a stand-in for DeepSeek's chat completions: the first answer is "no balance", then a brief that quotes the price
+    if (u.pathname === '/deepseek') {
+      let body = ''; q.on('data', d => body += d); q.on('end', () => {
+        const j = JSON.parse(body); dsCalls.push({ auth: q.headers.authorization, model: j.model, format: j.response_format && j.response_format.type });
+        r.setHeader('content-type', 'application/json');
+        if (dsCalls.length === 1) { r.statusCode = 402; return r.end(JSON.stringify({ error: { message: 'Insufficient Balance' } })); }
+        const f = JSON.parse(j.messages[1].content.slice(j.messages[1].content.indexOf('\n') + 1)), p = f.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        r.end(JSON.stringify({ model: 'deepseek-flash', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({
+          headline: 'Gold trades at ' + p, summary: 'Price is ' + p + ' in the ' + f.session + ' session.', watch: ['Price ' + p + ' against the day\'s range'] }) } }] }));
+      });
+      return;
+    }
     // a stand-in push service: records what the Worker posts
     if (u.pathname.startsWith('/push/')) {
       const parts = []; q.on('data', d => parts.push(d)); q.on('end', () => {
@@ -120,7 +132,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     '--var', 'TRON_API:http://127.0.0.1:' + mock.address().port, '--var', 'BSC_RPC:http://127.0.0.1:' + mock.address().port + '/bsc',
     '--var', 'TURNSTILE_SECRET:test-secret', '--var', 'TURNSTILE_VERIFY:http://127.0.0.1:' + mock.address().port + '/turnstile',
     '--var', 'VAPID_PRIVATE:' + VAPID, '--var', 'PUSH_TEST_ORIGIN:http://127.0.0.1:' + mock.address().port,
-    '--var', 'COT_SOURCE:http://127.0.0.1:' + mock.address().port + '/cftc'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    '--var', 'COT_SOURCE:http://127.0.0.1:' + mock.address().port + '/cftc',
+    '--var', 'DEEPSEEK_API_KEY:sk-test-deepseek', '--var', 'DEEPSEEK_URL:http://127.0.0.1:' + mock.address().port + '/deepseek'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = ''; dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   // the emails wrangler dev would have sent: it logs the .eml file of each one
   const emails = () => [...new Set([...log.matchAll(/(\/[^\s'"]+\.eml)/g)].map(m => m[1]))].filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
@@ -604,16 +617,19 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
         cftcAsked.join() === '157:088691,6:088691' && c && c.d === '2026-12-01' && c.prev === '2026-11-24' && c.net === 92000 && c.dNet === -990 && c.weeks.length === 52 &&
         c.years === 3 && (await get('/api/cot')).status === 401, { before: before.cot, run: run.json.ran, again: again.json.ran, asked: cftcAsked, c: c && { ...c, weeks: c.weeks.length } });
     }
-    // ---- the market brief (brief.mjs): with no ANTHROPIC_API_KEY it is written from the chart's own numbers ----
+    // ---- the market brief (brief.mjs): DeepSeek writes it (a stand-in); when DeepSeek fails, the rules ----
     {
       const P3 = (await post('/api/login', { username: 'pushy', password: 'pushy-password' })).cookie;
       const none = await get('/api/brief', P3);
-      const run = await post('/api/admin/brief', {}, A), userRun = await post('/api/admin/brief', {}, P3);
-      const ub = (await get('/api/brief', P3)).json.brief, ab = run.json.brief;
-      ok('brief: written on an admin\'s request (rules, no key: the admin is told why); a customer reads it without the admin note and cannot ask for one',
-        none.status === 200 && run.json.ok && /^rules \(no ANTHROPIC_API_KEY/.test(run.json.ran) && ab && ab.src === 'rules' && /ANTHROPIC_API_KEY/.test(ab.note) &&
-        ub && ub.headline === ab.headline && ub.note === undefined && typeof ub.summary === 'string' && Array.isArray(ub.watch) && ub.watch.length > 0 &&
-        userRun.status === 403 && (await get('/api/brief')).status === 401, { run: run.json, ub, userRun: userRun.status });
+      const fail = await post('/api/admin/brief', {}, A), userRun = await post('/api/admin/brief', {}, P3);
+      const run = await post('/api/admin/brief', {}, A);
+      const ub = (await get('/api/brief', P3)).json.brief, ab = run.json.brief, fb = fail.json.brief;
+      ok('brief: written on an admin\'s request; DeepSeek out of balance leaves the rules (the admin sees why); then DeepSeek\'s text is kept; a customer sees neither note nor model and cannot ask',
+        none.status === 200 && fail.json.ok && /^rules \(deepseek: 402 Insufficient Balance\)$/.test(fail.json.ran) && fb.src === 'rules' && /402/.test(fb.note) &&
+        run.json.ran === 'ai deepseek-flash' && ab.src === 'ai' && ab.model === 'deepseek-flash' && !ab.note && /^Gold trades at [\d,]+\.\d\d$/.test(ab.headline) &&
+        ub && ub.headline === ab.headline && ub.note === undefined && ub.model === undefined && Array.isArray(ub.watch) &&
+        dsCalls.length === 2 && dsCalls.every(c => c.auth === 'Bearer sk-test-deepseek' && c.model === 'deepseek-flash' && c.format === 'json_object') &&
+        userRun.status === 403 && (await get('/api/brief')).status === 401, { fail: fail.json.ran, run: run.json.ran, ub, dsCalls, userRun: userRun.status });
     }
   } finally {
     if (browser) await browser.close().catch(() => {});

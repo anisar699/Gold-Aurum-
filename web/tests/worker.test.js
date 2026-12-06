@@ -770,6 +770,33 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       await Br.write(f, 'k', fake({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'not json' }] })), await Br.write(f, 'k', fake(Object.assign(new Error('rate limited'), { status: 429 })))];
     ok('brief: an answer that fails the guard, a decline, a broken answer or an API error leaves the rules-written brief in place', outs.every(o => o.brief === null) &&
       /^guard: price/.test(outs[0].why) && outs[1].why === 'refused' && outs[2].why === 'not JSON' && /^api: 429/.test(outs[3].why), outs.map(o => o.why));
+    // DeepSeek: its chat completions API with JSON output
+    let dsq = [];
+    const ds = (...answers) => async (url, init) => { dsq.push({ url, init, body: JSON.parse(init.body) }); const a = answers[Math.min(dsq.length - 1, answers.length - 1)];
+      if (a instanceof Error) throw a; return { ok: a.status === 200, status: a.status, json: async () => a.json }; };
+    const dsText = (o, fr = 'stop') => ({ status: 200, json: { model: 'deepseek-flash', choices: [{ index: 0, finish_reason: fr, message: { role: 'assistant', content: typeof o === 'string' ? o : JSON.stringify(o) } }] } });
+    const d1 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds(dsText(good)) });
+    const q1 = dsq[0];
+    ok('brief: DeepSeek is asked at its chat completions address with the key, JSON output, thinking off and the facts; a good answer is kept',
+      d1.brief && d1.brief.headline === good.headline && d1.model === 'deepseek-flash' && q1.url === 'https://api.deepseek.com/chat/completions' && q1.init.method === 'POST' &&
+      q1.init.headers.authorization === 'Bearer sk-test' && q1.body.model === 'deepseek-flash' && q1.body.response_format.type === 'json_object' && q1.body.thinking.type === 'disabled' &&
+      /json/.test(q1.body.messages[0].content) && /Do not give advice/.test(q1.body.messages[0].content) && q1.body.messages[1].content.includes(JSON.stringify(f)) && dsq.length === 1,
+      { d1, body: { ...q1.body, messages: undefined } });
+    dsq = []; const d2 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds(dsText('   '), dsText(good)) });
+    const n2 = dsq.length;
+    dsq = []; const d3 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds({ status: 503, json: {} }, { status: 503, json: {} }) });
+    const n3 = dsq.length;
+    dsq = []; const d4 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds({ status: 401, json: { error: { message: 'Authentication Fails, Your api key is invalid' } } }) });
+    const n4 = dsq.length;
+    dsq = []; const d5 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds({ status: 402, json: { error: { message: 'Insufficient Balance' } } }) });
+    dsq = []; const d6 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds(dsText(bad[0][0])) });
+    dsq = []; const d7 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds(dsText('{"headline": "Gold', 'length')) });
+    dsq = []; const d8 = await Br.writeDeepSeek(f, 'sk-test', { fetchImpl: ds(new Error('The operation was aborted due to timeout')) });
+    const n8 = dsq.length;
+    ok('brief: DeepSeek\'s blank answer or a busy service is tried once more; a wrong key, no balance, a guard failure, a cut-off answer or no connection leaves the rules',
+      d2.brief && n2 === 2 && d3.brief === null && d3.why === 'deepseek: 503' && n3 === 2 && d4.brief === null && /^deepseek: 401 Authentication Fails/.test(d4.why) && n4 === 1 &&
+      /^deepseek: 402 Insufficient Balance/.test(d5.why) && /^deepseek: guard: price/.test(d6.why) && d7.why === 'deepseek: cut off' && /^deepseek: The operation was aborted/.test(d8.why) && n8 === 2,
+      [d2, d3, d4, d5, d6, d7, d8].map(d => d.why || 'kept'));
     const st = Br.stored(f, T, 'rules', nowS, 'no key');
     ok('brief: what the page receives', st.at === nowS && st.src === 'rules' && st.price === f.price && st.headline === T.headline && Array.isArray(st.watch) && st.note === 'no key');
   }

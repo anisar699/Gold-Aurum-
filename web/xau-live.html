@@ -3026,7 +3026,8 @@ details.sa-more summary:hover { color: var(--fg); }
     $('mbWhen').textContent = dayTime(b.at * 1000) + ' ' + tzShort(b.at * 1000) + (b.src === 'ai' ? ' · AI' : '');
     $('mbNote').textContent = (b.src === 'ai' ? 'Written by AI from this chart’s own numbers (price ' + fmt(b.price) + ' at the time), checked so it quotes only those numbers.' :
       'Written from this chart’s own numbers (price ' + fmt(b.price) + ' at the time).') + ' A description of the chart, not financial advice.' +
-      (ACCOUNT && ACCOUNT.role === 'admin' && b.note ? ' Admin: AI text not used (' + b.note + ').' : '');
+      (ACCOUNT && ACCOUNT.role === 'admin' && b.note ? ' Admin: AI text not used (' + b.note + ').' : '') +
+      (ACCOUNT && ACCOUNT.role === 'admin' && b.src === 'ai' && b.model ? ' Admin: written by ' + b.model + '.' : '');
   }
   function mbLoad() {
     clearTimeout(MB.t); MB.t = setTimeout(mbLoad, 15 * 60000);

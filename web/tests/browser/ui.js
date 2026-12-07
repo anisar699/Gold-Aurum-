@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
 const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
 (async () => {
-  const app = await serve('S,chart,candle,hits:function(){return lineHits}'), url = app.url;
+  const app = await serve('S,chart,candle,L,hits:function(){return lineHits}'), url = app.url;
   const browser = await chromium.launch(), errors = [];
   async function page(w, h, touch) {
     const p = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch });
@@ -45,7 +45,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     dt.menus && dt.draw && !dt.layersBtn && !dt.drawBtn && dt.view === 'Smart' && dt.tools < 60, dt);
   const onNowD = () => d.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), name: document.getElementById('viewName').textContent, view: review.S.view }));
   const s15 = await onNowD();
-  ok('desktop: a first visit starts on the Smart view, with the layers it picks for 15m', s15.view === 'smart' && s15.name === 'Smart' && s15.on === 'conf,eq,fvg,ms,ob,piv,rsi,sess,setups,sr,swp,vwap', s15);
+  ok('desktop: a first visit starts on the Smart view, with the layers it picks for 15m', s15.view === 'smart' && s15.name === 'Smart' && s15.on === 'conf,eq,fvg,ms,ob,piv,rsi,sess,setups,sr,swp', s15);
   // the Smart view follows the timeframe: no blocks, gaps or equal highs and lows on 1m, fewer layers on 4H, back on 15m
   await d.keyboard.press('1'); await d.waitForTimeout(300);
   const s1 = await onNowD();
@@ -53,8 +53,8 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const s4h = await onNowD();
   await d.keyboard.press('3'); await d.waitForTimeout(300);
   const s15b = await onNowD();
-  ok('Smart view: 1m leaves out order blocks, gaps and equal highs and lows; 4H drops the intraday layers; back on 15m they come back; never the EMAs',
-    s1.name === 'Smart' && s1.on === 'conf,ms,piv,rsi,sess,setups,sr,swp,vwap' && ![s1, s4h, s15].some(x => /ema/.test(x.on)) &&
+  ok('Smart view: 1m leaves out order blocks, gaps and equal highs and lows; 4H drops the intraday layers; back on 15m they come back; never the EMAs or VWAP',
+    s1.name === 'Smart' && s1.on === 'conf,ms,piv,rsi,sess,setups,sr,swp' && ![s1, s4h, s15].some(x => /ema|vwap/.test(x.on)) &&
     s4h.name === 'Smart' && s4h.on === 'conf,eq,fvg,ms,ob,piv,rsi,setups,sr' && s15b.on === s15.on && s15b.name === 'Smart' && (await d.evaluate(() => localStorage.getItem('aurum.view'))) === '"smart"', { s1, s4h, s15b });
   // the View menu: the main views with a tick on the one in use, More views for the rest; arrow keys and Enter choose one
   await d.click('#viewBtn');
@@ -259,12 +259,14 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const e = await page(w, h, touch);
     await e.waitForTimeout(800);
     const lb = await e.evaluate(() => review.hits().boxes.filter(b => /^(ob|fvg):/.test(b.key)).map(b => {
-      const m = /([\d,]+\.\d\d)–([\d,]+\.\d\d)$/.exec(b.full || ''), lo = m && +m[1].replace(/,/g, ''), hi = m && +m[2].replace(/,/g, '');
+      const m = /([\d,]+\.\d\d)–([\d,]+\.\d\d)(?: · tested| · \d+% filled)?$/.exec(b.full || ''), lo = m && +m[1].replace(/,/g, ''), hi = m && +m[2].replace(/,/g, '');
       const yHi = m && review.candle.priceToCoordinate(hi), yLo = m && review.candle.priceToCoordinate(lo), cy = b.y + b.h / 2;
       return { key: b.key, shown: b.text, full: b.full, lo, hi, tall: m && yLo - yHi >= 13 && yHi >= 0, at: review.candle.coordinateToPrice(cy), x: b.x + b.w / 2, y: cy };
     }));
-    const okFull = lb.length >= 3 && lb.every(l => /^(Bull OB|Bear OB|OB|FVG) [\d,]+\.\d\d–[\d,]+\.\d\d$/.test(l.full) && l.lo < l.hi);
-    const okShown = lb.every(l => l.shown === l.full || l.full.endsWith(l.shown) || /^(Bull OB|Bear OB|OB|FVG)( [\d,]+–[\d,]+)?$/.test(l.shown) || /^[\d,]+–[\d,]+$/.test(l.shown)) &&
+    const okFull = lb.length >= 3 && lb.every(l => /^(Bull OB|Bear OB|OB|FVG) [\d,]+\.\d\d–[\d,]+\.\d\d( · tested| · \d+% filled)?$/.test(l.full) && l.lo < l.hi) &&
+      lb.some(l => /^(Bull OB|OB) .* · tested$/.test(l.full)) && lb.some(l => /^FVG .* · \d+% filled$/.test(l.full));
+    const core = l => l.full.replace(/ · (tested|\d+% filled)$/, '');
+    const okShown = lb.every(l => l.shown === l.full || core(l) === l.shown || core(l).endsWith(l.shown) || /^(Bull OB|Bear OB|OB|FVG)( [\d,]+–[\d,]+)?$/.test(l.shown) || /^[\d,]+–[\d,]+$/.test(l.shown)) &&
       lb.filter(l => l.shown === l.full).length >= 2 && lb.some(l => /^(ob)/.test(l.key)) && lb.some(l => /^fvg/.test(l.key));
     const okInside = lb.filter(l => l.tall).every(l => l.at >= l.lo - 0.01 && l.at <= l.hi + 0.01) && lb.some(l => l.tall);
     const cb = await e.locator('#chart').boundingBox(), t = lb.find(l => l.shown !== l.full) || lb[0];
@@ -273,6 +275,38 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const head = await e.evaluate(() => { const b = document.querySelector('#toast b'); return !document.getElementById('toast').hidden && b && b.textContent; });
     ok((touch ? 'phone' : 'desktop') + ': every order block and fair value gap in view shows its low–high prices inside its box (shortened only where labels crowd), and a tap gives the exact prices',
       okFull && okShown && okInside && head === t.full, { okFull, okShown, okInside, head, lb: lb.map(l => [l.shown, l.full, l.tall, l.at && +l.at.toFixed(2)]) });
+    await e.close();
+  }
+  // the chart review's fixes: one label per price, gaps that drop once mostly filled, VWAP broken at each new day,
+  // RSI in whole numbers, a line where the market was shut with weekdays on the time axis
+  {
+    const e = await page(1280, 720, false);
+    await e.waitForTimeout(800);
+    const r = await e.evaluate(() => {
+      const A = review.S.A, atr = A.I.atr[A.I.atr.length - 1], right = review.hits().boxes.filter(b => /^(sr|conf|piv|asia|eq|vp)/.test(b.key));
+      const prices = right.map(b => (b.text.match(/[\d,]+\.\d\d/) || [])[0]).filter(Boolean);
+      const merged = right.filter(b => b.also && b.also.length).map(b => b.text);
+      const gaps = A.fvg.map(g => ({ size: g.top - g.bot, filled: g.filled, orig: g.top0 >= g.top - 1e-9 && g.bot0 <= g.bot + 1e-9 }));
+      const pane = review.chart.panes()[1], rsi = pane && pane.getSeries()[0];
+      return { prices, merged, atr, gaps, rsi: rsi && rsi.priceFormatter().format(59.33), price: review.candle.priceFormatter().format(3653.6) };
+    });
+    ok('desktop: lines at the same price share one label ("… · PWH"), never two labels for one price',
+      r.merged.length >= 1 && r.merged.every(t => / · \S/.test(t)) && new Set(r.prices).size === r.prices.length, r);
+    ok('desktop: a fair value gap keeps its first range, and goes once 80% filled or thinner than a sixth of an ATR',
+      r.gaps.length >= 1 && r.gaps.every(g => g.orig && g.size > 0 && g.filled < 0.8 && g.size >= 0.15 * r.atr - 1e-9) && r.gaps.some(g => g.filled > 0), r.gaps);
+    ok('desktop: RSI reads in whole numbers while prices keep two decimals', r.rsi === '59' && r.price === '3653.60', r);
+    await e.locator('.menu-btn').filter({ hasText: 'Indicators' }).click(); await e.locator('#pop .opt[data-id="vwap"]').click(); await e.keyboard.press('Escape');
+    await e.waitForTimeout(400);
+    const v = await e.evaluate(() => { const d = review.L.vwap.data(), day = t => new Date(t * 1000).getUTCDate(), clear = [], turns = [];
+      for (let i = 0; i + 1 < d.length; i++) { if (d[i].color === 'rgba(0,0,0,0)') clear.push(i); if (day(d[i + 1].time) !== day(d[i].time)) turns.push(i); }
+      return { clear, turns, n: d.length }; });
+    ok('desktop: VWAP starts afresh each day with no line drawn down to the new day\'s first value', v.turns.length >= 1 && v.clear.join() === v.turns.join(), v);
+    await e.keyboard.press('5'); await e.waitForTimeout(600);
+    await e.evaluate(() => review.chart.timeScale().scrollToPosition(-70, false)); await e.waitForTimeout(500);
+    const w = await e.evaluate(() => { const B = review.S.bars['1H'], f = review.chart.options().timeScale.tickMarkFormatter;
+      return { tf: review.S.tf, wk: review.hits().boxes.filter(b => b.key === 'wknd').map(b => b.text), day: f(B[B.length - 30].t, 2) }; });
+    ok('desktop: a dashed line marks the weekend on intraday charts, and day marks on the time axis carry the weekday',
+      w.tf === '1H' && w.wk.includes('Weekend') && /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}$/.test(w.day), w);
     await e.close();
   }
   // the first-visit guide: four steps beside what they point at, Escape or Skip ends it for good, Quick guide brings it back

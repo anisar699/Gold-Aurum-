@@ -2686,7 +2686,9 @@ details.sa-more summary:hover { color: var(--fg); }
         ctx.strokeStyle = rgba(C.sub, 0.45); ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
         ctx.beginPath(); ctx.moveTo(xm, 0); ctx.lineTo(xm, H); ctx.stroke(); ctx.setLineDash([]);
         var sat = false; for (var dd = B[wi - 1].t; dd < B[wi].t; dd += 3600) if (new Date(dd * 1000).getUTCDay() === 6) { sat = true; break; }
-        if (!word(sat ? 'Weekend' : 'Closed', xm + 4, 4, C.sub, 'left', 'top', '600 9px ' + MONO, 'wknd')) word(sat ? 'Weekend' : 'Closed', xm + 4, 20, C.sub, 'left', 'top', '600 9px ' + MONO, 'wknd');
+        // its name beside the line near the top, on whichever side and row other labels leave free
+        var wl = sat ? 'Weekend' : 'Closed', wf = '600 9px ' + MONO;
+        [4, 20, 36, 52, 68].some(function (yy) { return word(wl, xm + 4, yy, C.sub, 'left', 'top', wf, 'wknd') || word(wl, xm - 4, yy, C.sub, 'right', 'top', wf, 'wknd'); });
       }
     }
     if (S.on.fib) A.fib.lv.forEach(function (l) {

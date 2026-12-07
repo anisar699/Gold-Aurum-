@@ -80,7 +80,8 @@ export function factPrices(f) {
 }
 const ADVICE = /\b(you should|we recommend|recommend(ed|s)?|consider (buying|selling)|go (long|short)|buy now|sell now|(enter|open) (a )?(long|short|position|trade)|take[- ]profit|stop[- ]loss|guarantee[ds]?|sure to|will (rise|fall|reach|hit|drop|rally))\b/i;
 // a written brief is kept only if each price in it is one of the facts' (two decimals within a cent; a whole number
-// within a dollar, for "about 4,120"), each percentage is the day's change, and it gives no advice
+// within a dollar, for "about 4,120") or the round hundred just below or above the price ("holds above 3,800"), each
+// percentage is the day's change, and it gives no advice
 export function guard(b, f) {
   if (!b || typeof b.headline !== 'string' || typeof b.summary !== 'string' || !Array.isArray(b.watch)) return 'shape';
   const watch = b.watch.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
@@ -95,6 +96,7 @@ export function guard(b, f) {
     if (m[3]) { if (Math.abs(Math.abs(v) - Math.abs(f.day.changePct)) > 0.051) return 'percent ' + m[0]; continue; }
     if (v < 500) continue;   // timeframes, RSI, counts, years
     const tol = m[2] ? 0.011 : 1.0;
+    if (!m[2] && v % 100 === 0 && (v === Math.floor(f.price / 100) * 100 || v === Math.ceil(f.price / 100) * 100)) continue;
     if (!P.some(p => Math.abs(p - v) <= tol)) return 'price ' + m[0];
   }
   return null;

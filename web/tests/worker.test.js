@@ -839,6 +839,13 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       [{ ...good, watch: ['Take profit at ' + Br.fmt(R.to)] }, /^advice/],
       [{ ...good, watch: [] }, /^length/], [{ headline: 'x' }, /^shape/], [null, /^shape/]];
     ok('brief: an invented price, a wrong percentage, advice, a prediction or a bad shape is refused', bad.every(([b, re]) => re.test(Br.guard(b, f) || '')), bad.map(([b]) => Br.guard(b, f)));
+    // 7 Dec: DeepSeek wrote "holds above 3,800" with the price at 3,809 and the guard refused it
+    const lo = Math.floor(f.price / 100) * 100, hi = Math.ceil(f.price / 100) * 100, far = lo - 300;
+    const rd = x => x.toLocaleString('en-US');
+    ok('brief: the round hundred just below or above the price may be named; another round number, or one with decimals, may not',
+      Br.guard({ ...good, summary: good.summary + ' Gold holds above ' + rd(lo) + ' and below ' + rd(hi) + '.' }, f) === null &&
+      /^price/.test(Br.guard({ ...good, summary: good.summary + ' Next is ' + rd(far) + '.' }, f) || '') &&
+      (f.price === lo || /^price/.test(Br.guard({ ...good, summary: good.summary + ' Near ' + rd(lo) + '.50.' }, f) || '')), { lo, hi, price: f.price });
     // the call to Claude (a stand-in client): the request, and what is kept
     let req = null;
     const fake = reply => ({ beta: { messages: { create: async q => { req = q; if (reply instanceof Error) throw reply; return reply; } } } });

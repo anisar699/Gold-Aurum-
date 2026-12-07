@@ -473,16 +473,16 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     const now = 1800000000;
     const users = Ex.usersCsv([{ id: 1, username: 'boss', role: 'admin', expires: null, disabled: 0, trial: 0, note: 'first admin', created: 1700000000, last_login: 1799990000, last_ip: '1.2.3.4' },
       { id: 2, username: 'sara', role: 'user', expires: now - 60, disabled: 0, trial: 0, note: 'paid Pro', created: 1790000000, last_login: null, last_ip: null },
-      { id: 3, username: 'trial-1234', role: 'user', expires: now + 3600, disabled: 0, trial: 1, note: '', created: 1799990000, last_login: null, last_ip: null },
+      { id: 3, username: 'trial-1234', role: 'user', expires: now + 3600, disabled: 0, trial: 1, note: '', created: 1799990000, last_login: null, last_ip: null, ref: 'GOLDPRO' },
       { id: 4, username: 'gone', role: 'user', expires: now + 86400, disabled: 1, trial: 0, note: '', created: 1790000000, last_login: null, last_ip: null }], now).split('\r\n');
     ok('accounts CSV: a header, one row per account with its status (active, expired, trial, disabled) and dates in UTC; no password column',
-      users[0] === '\uFEFFid,username,role,status,access_until,trial,note,created,last_sign_in,last_ip' && users[1] === '1,boss,admin,active,no expiry,no,first admin,2023-11-14 22:13 UTC,2027-01-15 05:13 UTC,1.2.3.4' &&
-      /^2,sara,user,expired,2027-01-15 07:59 UTC,/.test(users[2]) && /^3,trial-1234,user,trial,/.test(users[3]) && /^4,gone,user,disabled,/.test(users[4]) && !/pass|pbkdf2|sid/.test(users.join()), users);
+      users[0] === '\uFEFFid,username,role,status,access_until,trial,note,created,last_sign_in,last_ip,partner' && users[1] === '1,boss,admin,active,no expiry,no,first admin,2023-11-14 22:13 UTC,2027-01-15 05:13 UTC,1.2.3.4,' &&
+      /^2,sara,user,expired,2027-01-15 07:59 UTC,/.test(users[2]) && /^3,trial-1234,user,trial,.*,GOLDPRO$/.test(users[3]) && /^4,gone,user,disabled,/.test(users[4]) && !/pass|pbkdf2|sid/.test(users.join()), users);
     const orders = Ex.ordersCsv([{ id: 'abc', created: now, kind: 'new', username: 'cust1', contact: '+1 555', plan: 'Pro', usd: 10, days: 30, net: 'trc20', amount: '10.0347',
-      received: '10.0347', status: 'paid', txid: 'ff', paid_at: now + 60, access_to: now + 30 * 86400, note: '', ip: '5.6.7.8' }]).split('\r\n');
-    ok('orders CSV: every order with network, amounts, status, transaction and dates; a contact starting with + is kept as text',
-      /^\uFEFFcreated,order_id,kind,username,contact,plan,usd,days,network,amount,received,status,transaction,paid_at,access_until,note,ip$/.test(orders[0]) &&
-      orders[1] === "2027-01-15 08:00 UTC,abc,new,cust1,'+1 555,Pro,10,30,TRC20,10.0347,10.0347,paid,ff,2027-01-15 08:01 UTC,2027-02-14 08:00 UTC,,5.6.7.8", orders);
+      received: '10.0347', status: 'paid', txid: 'ff', paid_at: now + 60, access_to: now + 30 * 86400, note: '', ip: '5.6.7.8', ref: 'GOLDPRO', ref_pct: 30 }]).split('\r\n');
+    ok('orders CSV: every order with network, amounts, status, transaction, dates and partner; a contact starting with + is kept as text',
+      /^\uFEFFcreated,order_id,kind,username,contact,plan,usd,days,network,amount,received,status,transaction,paid_at,access_until,note,ip,partner,partner_share_pct$/.test(orders[0]) &&
+      orders[1] === "2027-01-15 08:00 UTC,abc,new,cust1,'+1 555,Pro,10,30,TRC20,10.0347,10.0347,paid,ff,2027-01-15 08:01 UTC,2027-02-14 08:00 UTC,,5.6.7.8,GOLDPRO,30", orders);
     ok('the export queries leave out password hashes and sessions', !/\bpass\b|\bsid\b/.test(Ex.SQL.users + Ex.SQL.orders));
   }
 
@@ -794,6 +794,114 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       sp.value && sp.value.pay.enabled && JSON.stringify(Si2.publicSite(sp.value).pay) === '{"enabled":true,"nets":["trc20"]}' && !JSON.stringify(Si2.publicSite(sp.value)).includes(TRON) &&
       !!Si2.cleanSite({ pay: { enabled: true, trc20: 'Tbad' } }).error && !!Si2.cleanSite({ plans: [{ name: 'P', price: '$1', usd: 5 }] }).error &&
       !!Si2.cleanSite({ plans: [{ name: 'P', price: '$1' }], pay: { enabled: true, trc20: TRON } }).error);
+  }
+
+  // ---- partners: referral codes, attribution and earnings (worker/referral.mjs) ----
+  {
+    const Ref = await import(path.resolve(__dirname, '../../worker/referral.mjs'));
+    ok('a partner code is 3–20 letters, digits, dash or underscore, kept in upper case',
+      Ref.cleanCode(' goldpro ') === 'GOLDPRO' && Ref.cleanCode('gp-1_x') === 'GP-1_X' && Ref.cleanCode('ab') === '' && Ref.cleanCode('a b c') === '' &&
+      Ref.cleanCode('-abc') === '' && Ref.cleanCode('a'.repeat(21)) === '' && Ref.cleanCode(null) === '' && Ref.cleanCode('<x>') === '');
+    ok('the code in the visitor\'s cookie is read only from its own cookie and only when valid',
+      Ref.fromCookie('a=1; aurum_ref=goldpro; b=2') === 'GOLDPRO' && Ref.fromCookie('aurum_ref=GP2') === 'GP2' && Ref.fromCookie('xaurum_ref=GOLDPRO') === '' &&
+      Ref.fromCookie('aurum_ref=%3Cscript%3E') === '' && Ref.fromCookie('') === '' && Ref.fromCookie(null) === '');
+    const ck = Ref.cookie('GOLDPRO', true);
+    ok('the cookie keeps the code 30 days on the whole site, sent on a link from another site (Lax), Secure on https',
+      /^aurum_ref=GOLDPRO; Max-Age=2592000; Path=\/; SameSite=Lax; Secure$/.test(ck) && !/Secure/.test(Ref.cookie('GOLDPRO', false)), ck);
+    ok('a share is a percent above 0 and up to 90; a payout a positive amount',
+      Ref.cleanPct(30) === 30 && Ref.cleanPct('12.5') === 12.5 && Ref.cleanPct(90) === 90 && Ref.cleanPct(0) === null && Ref.cleanPct(91) === null && Ref.cleanPct('x') === null &&
+      Ref.cleanUsd(25.5) === 25.5 && Ref.cleanUsd('3') === 3 && Ref.cleanUsd(0) === null && Ref.cleanUsd(-1) === null && Ref.cleanUsd('x') === null);
+
+    if (sqlite) {
+      const Pay = await import(path.resolve(__dirname, '../../worker/pay.mjs')), Au3 = await import(path.resolve(__dirname, '../../worker/auth.mjs'));
+      // a database from before partners: the columns are added, and adding them again says "duplicate column"
+      const old = new sqlite.DatabaseSync(':memory:');
+      old.exec(Pay.SQL.schema[0].replace(/, ref TEXT, ref_pct REAL\)$/, ')')); old.exec(Au3.SQL.schema[0].replace(/ ref TEXT,/, ''));
+      Ref.SQL.migrate.forEach(q => old.exec(q)); Ref.SQL.indexes.forEach(q => old.exec(q));
+      let dup = null; try { old.exec(Ref.SQL.migrate[0]); } catch (e) { dup = e.message; }
+      const cols = t => old.prepare('PRAGMA table_info(' + t + ')').all().map(c => c.name);
+      ok('an existing database gets the partner columns and their indexes; a second run reports "duplicate column" (as ensureSchema expects)',
+        cols('orders').includes('ref') && cols('orders').includes('ref_pct') && cols('users').includes('ref') && /duplicate column/i.test(String(dup)), { dup });
+
+      const db = new sqlite.DatabaseSync(':memory:');
+      const st = (sql, args = []) => ({ bind: (...x) => st(sql, x), sql,
+        first: async col => { const r = db.prepare(sql).get(...args); return col ? (r ? r[col] : null) : r || null; },
+        all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }),
+        run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; } });
+      const D1 = { prepare: sql => st(sql), batch: async list => { db.exec('BEGIN'); try { const out = []; for (const x of list) out.push(await x.run()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
+      [...Au3.SQL.schema, ...Pay.SQL.schema, ...Ref.SQL.schema, ...Ref.SQL.indexes].forEach(q => db.exec(q));
+      const now = 1800000000, TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', hash = await Au3.hashPassword('customer-pass-1'), units = a => Pay.toUnits(a, 6);
+      db.prepare(Ref.SQL.add).run('GOLDPRO', 'Ali', 30, 'tg @ali', now - 86400);
+      db.prepare(Ref.SQL.add).run('OLDP', 'Old partner', 20, '', now - 86400);
+      db.prepare(Ref.SQL.edit).run('OLDP', 'Old partner', 20, 0, 'stopped');
+      let dupCode = null; try { db.prepare(Ref.SQL.add).run('GOLDPRO', 'Someone', 10, '', now); } catch (e) { dupCode = e.message; }
+      ok('a partner code is taken once', /UNIQUE|PRIMARY KEY|constraint/i.test(String(dupCode)), dupCode);
+
+      const f = (user, typed) => Ref.forOrder(D1, user, typed);
+      const cases = {
+        none: await f(null, ''), typed: await f(null, 'GOLDPRO'), unknown: await f(null, 'NOPE1'), inactive: await f(null, 'OLDP'),
+        keeps: await f({ ref: 'GOLDPRO', trial: 0 }, 'NOPE1'), keepsInactive: await f({ ref: 'OLDP', trial: 0 }, 'GOLDPRO'),
+        paying: await f({ ref: null, trial: 0 }, 'GOLDPRO'), payingUnknown: await f({ ref: null, trial: 0 }, 'NOPE1'), trial: await f({ ref: null, trial: 1 }, 'GOLDPRO')
+      };
+      ok('an order counts for the code typed or followed when it is an active partner\'s; an unknown or inactive code is refused with a reason',
+        cases.none.ref === null && cases.typed.ref === 'GOLDPRO' && cases.typed.pct === 30 && /not recognised/.test(cases.unknown.error) && /not recognised/.test(cases.inactive.error), cases);
+      ok('an account that has a partner keeps it whatever is typed (an inactive partner keeps the customer but earns 0%)',
+        cases.keeps.ref === 'GOLDPRO' && cases.keeps.pct === 30 && cases.keepsInactive.ref === 'OLDP' && cases.keepsInactive.pct === 0, cases);
+      ok('a paying customer without a partner stays without one; a trial account turning paid takes the code',
+        cases.paying.ref === null && cases.payingUnknown.ref === null && !cases.payingUnknown.error && cases.trial.ref === 'GOLDPRO' && cases.trial.pct === 30, cases);
+
+      const order = (id, kind, user, amount, ref) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1', now + 1e9, ref ? ref.ref : null, ref ? ref.pct : null);
+        return db.prepare(Pay.SQL.get).get(id); };
+      const userOf = n => db.prepare('SELECT * FROM users WHERE username = ?1').get(n);
+      // a new account bought with the partner's code
+      const p1 = await Pay.fulfil(D1, Au3, order('rf1', 'new', 'refnew1', '10.0101', cases.typed), { txid: 'rt1', units: units('10.0101') }, now);
+      ok('a paid order with a partner makes the new account that partner\'s customer; the order keeps the share',
+        p1.status === 'paid' && userOf('refnew1').ref === 'GOLDPRO' && db.prepare('SELECT ref, ref_pct FROM orders WHERE id = ?1').get('rf1').ref_pct === 30, userOf('refnew1'));
+      // the partner's share changes: the next renewal counts at the new share, the paid order keeps the old one
+      db.prepare(Ref.SQL.edit).run('GOLDPRO', 'Ali', 40, 1, 'tg @ali');
+      const r2 = await Ref.forOrder(D1, userOf('refnew1'), '');
+      await Pay.fulfil(D1, Au3, order('rf2', 'renew', 'refnew1', '10.0102', r2), { txid: 'rt2', units: units('10.0102') }, now);
+      ok('every renewal of that account counts for the same partner at the share of its time',
+        r2.ref === 'GOLDPRO' && r2.pct === 40 && db.prepare("SELECT ref_pct FROM orders WHERE ref = 'GOLDPRO' ORDER BY id").all().map(x => x.ref_pct).join() === '30,40');
+      // no code: no partner
+      await Pay.fulfil(D1, Au3, order('rf3', 'new', 'plain9', '10.0103', null), { txid: 'rt3', units: units('10.0103') }, now);
+      ok('an order without a code leaves the account without a partner', userOf('plain9').ref === null && db.prepare(Pay.SQL.get).get('rf3').status === 'paid');
+      // a trial from the partner's link
+      db.prepare(Au3.SQL.create).run('trialref', hash, 'user', now + 86400, 'free trial', now, 1);
+      db.prepare(Ref.SQL.trialRef).run('trialref', 'GOLDPRO');
+      db.prepare(Ref.SQL.trialRef).run('trialref', 'OLDP');
+      ok('a free trial started from a partner\'s link is that partner\'s; a later code does not move it', userOf('trialref').ref === 'GOLDPRO');
+      // a trial account without a partner buys with a code: the account becomes the partner's only once the order is paid
+      db.prepare(Au3.SQL.create).run('trialbuy', hash, 'user', now + 86400, 'free trial', now, 1);
+      const rb = await Ref.forOrder(D1, userOf('trialbuy'), 'GOLDPRO');
+      const low = await Pay.fulfil(D1, Au3, order('rf4', 'renew', 'trialbuy', '10.0104', rb), { txid: 'rt4', units: units('9') }, now);
+      const before = userOf('trialbuy').ref;
+      const appr = await Pay.fulfil(D1, Au3, db.prepare(Pay.SQL.get).get('rf4'), { txid: 'rt4', units: units('9') }, now, { approved: true });
+      ok('an order with a code that waits for the admin does not assign the account; approved, it does',
+        low.status === 'review' && before === null && appr.status === 'paid' && userOf('trialbuy').ref === 'GOLDPRO' && userOf('trialbuy').trial === 0, { low: low.status, before, appr: appr.status });
+      // a paid order never moves an account from its first partner
+      db.prepare(Au3.SQL.create).run('oldcust', hash, 'user', now + 86400, '', now, 0);
+      db.prepare("UPDATE users SET ref = 'OLDP' WHERE username = 'oldcust'").run();
+      await Pay.fulfil(D1, Au3, order('rf5', 'renew', 'oldcust', '10.0105', { ref: 'GOLDPRO', pct: 40 }), { txid: 'rt5', units: units('10.0105') }, now);
+      ok('an account keeps its first partner even if an order names another', userOf('oldcust').ref === 'OLDP');
+
+      // what the admin sees: customers, paid orders, sales, the share earned, paid out and still owed
+      db.prepare(Ref.SQL.payout).run('GOLDPRO', 5, now, 'TRC20 tx');
+      const pay2 = db.prepare(Ref.SQL.payout).run('GOLDPRO', 1.25, now + 1, 'by mistake');
+      const list = (await D1.prepare(Ref.SQL.list).all()).results.map(Ref.partnerRow), g = list.find(r => r.code === 'GOLDPRO'), o = list.find(r => r.code === 'OLDP');
+      // GOLDPRO: rf1 (10 at 30%), rf2 (10 at 40%), rf4 (10 at 40%), rf5 (10 at 40%: the order named it) = 40 in sales, 3 + 4 + 4 + 4 = 15 earned
+      ok('the partners list adds up each partner\'s customers, paid orders, sales, earnings at each order\'s share, payouts and what is owed',
+        g && g.accounts === 3 && g.trials === 1 && g.orders === 4 && g.revenue === 40 && g.earned === 15 && g.paid === 6.25 && g.owed === 8.75 && g.active === true &&
+        o && o.accounts === 1 && o.orders === 0 && o.earned === 0 && o.active === false && list[0].code === 'GOLDPRO', list);
+      db.prepare(Ref.SQL.unpay).run(Number(pay2.lastInsertRowid), 'GOLDPRO');
+      const wrong = db.prepare(Ref.SQL.unpay).run(1, 'OLDP').changes;
+      const after = (await D1.prepare(Ref.SQL.list).all()).results.map(Ref.partnerRow).find(r => r.code === 'GOLDPRO');
+      const det = { orders: db.prepare(Ref.SQL.orders).all('GOLDPRO'), payouts: db.prepare(Ref.SQL.payouts).all('GOLDPRO') };
+      ok('a payout recorded by mistake is removed (only from its own partner); the detail lists the partner\'s paid orders and payouts',
+        after.paid === 5 && after.owed === 10 && Number(wrong) === 0 && det.orders.length === 4 && det.payouts.length === 1 && det.payouts[0].note === 'TRC20 tx' &&
+        det.orders.every(x => x.paid_at && x.ref_pct > 0), { after, det });
+      ok('a list row rounds money to the cent', Ref.partnerRow({ code: 'X', name: 'x', pct: 30, active: 1, earned: 1.0000001, paid: 0.333333, revenue: 3.33333 }).owed === 0.67);
+    }
   }
 
   // ---- the main domain: other addresses send page visits there ----

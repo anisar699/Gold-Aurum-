@@ -127,7 +127,7 @@ export function cleanExpiry(v, now) {
 }
 
 // ---- D1 (SQLite) statements for accounts; the Node tests run them against SQLite as well ----
-const LIST_WHERE = `WHERE (?1 = '' OR username LIKE ?1 ESCAPE '\\' OR note LIKE ?1 ESCAPE '\\')
+const LIST_WHERE = `WHERE (?1 = '' OR username LIKE ?1 ESCAPE '\\' OR note LIKE ?1 ESCAPE '\\' OR ref LIKE ?1 ESCAPE '\\')
     AND (?2 = 'all'
       OR (?2 = 'active' AND disabled = 0 AND (expires IS NULL OR expires > ?3))
       OR (?2 = 'expiring' AND disabled = 0 AND expires > ?3 AND expires <= ?3 + 604800)
@@ -147,7 +147,7 @@ export const SQL = {
       created INTEGER NOT NULL,
       sid TEXT, sid_at INTEGER,
       last_login INTEGER, last_ip TEXT, last_ua TEXT,
-      fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER,
+      fails INTEGER NOT NULL DEFAULT 0, locked_until INTEGER, ref TEXT,
       trial INTEGER NOT NULL DEFAULT 0)`,
     `CREATE TABLE IF NOT EXISTS logins (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, t INTEGER NOT NULL,
@@ -176,7 +176,7 @@ export const SQL = {
   trimLastSeen: 'UPDATE users SET last_ip = NULL, last_ua = NULL WHERE last_login < ?1 AND (last_ip IS NOT NULL OR last_ua IS NOT NULL)',
   remove: ['DELETE FROM logins WHERE user_id = ?1', 'DELETE FROM users WHERE id = ?1'],
   // the admin list: ?1 search pattern ('' = all), ?2 status, ?3 now, ?4 signed-in cutoff, ?5 limit, ?6 offset
-  list: `SELECT id, username, role, expires, disabled, note, created, last_login, last_ip, last_ua, locked_until, trial,
+  list: `SELECT id, username, role, expires, disabled, note, created, last_login, last_ip, last_ua, locked_until, trial, ref,
       (sid IS NOT NULL AND sid_at > ?4) AS signed_in FROM users ${LIST_WHERE} ORDER BY id DESC LIMIT ?5 OFFSET ?6`,
   count: `SELECT COUNT(*) AS n FROM users ${LIST_WHERE}`,
   stats: `SELECT COUNT(*) AS total,

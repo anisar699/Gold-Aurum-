@@ -4,6 +4,8 @@ Customers pay in USDT straight to the admin's own wallet. The site checks the pa
 the account (or extends it) on its own. It runs on the Cloudflare Workers Free plan, with no payment company and no
 API keys.
 
+Partners who bring customers (referral codes, their share of each payment, payouts): see `REFERRALS.md`.
+
 ## Admin guide (Roman Urdu)
 
 **Pehli dafa ki setting** (`/admin` → neeche *Landing page* wala hissa):

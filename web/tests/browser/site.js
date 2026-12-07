@@ -59,6 +59,9 @@ const frame = m => JSON.stringify(m) + '\x1e';
     // the checkout with payments on and Turnstile (here: when asked with ?ts=1)
     if (pg === 'pay.html' && /[?&]ts=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
       pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key', support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
+    // the checkout opened after a partner's link: payments on, the partner's code filled in (here: when asked with ?ref=1)
+    if (pg === 'pay.html' && /[?&]ref=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
+      pay: { enabled: true, nets: ['trc20'] } }).replace(/"/g, '&quot;') + '">\n<meta name="aurum-ref" content="&quot;GOLDPRO&quot;">');
     r.end(body);
   });
   await new Promise(r => app.listen(0, '127.0.0.1', r));
@@ -380,6 +383,31 @@ const frame = m => JSON.stringify(m) + '\x1e';
     /could not confirm this browser \(code 600010\)/.test(tsPc.before) && /help@example\.com/.test(tsPc.before) && /did not pass/.test(tsPc.submit) &&
     tsPc.after.hidden && tsPc.after.calls.join() === 'render:test-site-key,reset' && tsPc.log.violations.length === 0 && tsPc.log.errors.length === 0, tsPc);
   ok('a phone in "Desktop site" mode (a computer\'s user agent with a touch screen) is told to turn that mode off', /"Desktop site" mode: turn it off/.test(tsPhoneDesktop.before), tsPhoneDesktop.before);
+  // the checkout after a partner's link: the code is filled in, checked before sending, sent in upper case; a code the
+  // server refuses is pointed out
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), p = await ctx.newPage(), log = { violations: [], errors: [] }, sent = [];
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/qrcode-generator|challenges\.cloudflare\.com/, r => r.abort());
+    await p.route('**/api/pay/order', r => { sent.push(r.request().postDataJSON());
+      return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'That referral code is not recognised. Check it, or leave the box empty.', field: 'ref' }) }); });
+    await p.goto(url + 'pay?ref=1');
+    const filled = await p.inputValue('#ref'), shown = await p.evaluate(() => getComputedStyle(document.getElementById('ref')).textTransform);
+    await p.fill('#user', 'buyer.two'); await p.fill('#pass', 'buyer-pass-2'); await p.fill('#pass2', 'buyer-pass-2');
+    await p.fill('#ref', 'gold pro'); await p.click('#go');
+    const local = { msg: await p.textContent('#msg'), sent: sent.length, focus: await p.evaluate(() => document.activeElement.id) };
+    await p.fill('#ref', 'goldpro2'); await p.click('#go');
+    await p.waitForFunction(() => /not recognised/.test(document.getElementById('msg').textContent), null, { timeout: 5000 }).catch(() => {});
+    const server = { msg: await p.textContent('#msg'), focus: await p.evaluate(() => document.activeElement.id), body: sent[0] };
+    await ctx.close();
+    ok('the checkout after a partner\'s link has the code filled in; a malformed code is caught before sending; the code goes in upper case, and one the server refuses is pointed out',
+      filled === 'GOLDPRO' && shown === 'uppercase' && /3–20 letters/.test(local.msg) && local.sent === 0 && local.focus === 'ref' &&
+      sent.length === 1 && server.body.ref === 'GOLDPRO2' && server.body.username === 'buyer.two' && /not recognised/.test(server.msg) && server.focus === 'ref' &&
+      log.violations.length === 0 && log.errors.length === 0, { filled, shown, local, server, log });
+  }
   // an order's page when the server does not answer (site audit F4): it keeps asking by itself, says when a check
   // failed (never "not seen yet" then), and moves from review to paid without a reload
   {

@@ -195,15 +195,16 @@ export const SQL = {
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, username TEXT NOT NULL COLLATE NOCASE, pass TEXT, contact TEXT NOT NULL DEFAULT '',
       plan TEXT NOT NULL, usd REAL NOT NULL, days INTEGER NOT NULL, net TEXT NOT NULL, address TEXT NOT NULL, amount TEXT NOT NULL,
       block INTEGER, status TEXT NOT NULL, created INTEGER NOT NULL, txid TEXT UNIQUE, received TEXT, paid_at INTEGER,
-      user_id INTEGER, access_to INTEGER, note TEXT NOT NULL DEFAULT '', ip TEXT)`,
+      user_id INTEGER, access_to INTEGER, note TEXT NOT NULL DEFAULT '', ip TEXT, ref TEXT, ref_pct REAL)`,
     'CREATE INDEX IF NOT EXISTS orders_status ON orders (status, net, created)',
     'CREATE INDEX IF NOT EXISTS orders_ip ON orders (ip, created)'
   ],
   // a new order, written only if its amount is still free on the network (?15: the start of the 25 hours amounts stay
   // reserved): the check and the write are one statement, so two checkouts at the same moment can never get the same
-  // amount (site audit F2). No row written: the amount was just taken; pick another.
-  create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14
+  // amount (site audit F2). No row written: the amount was just taken; pick another. ?16, ?17: the partner the order
+  // counts for and their share (referral.mjs), or null.
+  create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip, ref, ref_pct)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14, ?16, ?17
     WHERE NOT EXISTS (SELECT 1 FROM orders WHERE net = ?9 AND amount = ?11 AND created > ?15)`,
   get: 'SELECT * FROM orders WHERE id = ?1',
   // amounts still in use on a network (open orders and the last day's: a late payment must not match a new order)
@@ -236,6 +237,11 @@ export const SQL = {
     WHERE id = ?1 AND disabled = 0 AND expires IS NOT NULL AND EXISTS (SELECT 1 FROM orders WHERE id = ?5 AND status = 'paying')`,
   donePaidRenew: `UPDATE orders SET status = 'paid', user_id = ?2, access_to = (SELECT expires FROM users WHERE id = ?2), note = '', pass = NULL
     WHERE id = ?1 AND status = 'paying' AND EXISTS (SELECT 1 FROM users WHERE id = ?2 AND disabled = 0 AND expires IS NOT NULL)`,
+  // the last step of the same transaction: a paid order with a partner makes the account that partner's, unless it has
+  // one already (the first partner keeps the customer; referral.mjs)
+  userRef: `UPDATE users SET ref = (SELECT ref FROM orders WHERE id = ?1)
+    WHERE id = (SELECT user_id FROM orders WHERE id = ?1) AND ref IS NULL
+      AND EXISTS (SELECT 1 FROM orders WHERE id = ?1 AND status = 'paid' AND ref IS NOT NULL)`,
   expire: "UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created <= ?1",
   // an order left half-applied (the database failed in between) goes to the admin's check instead of staying stuck
   unstick: "UPDATE orders SET status = 'review', note = 'interrupted while applying the payment: check the account before approving' WHERE id = ?1 AND status = 'paying' AND (paid_at IS NULL OR paid_at < ?2)",
@@ -243,7 +249,7 @@ export const SQL = {
   // one address's orders in the last hour, and how many of them are still open (counted in the database, so the limit
   // holds across every Worker instance)
   byIp: "SELECT COUNT(*) AS n, COALESCE(SUM(status = 'pending'), 0) AS open FROM orders WHERE ip = ?1 AND created > ?2",
-  list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note
+  list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note, ref
     FROM orders WHERE (?1 = 'all' OR status = ?1) ORDER BY created DESC LIMIT ?2 OFFSET ?3`
 };
 
@@ -302,7 +308,8 @@ async function apply(db, A, o, tx, now, opts, n, received, finish) {
     // the account and the paid order are written in one transaction
     const note = (`paid ${o.plan} · ${n.short} ${received} USDT` + (o.contact ? ' · ' + o.contact : '')).slice(0, 200);
     try {
-      await db.batch([db.prepare(A.SQL.create).bind(o.username, o.pass, 'user', now + span, note, now, 0), db.prepare(SQL.donePaidNew).bind(o.id, o.username, now + span)]);
+      await db.batch([db.prepare(A.SQL.create).bind(o.username, o.pass, 'user', now + span, note, now, 0), db.prepare(SQL.donePaidNew).bind(o.id, o.username, now + span),
+        db.prepare(SQL.userRef).bind(o.id)]);
     } catch (e) { return finish('review', null, null, 'could not create the account: ' + String(e && e.message).slice(0, 80)); }
     const u = await db.prepare('SELECT id FROM users WHERE username = ?1').bind(o.username).first();
     return { status: 'paid', userId: u && u.id, accessTo: now + span, note: '' };
@@ -313,7 +320,8 @@ async function apply(db, A, o, tx, now, opts, n, received, finish) {
   if (u.expires == null) return finish('review', u.id, null, 'the account has no expiry');
   // the new end date and the paid order in one transaction: a renewal is applied once, and its days are added to the
   // end date committed at that moment (a contact given with it joins the account's note, unless it is there already)
-  await db.batch([db.prepare(SQL.renewUser).bind(u.id, now, span, String(o.contact || '').slice(0, 100), o.id), db.prepare(SQL.donePaidRenew).bind(o.id, u.id)]);
+  await db.batch([db.prepare(SQL.renewUser).bind(u.id, now, span, String(o.contact || '').slice(0, 100), o.id), db.prepare(SQL.donePaidRenew).bind(o.id, u.id),
+    db.prepare(SQL.userRef).bind(o.id)]);
   const after = await db.prepare('SELECT status, access_to FROM orders WHERE id = ?1').bind(o.id).first();
   // the account was disabled or lost its end date in the meantime: nothing was extended, the admin decides
   if (!after || after.status !== 'paid') return finish('review', u.id, null, 'the account changed while the payment was applied');

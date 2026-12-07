@@ -64,6 +64,8 @@ h1 { font: 700 clamp(30px, 6vw, 42px)/1.05 var(--font-display); letter-spacing: 
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
 label.f { display: block; margin: 0 0 14px; }
 label.f > span { display: block; margin: 0 0 6px; color: var(--sub); font-size: 13px; font-weight: 500; }
+#ref { text-transform: uppercase; }
+#ref::placeholder { text-transform: none; }
 input[type=text], input[type=password], input[type=email] { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 15px; outline: none; }
 input:focus { border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(212,175,55,.13); }
 input[readonly] { color: var(--sub); }
@@ -128,7 +130,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
         <label class="f"><span>Choose a password (at least 8 characters)</span><input type="password" id="pass" autocomplete="new-password" maxlength="128"></label>
         <label class="f"><span>Repeat the password</span><input type="password" id="pass2" autocomplete="new-password" maxlength="128"></label>
       </div>
-      <label class="f" style="margin:0"><span>Your email (optional, so we can reach you if anything goes wrong)</span><input type="email" id="contact" maxlength="100" autocomplete="email" spellcheck="false"></label>
+      <label class="f"><span>Your email (optional, so we can reach you if anything goes wrong)</span><input type="email" id="contact" maxlength="100" autocomplete="email" spellcheck="false"></label>
+      <label class="f" style="margin:0"><span>Referral code (optional: from the group or person who sent you)</span><input type="text" id="ref" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. GOLDPRO"></label>
     </div>
     <div class="card">
       <span class="lbl">Network</span>
@@ -273,6 +276,9 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     document.head.appendChild(tss);
   }
   if (q.get('u')) $('user').value = q.get('u');
+  // the code of the partner whose link brought the visitor (the server checked it is an active partner's)
+  var ref0 = meta('aurum-ref');
+  if (typeof ref0 === 'string') $('ref').value = ref0;
   setKind(q.get('renew') || acct ? 'renew' : 'new');
 
   $('buy').addEventListener('submit', function (e) {
@@ -284,14 +290,16 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       if ($('pass').value.length < 8) return say($('msg'), 'The password needs at least 8 characters.');
       if ($('pass').value !== $('pass2').value) return say($('msg'), 'The two passwords differ.');
     }
+    var ref = $('ref').value.trim().toUpperCase();
+    if (ref && !/^[A-Z0-9][A-Z0-9_-]{2,19}$/.test(ref)) { $('ref').focus(); return say($('msg'), 'A referral code has 3–20 letters or digits. Check it, or leave the box empty.'); }
     if (site.turnstile && !tsToken) return say($('msg'), !window.turnstile ? 'The security check could not load. Check the connection or any content blocker, then reload.'
       : !$('tsMsg').hidden ? 'The security check above did not pass: see the note under it.' : 'Wait a moment for the security check above to finish.');
     $('go').disabled = true; say($('msg'), '');
-    api('POST', '/api/pay/order', { plan: +plan.value, net: net.value, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), turnstile: tsToken || undefined })
+    api('POST', '/api/pay/order', { plan: +plan.value, net: net.value, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), ref: ref || undefined, turnstile: tsToken || undefined })
       .then(function (j) {
         $('go').disabled = false;
         tsReset();   // a token works once
-        if (!j.ok) return say($('msg'), j.error || 'Could not start the order.');
+        if (!j.ok) { if (j.field === 'ref') $('ref').focus(); return say($('msg'), j.error || 'Could not start the order.'); }
         try { localStorage.setItem('xauusd.order', j.id); } catch (x) {}
         $('pass').value = ''; $('pass2').value = '';
         history.pushState(null, '', '/pay/' + j.id);

@@ -62,6 +62,7 @@ h2 { margin: 0 0 12px; font: 600 12px/1.2 var(--font-body); color: var(--sub); t
 .stat b { display: block; font: 600 22px/1.1 var(--font-mono); color: var(--fg); }
 .stat span { color: var(--muted); font-size: 11.5px; }
 .grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
+.grid.sitegrid { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
 .card { background: var(--frame); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
 label { display: block; margin: 0 0 12px; }
 label > span, .lbl { display: block; margin: 0 0 5px; color: var(--sub); font-size: 12px; font-weight: 500; }
@@ -103,7 +104,17 @@ td .note, td .sub { color: var(--muted); font-size: 12px; margin-top: 2px; overf
 .planed .row input { min-width: 0; }
 .planed textarea { min-height: 70px; }
 .paybox { border-top: 1px solid var(--line); margin: 6px 0 14px; padding-top: 14px; }
-#ordersCard, #backupCard, #inboxCard { margin-top: 18px; }
+#ordersCard, #backupCard, #inboxCard, #partnersCard { margin-top: 18px; }
+.radd { display: grid; grid-template-columns: 150px minmax(0, 1fr) 90px minmax(0, 1fr) auto; gap: 10px; align-items: end; margin: 0 0 16px; }
+.radd label { margin: 0; }
+#rCode { text-transform: uppercase; }
+#rCode::placeholder { text-transform: none; }
+td .owed { color: var(--gold-soft); font-weight: 600; }
+tr.off td { opacity: .6; }
+.plist { max-height: 240px; overflow: auto; font-size: 12.5px; }
+.plist > div { display: grid; grid-template-columns: 96px 150px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.plist .sub { color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 760px) { .radd { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .plist > div { grid-template-columns: 90px minmax(0, 1fr) auto; } .plist > div > .sub { grid-column: 1 / 3; } }
 #salesCard { margin-bottom: 18px; }
 .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; }
@@ -157,7 +168,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; font-size: 13px; z-index: 10; max-width: calc(100vw - 32px); }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (max-width: 980px) {
-  .grid { grid-template-columns: minmax(0, 1fr); }
+  .grid, .grid.sitegrid { grid-template-columns: minmax(0, 1fr); }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
@@ -234,7 +245,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     <section class="card">
       <h2>Accounts</h2>
       <div class="tools">
-        <input id="q" type="search" placeholder="Search username or note" aria-label="Search accounts">
+        <input id="q" type="search" placeholder="Search username, note or partner code" aria-label="Search accounts">
         <button class="btn" id="reload" type="button">Refresh</button>
       </div>
       <div class="chips" id="filter" role="group" aria-label="Show">
@@ -257,7 +268,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     <h2>Landing page</h2>
     <p class="hint" style="margin:0 0 14px">What visitors see at <a href="/" target="_blank" rel="noopener" id="siteLink">the home page</a> (signed-out visitors) and where its buttons lead. The "Free trial" and plan buttons open an email with a ready message to the support address below, which the home page also shows.</p>
     <p class="msg" id="smsg" role="alert" hidden></p>
-    <div class="grid" style="grid-template-columns:minmax(0,320px) minmax(0,1fr)">
+    <div class="grid sitegrid">
       <div>
         <label class="check"><input id="sTrial" type="checkbox" checked> Offer the free 1-day trial (visitors start it themselves at /trial: one per email, per network a day)</label>
         <label><span>Customer support email (every customer contact)</span><input id="sSupport" type="email" spellcheck="false" maxlength="120" placeholder="e.g. support@example.com"></label>
@@ -311,6 +322,23 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     <div class="pager"><span id="oRange"></span><span><button class="btn sm" id="oPrev" type="button">Previous</button> <button class="btn sm" id="oNext" type="button">Next</button></span></div>
   </section>
 
+  <section class="card" id="partnersCard">
+    <h2>Partners (referral codes)</h2>
+    <p class="hint" style="margin:0 0 12px">Group owners and educators who bring customers. Each partner gets a code and a link. A visitor who opens the link (or types the code at checkout) becomes their customer, and every payment from that account earns the partner their share for as long as it stays subscribed. Send the money yourself, then record it here with <b>Manage</b>.</p>
+    <p class="msg" id="rmsg" role="alert" hidden></p>
+    <form class="radd" id="rAdd" novalidate>
+      <label><span>Code</span><input id="rCode" class="mono" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. GOLDPRO"></label>
+      <label><span>Name</span><input id="rName" maxlength="80" autocomplete="off" placeholder="e.g. Ali (Gold Signals group)"></label>
+      <label><span>Share %</span><input id="rPct" type="number" min="1" max="90" step="0.5" value="30"></label>
+      <label><span>Note (contact, payout wallet…)</span><input id="rNote" maxlength="300" autocomplete="off"></label>
+      <button class="btn gold" id="rGo" type="submit">Add partner</button>
+    </form>
+    <table>
+      <thead><tr><th>Partner</th><th>Share</th><th>Customers</th><th>Paid orders</th><th>Earned</th><th>Paid out</th><th>Owed</th><th></th></tr></thead>
+      <tbody id="rRows"></tbody>
+    </table>
+  </section>
+
   <section class="card" id="backupCard">
     <h2>Backup</h2>
     <p class="hint" style="margin:0 0 12px">Download the accounts and the USDT orders as spreadsheets (CSV: they open in Excel or Google Sheets). Keep a copy every week. Passwords are not in them.</p>
@@ -320,6 +348,25 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     </div>
   </section>
 </div>
+
+<dialog id="rDlg" aria-labelledby="rTitle">
+  <div class="dhead"><h3 id="rTitle"></h3><button class="btn sm x" id="rClose" type="button">Close</button></div>
+  <div class="dbody">
+    <p class="msg" id="rdmsg" role="alert" hidden></p>
+    <p class="hint" style="margin:0 0 12px">Their link: <span class="mono" id="rLink"></span> <button class="btn sm" id="rdCopy" type="button">Copy</button></p>
+    <label><span>Name</span><input id="rdName" maxlength="80" autocomplete="off"></label>
+    <label><span>Share % (counts from the next order: each order keeps the share it was made with)</span><input id="rdPct" type="number" min="1" max="90" step="0.5"></label>
+    <label><span>Note</span><input id="rdNote" maxlength="300" autocomplete="off"></label>
+    <label class="check"><input id="rdActive" type="checkbox"> Active. An inactive code is refused at checkout, and its customers' later payments earn nothing.</label>
+    <button class="btn gold" id="rdSave" type="button">Save</button>
+    <div class="sect">
+      <span class="lbl">Record a payout (money you sent to this partner)</span>
+      <div class="row"><input id="rdUsd" type="number" min="0" step="0.01" placeholder="USD" style="flex:0 0 110px"><input id="rdPNote" maxlength="300" autocomplete="off" placeholder="Note (e.g. the transaction ID)"><button class="btn" id="rdPay" type="button">Record</button></div>
+    </div>
+    <div class="sect"><span class="lbl">Payouts</span><div class="plist" id="rdPayouts"></div></div>
+    <div class="sect"><span class="lbl">Paid orders from their customers</span><div class="plist" id="rdOrders"></div></div>
+  </div>
+</dialog>
 
 <dialog id="dlg" aria-labelledby="dTitle">
   <div class="dhead"><h3 id="dTitle"></h3><span id="dState"></span><button class="btn sm x" id="dClose" type="button">Close</button></div>
@@ -454,7 +501,8 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
       var s = status(u);
       return h('tr', null, [
         h('td', { 'data-k': 'Account' }, [h('div', { cls: 'u' }, [u.signed_in ? h('span', { cls: 'dot', title: 'Has a session' }) : null, u.username,
-          u.role === 'admin' ? h('span', { cls: 'st admin', text: 'Admin' }) : null, u.trial ? h('span', { cls: 'st trial', text: 'Trial' }) : null]), u.note ? h('div', { cls: 'note', text: u.note }) : null]),
+          u.role === 'admin' ? h('span', { cls: 'st admin', text: 'Admin' }) : null, u.trial ? h('span', { cls: 'st trial', text: 'Trial' }) : null]), u.note ? h('div', { cls: 'note', text: u.note }) : null,
+          u.ref ? h('div', { cls: 'note', text: 'partner ' + u.ref }) : null]),
         h('td', { 'data-k': 'Status' }, [h('span', { cls: 'st ' + s, text: LABEL[s] })]),
         h('td', { 'data-k': 'Access until' }, u.expires == null ? [h('span', { text: 'No expiry' })] : [h('div', { text: fmtDate(u.expires) }), h('div', { cls: 'sub', text: ago(u.expires) })]),
         h('td', { 'data-k': 'Last sign-in' }, u.last_login ? [h('div', { text: ago(u.last_login) }), h('div', { cls: 'sub', text: u.last_ip || '' })] : [h('span', { cls: 'sub', text: 'Never' })]),
@@ -741,7 +789,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
         if (o.explorer) { var a = h('a', { cls: 'btn sm', href: o.explorer, target: '_blank', rel: 'noopener', text: 'Transaction' }); acts.push(a); }
         return h('tr', null, [
           h('td', { 'data-k': 'Time' }, [h('div', { text: fmtTime(o.created) }), h('div', { cls: 'sub', text: ago(o.created) })]),
-          h('td', { 'data-k': 'Account' }, [h('div', { cls: 'u', text: o.username }), h('div', { cls: 'sub', text: (o.kind === 'new' ? 'new account' : 'renewal') + (o.contact ? ' · ' + o.contact : '') })]),
+          h('td', { 'data-k': 'Account' }, [h('div', { cls: 'u', text: o.username }), h('div', { cls: 'sub', text: (o.kind === 'new' ? 'new account' : 'renewal') + (o.contact ? ' · ' + o.contact : '') + (o.ref ? ' · partner ' + o.ref : '') })]),
           h('td', { 'data-k': 'Plan' }, [h('div', { text: o.plan }), h('div', { cls: 'sub', text: o.days + ' days' })]),
           h('td', { 'data-k': 'Amount' }, [h('div', { cls: 'mono', text: o.amount + ' USDT' }), h('div', { cls: 'sub', text: (o.net === 'trc20' ? 'TRC20' : 'BEP20') + (o.received && o.received !== o.amount ? ' · received ' + o.received : '') })]),
           h('td', { 'data-k': 'Status' }, [h('span', { cls: 'st ' + o.status, text: OLBL[o.status] || o.status }), o.note ? h('div', { cls: 'sub', text: o.note }) : null,
@@ -777,9 +825,121 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     });
   });
 
+  // ---- partners (referral codes, worker/referral.mjs) ----
+  var PS = { list: [], link: '', cur: null };
+  function cents(x) { return '$' + (Math.round(x * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function pct(x) { return (Math.round(x * 100) / 100) + '%'; }
+  function loadPartners() {
+    return api('GET', '/api/admin/partners').then(function (j) {
+      if (!j || !j.ok) { $('rRows').replaceChildren(h('tr', null, [h('td', { colspan: '8', cls: 'empty', text: (j && j.error) || 'Could not load partners.' })])); return; }
+      PS.list = j.partners; PS.link = j.link;
+      var rows = j.partners.map(function (p) {
+        return h('tr', p.active ? null : { cls: 'off' }, [
+          h('td', { 'data-k': 'Partner' }, [h('div', { cls: 'u', text: p.name }), h('div', { cls: 'sub mono', text: PS.link + p.code }),
+            p.active ? null : h('span', { cls: 'st disabled', text: 'Inactive' })]),
+          h('td', { 'data-k': 'Share' }, [h('div', { cls: 'mono', text: pct(p.pct) })]),
+          h('td', { 'data-k': 'Customers' }, [h('div', { text: String(p.accounts) }), p.trials ? h('div', { cls: 'sub', text: p.trials + ' still on a trial' }) : null]),
+          h('td', { 'data-k': 'Paid orders' }, [h('div', { text: String(p.orders) }), h('div', { cls: 'sub', text: cents(p.revenue) + ' in sales' })]),
+          h('td', { 'data-k': 'Earned' }, [h('div', { cls: 'mono', text: cents(p.earned) })]),
+          h('td', { 'data-k': 'Paid out' }, [h('div', { cls: 'mono', text: cents(p.paid) })]),
+          h('td', { 'data-k': 'Owed' }, [h('div', { cls: 'mono' + (p.owed > 0 ? ' owed' : ''), text: cents(p.owed) })]),
+          h('td', null, [h('div', { cls: 'acts' }, [h('button', { cls: 'btn sm', type: 'button', 'data-copy': p.code, text: 'Copy link' }),
+            h('button', { cls: 'btn sm', type: 'button', 'data-open': p.code, text: 'Manage' })])])
+        ]);
+      });
+      if (!rows.length) rows = [h('tr', null, [h('td', { colspan: '8', cls: 'empty', text: 'No partners yet. Add one above.' })])];
+      $('rRows').replaceChildren.apply($('rRows'), rows);
+    });
+  }
+  $('rAdd').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var code = $('rCode').value.trim().toUpperCase(), name = $('rName').value.trim(), p = +$('rPct').value;
+    if (!/^[A-Z0-9][A-Z0-9_-]{2,19}$/.test(code)) return say($('rmsg'), 'Code: 3–20 letters, digits, dash or underscore (no spaces).');
+    if (!name) return say($('rmsg'), 'Enter the partner\'s name.');
+    if (!(p > 0 && p <= 90)) return say($('rmsg'), 'Share: a percent above 0 and up to 90.');
+    $('rGo').disabled = true;
+    api('POST', '/api/admin/partners', { code: code, name: name, pct: p, note: $('rNote').value.trim() }).then(function (j) {
+      $('rGo').disabled = false;
+      if (!j || !j.ok) return say($('rmsg'), (j && j.error) || 'Could not add the partner.');
+      say($('rmsg'), 'Partner added. Their link: ' + PS.link + j.code, 'ok');
+      $('rCode').value = ''; $('rName').value = ''; $('rNote').value = '';
+      loadPartners();
+    });
+  });
+  function openPartner(code) {
+    var p = PS.list.find(function (x) { return x.code === code; }); if (!p) return;
+    PS.cur = p; say($('rdmsg'), '');
+    $('rTitle').textContent = p.name + ' · ' + p.code;
+    $('rLink').textContent = PS.link + p.code;
+    $('rdName').value = p.name; $('rdPct').value = p.pct; $('rdNote').value = p.note; $('rdActive').checked = p.active;
+    $('rdUsd').value = p.owed > 0 ? p.owed.toFixed(2) : ''; $('rdPNote').value = '';
+    $('rdPayouts').replaceChildren(); $('rdOrders').replaceChildren(h('div', { cls: 'sub', text: 'Loading…' }));
+    if ($('rDlg').showModal) $('rDlg').showModal(); else $('rDlg').setAttribute('open', '');
+    loadPartner(code);
+  }
+  function loadPartner(code) {
+    return api('GET', '/api/admin/partners/' + code).then(function (j) {
+      if (!PS.cur || PS.cur.code !== code) return;
+      if (!j || !j.ok) return say($('rdmsg'), (j && j.error) || 'Could not load this partner.');
+      $('rdPayouts').replaceChildren.apply($('rdPayouts'), j.payouts.length ? j.payouts.map(function (y) {
+        return h('div', null, [h('span', { text: fmtDate(y.at) }), h('span', { cls: 'mono', text: cents(y.usd) }), h('span', { cls: 'sub', text: y.note }),
+          h('button', { cls: 'btn sm', type: 'button', 'data-unpay': String(y.id), text: 'Remove' })]);
+      }) : [h('div', { cls: 'sub', text: 'No payouts recorded yet.' })]);
+      $('rdOrders').replaceChildren.apply($('rdOrders'), j.orders.length ? j.orders.map(function (o) {
+        var share = (o.ref_pct || 0);
+        return h('div', null, [h('span', { text: o.paid_at ? fmtDate(o.paid_at) : '' }), h('span', { cls: 'mono', text: cents(o.usd) + ' × ' + pct(share) + ' = ' + cents(o.usd * share / 100) }),
+          h('span', { cls: 'sub', text: o.username + ' · ' + o.plan + (o.kind === 'new' ? ' · new account' : ' · renewal') }), h('span')]);
+      }) : [h('div', { cls: 'sub', text: 'No paid orders yet.' })]);
+    });
+  }
+  function closePartner() { if ($('rDlg').close) $('rDlg').close(); else $('rDlg').removeAttribute('open'); PS.cur = null; }
+  function partnerDone(t) {
+    var code = PS.cur && PS.cur.code;
+    say($('rdmsg'), t, 'ok');
+    loadPartners().then(function () { var n = PS.list.find(function (x) { return x.code === code; }); if (n && PS.cur && PS.cur.code === code) PS.cur = n; });
+    if (code) loadPartner(code);
+  }
+  $('rRows').addEventListener('click', function (e) {
+    var c = e.target.closest('button[data-copy]'); if (c) return copy(PS.link + c.dataset.copy);
+    var b = e.target.closest('button[data-open]'); if (b) openPartner(b.dataset.open);
+  });
+  $('rClose').addEventListener('click', closePartner);
+  $('rdCopy').addEventListener('click', function () { copy($('rLink').textContent); });
+  $('rdSave').addEventListener('click', function () {
+    if (!PS.cur) return;
+    var p = +$('rdPct').value;
+    if (!$('rdName').value.trim()) return say($('rdmsg'), 'Enter the partner\'s name.');
+    if (!(p > 0 && p <= 90)) return say($('rdmsg'), 'Share: a percent above 0 and up to 90.');
+    api('POST', '/api/admin/partners/' + PS.cur.code, { action: 'edit', name: $('rdName').value.trim(), pct: p, active: $('rdActive').checked, note: $('rdNote').value.trim() }).then(function (j) {
+      if (!j || !j.ok) return say($('rdmsg'), (j && j.error) || 'Could not save.');
+      partnerDone('Saved.');
+    });
+  });
+  $('rdPay').addEventListener('click', function () {
+    if (!PS.cur) return;
+    var v = +$('rdUsd').value;
+    if (!(v > 0)) return say($('rdmsg'), 'Enter the amount you sent, in USD.');
+    if (!confirm('Record a payout of ' + cents(v) + ' to ' + PS.cur.name + '?')) return;
+    $('rdPay').disabled = true;
+    api('POST', '/api/admin/partners/' + PS.cur.code, { action: 'payout', usd: v, note: $('rdPNote').value.trim() }).then(function (j) {
+      $('rdPay').disabled = false;
+      if (!j || !j.ok) return say($('rdmsg'), (j && j.error) || 'Could not record the payout.');
+      $('rdUsd').value = ''; $('rdPNote').value = '';
+      partnerDone('Payout recorded.');
+    });
+  });
+  $('rdPayouts').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-unpay]'); if (!b || !PS.cur) return;
+    if (!confirm('Remove this payout record? Do this only if it was recorded by mistake.')) return;
+    api('POST', '/api/admin/partners/' + PS.cur.code, { action: 'unpay', id: +b.dataset.unpay }).then(function (j) {
+      if (!j || !j.ok) return say($('rdmsg'), (j && j.error) || 'Could not remove it.');
+      partnerDone('Payout removed.');
+    });
+  });
+
   period($('cPeriod').children[2]);
   $('cPass').value = gen();
-  loadStats(); load(); loadOrders(); loadTickets(); loadSales();
+  loadStats(); load(); loadOrders(); loadTickets(); loadSales(); loadPartners();
 })();
 </script>
 </body>

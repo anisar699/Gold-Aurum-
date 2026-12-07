@@ -88,6 +88,20 @@ const WORDS = /^(BOS|CHoCH|SWEEP|HH|HL|LH|LL|EH|EL|FVG|Bull OB|Bear OB|Asia|Lond
   ok('the levels ladder has one row per price', lad.prices.length > 4 && new Set(lad.prices).size === lad.prices.length, lad.prices);
   ok('levels at the same price are named together in that row', lad.rows.length === 1 && lad.rows[0].includes(lad.was) && /My level/.test(lad.rows[0]), lad);
   ok('level names are not cut short', lad.cut.length === 0, lad.cut);
+  // the same rows in a wider fallback font (a computer without Inter, as on GitHub's runner, cut
+  // "Resistance 4H ×2 · Confluence 1H + 4H" at the third line): every name still whole, and a row no taller than
+  // its name or its bell
+  const wideCss = await D.p.addStyleTag({ content: '*{font-family:"DejaVu Sans",Verdana,sans-serif !important} .ladder .p,.ladder .d{font-family:"DejaVu Sans Mono","Courier New",monospace !important}' });
+  const ladWide = await D.p.evaluate(() => {
+    const rows = [...document.querySelectorAll('#ladder .row')];
+    return {
+      cut: rows.map(r => r.querySelector('.t')).filter(e => (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) && e.textContent.length < 40).map(e => e.textContent),
+      tall: rows.filter(r => r.clientHeight > Math.max(r.querySelector('.t').scrollHeight, r.querySelector('.bell').offsetHeight) + 9).map(r => r.textContent),
+      nameRoom: Math.min(...rows.map(r => r.querySelector('.t').clientWidth))
+    };
+  });
+  await wideCss.evaluate(e => e.remove());
+  ok('level names are not cut short in a wider fallback font either', ladWide.cut.length === 0 && ladWide.tall.length === 0, ladWide);
   await D.p.evaluate(() => { review.S.levels = []; review.renderLadder(); });
 
   // put marks right at the left edge of the price pane: their labels stay whole and inside the pane

@@ -79,7 +79,11 @@ A timeframe that joins a zone narrows it to the common interval. Test: `unit.js`
 - **The demo notice on a phone** uses a short form with the same facts: a demo, recorded up to when, estimated liquidity zones, unvalidated setups. It takes two lines and no separate dot line.
   - On a 390 × 664 phone the chart now starts at 348 px; the audit measured about 471.
 
+- **The levels ladder.** With the phone test passing, CI reached the next browser test for the first time in a while. It found the same font cause there: in the fallback font, "Resistance 4H ×2 · Confluence 1H + 4H" needed a fourth line and was cut. A level's name had 94 px of a 332 px row, because the distance took one 112 px line. The distance now takes two short lines (points, then ATR) at one width in every row. The name gets 147 px, and no row is taller than before.
+- Every browser test after it was run with Inter hidden from the browser, as on the runner. All pass.
+
 **Tests:**
+- `browser/render.js`: every ladder name is whole in the page's fonts and in the fallback font, and no row is taller than its name or bell.
 - `browser/ui.js` checks the worst case on purpose, 36 combinations in all:
   - the widest price, a –9.99% day, every status word with a long time line;
   - 390 and 360 px wide;

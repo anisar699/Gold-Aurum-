@@ -392,7 +392,10 @@ tr.cur td:first-child { box-shadow: inset 2px 0 0 var(--gold); padding-left: 6px
 .ladder .row:first-child { border-top: 0; }
 .ladder .row .t { color: var(--sub); line-height: 1.3; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 .ladder .row .p { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.ladder .row .d { font-family: var(--font-mono); font-size: 11px; color: var(--muted); text-align: right; white-space: nowrap; min-width: 98px; }
+/* the distance in two short lines (points, then ATR) at one width in every row: the name keeps the room it needs,
+   in a wider fallback font too, and a row is no taller than its bell */
+.ladder .row .d { font-family: var(--font-mono); font-size: 11px; line-height: 12px; color: var(--muted); text-align: right; white-space: nowrap; min-width: 9ch; }
+.ladder .row .d span { display: block; }
 .ladder .row .k { width: 8px; height: 8px; border-radius: 2px; }
 .ladder .now {
   display: flex; justify-content: space-between; padding: 6px 9px; margin: 4px 0; border-radius: 4px;
@@ -3010,7 +3013,7 @@ details.sa-more summary:hover { color: var(--fg); }
     function row(x) {
       var d = x.p - p, on = alertAt(x.p) >= 0;
       return '<div class="row"><span class="k" style="background:' + x.color + '"></span><span class="t" title="' + esc(x.name) + '">' + esc(x.name) + '</span><span class="p">' + fmt(x.p) +
-        '</span><span class="d" title="' + (d / p * 100).toFixed(2) + '% from price">' + (d >= 0 ? '+' : '') + fmt(d) + ' · ' + (Math.abs(d) / A.atr).toFixed(1) + '× ATR</span>' +
+        '</span><span class="d" title="' + (d / p * 100).toFixed(2) + '% from price"><span>' + (d >= 0 ? '+' : '') + fmt(d) + '</span> <span>' + (Math.abs(d) / A.atr).toFixed(1) + '× ATR</span></span>' +
         '<button type="button" class="bell" data-p="' + x.p + '" data-n="' + esc(x.name) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Cancel the alert at ' : 'Alert me at ') + fmt(x.p) + ', ' + esc(x.name) + '">' + BELL + '</button></div>';
     }
     // rebuilt on every refresh, so keyboard focus on a bell is carried over to the same level

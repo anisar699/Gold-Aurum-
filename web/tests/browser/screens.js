@@ -31,7 +31,7 @@ const lwPath = env.lw(), out = f => path.join(env.out, f);
   await d.keyboard.press('Escape');
   await d.click('#viewBtn'); await d.waitForTimeout(250); await d.screenshot({ path: out('view-menu.png') });
   await d.click('#pop [data-view="clean"]'); await d.waitForTimeout(400); await d.screenshot({ path: out('clean-view.png') });
-  await d.click('#viewBtn'); await d.click('#pop [data-view="smc"]');
+  await d.click('#viewBtn'); await d.click('#pop [data-more]'); await d.click('#pop [data-view="smc"]');
   for (const t of ['levels', 'liquidity']) { await d.click('#tab-' + t); await d.waitForTimeout(250); await d.locator('.side').screenshot({ path: out('tab-' + t + '.png') }); }
   await d.click('#tab-overview');
   await d.close();

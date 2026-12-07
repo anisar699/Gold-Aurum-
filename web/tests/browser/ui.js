@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
 const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
 (async () => {
-  const app = await serve('S,chart'), url = app.url;
+  const app = await serve('S,chart,hits:function(){return lineHits}'), url = app.url;
   const browser = await chromium.launch(), errors = [];
   async function page(w, h, touch) {
     const p = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch });
@@ -42,25 +42,56 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     return { menus: shown('menus'), draw: shown('draw'), layersBtn: shown('layersBtn'), drawBtn: shown('drawBtn'), view: document.getElementById('viewName').textContent,
       tools: Math.round(document.querySelector('.tools').getBoundingClientRect().height) }; });
   ok('desktop: one row with the four layer menus, View and the drawing buttons (the phone\'s Layers and Draw menus are not in use)',
-    dt.menus && dt.draw && !dt.layersBtn && !dt.drawBtn && dt.view === 'Standard' && dt.tools < 60, dt);
-  const dOn = await d.evaluate(() => ({ macd: review.S.on.macd, vp: review.S.on.vp, ob: review.S.on.ob, fib: review.S.on.fib }));
-  ok('desktop: a first visit keeps the usual layers (the phone default does not apply)', dOn.macd && dOn.vp && dOn.ob && !dOn.fib, dOn);
-  // the View menu: every view with a tick on the one in use; arrow keys and Enter choose one; My view saves the layers on now
+    dt.menus && dt.draw && !dt.layersBtn && !dt.drawBtn && dt.view === 'Smart' && dt.tools < 60, dt);
+  const onNowD = () => d.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), name: document.getElementById('viewName').textContent, view: review.S.view }));
+  const s15 = await onNowD();
+  ok('desktop: a first visit starts on the Smart view, with the layers it picks for 15m', s15.view === 'smart' && s15.name === 'Smart' && s15.on === 'ema,ms,piv,rsi,sess,setups,sr,swp,vwap', s15);
+  // the Smart view follows the timeframe: fewer, slower layers on 4H, back again on 15m
+  await d.keyboard.press('6'); await d.waitForTimeout(300);
+  const s4h = await onNowD();
+  await d.keyboard.press('3'); await d.waitForTimeout(300);
+  const s15b = await onNowD();
+  ok('Smart view: switching to 4H changes the layers to suit it, and back on 15m they come back',
+    s4h.name === 'Smart' && s4h.on === 'conf,ema,ms,piv,rsi,setups,sr' && s15b.on === s15.on && s15b.name === 'Smart' && (await d.evaluate(() => localStorage.getItem('aurum.view'))) === '"smart"', { s4h, s15b });
+  // the View menu: the main views with a tick on the one in use, More views for the rest; arrow keys and Enter choose one
   await d.click('#viewBtn');
   const vm = await d.evaluate(() => ({ rows: [...document.querySelectorAll('#pop [data-view]')].map(b => b.dataset.view + (b.getAttribute('aria-current') ? '*' : '') + (b.disabled ? '-' : '')).join(),
+    more: document.querySelector('#pop [data-more]').getAttribute('aria-expanded'), back: !!document.querySelector('#pop .back'),
     focus: document.activeElement.dataset.view, note: /not trade signals/.test(document.getElementById('pop').textContent) }));
-  ok('View menu: lists the views with a tick on the one in use, My view not saved yet, and says views are not signals',
-    vm.rows === 'focus,clean,scalp,swing,liq,smc,standard*,all,my-' && vm.focus === 'standard' && vm.note, vm);
+  ok('View menu: Smart, Clean, Scalping, Sweeps and Swing with a tick on Smart, More views shut, My view not saved yet, and says views are not signals',
+    vm.rows === 'smart*,clean,scalp,liq,swing,my-' && vm.more === 'false' && !vm.back && vm.focus === 'smart' && vm.note, vm);
+  await d.click('#pop [data-more]');
+  const vm2 = await d.evaluate(() => ({ rows: [...document.querySelectorAll('#pop [data-view]')].map(b => b.dataset.view).join(), more: document.querySelector('#pop [data-more]').getAttribute('aria-expanded'),
+    open: !document.getElementById('pop').hidden, focus: document.activeElement.dataset.more }));
+  ok('View menu: More views opens in place with Focus, SMC, Standard and All', vm2.open && vm2.more === 'true' && vm2.focus === '1' && vm2.rows === 'smart,clean,scalp,liq,swing,focus,smc,standard,all,my', vm2);
+  await d.click('#pop [data-more]');
   await d.keyboard.press('ArrowUp'); await d.keyboard.press('ArrowUp'); await d.keyboard.press('Enter'); await d.waitForTimeout(150);
   const vs = await d.evaluate(() => ({ name: document.getElementById('viewName').textContent, open: !document.getElementById('pop').hidden, on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(),
-    saved: localStorage.getItem('aurum.layers') }));
-  ok('View menu: the keyboard picks Liquidity, its layers turn on and stay saved, the menu closes',
-    vs.name === 'Liquidity' && !vs.open && vs.on === 'eq,lmap,sess,setups,sr,swp' && /"lmap":true/.test(vs.saved) && /"macd":false/.test(vs.saved), vs);
+    saved: localStorage.getItem('aurum.layers'), view: review.S.view }));
+  ok('View menu: the keyboard picks Sweeps, its layers turn on and stay saved, the menu closes',
+    vs.name === 'Sweeps' && !vs.open && vs.view === null && vs.on === 'eq,lmap,sess,setups,sr,swp' && /"lmap":true/.test(vs.saved) && /"macd":false/.test(vs.saved), vs);
+  // a view other than Smart stays as it is on another timeframe; Back to recommended brings Smart back
+  await d.keyboard.press('6'); await d.waitForTimeout(300);
+  const k4h = await onNowD();
+  await d.click('#viewBtn');
+  const bk = await d.evaluate(() => { const b = document.querySelector('#pop .back'); return { first: !!b && b === document.querySelector('#pop [data-view]'), text: b && b.textContent }; });
+  await d.click('#pop .back'); await d.waitForTimeout(150);
+  const b4h = await onNowD();
+  ok('Sweeps keeps its layers on 4H; the View menu offers Back to recommended first, and it brings the Smart view for 4H',
+    k4h.on === vs.on && k4h.name === 'Sweeps' && bk.first && /Back to recommended/.test(bk.text) && b4h.name === 'Smart' && b4h.view === 'smart' && b4h.on === s4h.on, { k4h, bk, b4h });
+  // a layer turned on or off by hand ends the following: the mix reads Custom and keeps on another timeframe
+  await d.locator('.menu-btn').filter({ hasText: 'Indicators' }).click(); await d.locator('#pop .opt[data-id="macd"]').click(); await d.keyboard.press('Escape');
+  const m4h = await onNowD();
+  await d.keyboard.press('3'); await d.waitForTimeout(300);
+  const m15 = await onNowD();
+  ok('a layer changed by hand: the mix reads Custom and stays as it is on another timeframe',
+    m4h.name === 'Custom' && m4h.view === null && /macd/.test(m4h.on) && m15.on === m4h.on && m15.name === 'Custom', { m4h, m15 });
+  await d.click('#viewBtn'); await d.click('#pop [data-view="liq"]'); await d.waitForTimeout(100);
   await d.locator('.menu-btn').filter({ hasText: 'Indicators' }).click(); await d.locator('#pop .opt[data-id="rsi"]').click(); await d.keyboard.press('Escape');
   const custom = await d.evaluate(() => document.getElementById('viewName').textContent);
   await d.click('#viewBtn'); await d.click('#pop [data-save]'); await d.waitForTimeout(100);
   const mine = await d.evaluate(() => ({ name: document.getElementById('viewName').textContent, saved: localStorage.getItem('aurum.myView'), toast: document.getElementById('toast').textContent }));
-  await d.click('#viewBtn'); await d.click('#pop [data-view="focus"]');
+  await d.click('#viewBtn'); await d.click('#pop [data-more]'); await d.click('#pop [data-view="focus"]');
   await d.reload(); await d.locator('#loading').waitFor({ state: 'hidden' });
   await d.click('#viewBtn'); await d.click('#pop [data-view="my"]'); await d.waitForTimeout(100);
   const back2 = await d.evaluate(() => ({ name: document.getElementById('viewName').textContent, on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join() }));
@@ -108,6 +139,9 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   await q.locator('#pop .ph button[data-all="g-ind"]').tap();
   const ind = await q.evaluate(() => ['ema', 'vwap', 'bb', 'st', 'vol', 'rsi', 'macd'].every(k => review.S.on[k]));
   ok('phone: Toggle all under a heading turns that group on', ind);
+  await q.tap('#layersBtn'); await q.tap('#layersBtn');
+  const lb = await q.evaluate(() => { const b = document.querySelector('#pop .back'); return { first: !!b && b === document.querySelector('#pop button'), name: document.getElementById('viewName').textContent }; });
+  ok('phone: after a change by hand the Layers menu offers Back to recommended first', lb.first && lb.name === 'Custom', lb);
   await q.tap('#drawBtn');
   const dm = await q.evaluate(() => ({ items: [...document.querySelectorAll('#pop [data-draw]')].map(b => b.dataset.draw).join(), layersShut: document.getElementById('layersBtn').getAttribute('aria-expanded') }));
   await q.tap('#pop [data-draw="level"]'); await q.waitForTimeout(100);
@@ -124,13 +158,17 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const onNow = () => pd.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), pressed: document.getElementById('viewName').textContent,
     toast: !document.getElementById('toast').hidden && document.getElementById('toast').textContent }));
   const c0 = await onNow();
-  ok('phone: a first visit starts on the Clean view', c0.on === 'ema,rsi,setups,sr,vol,vwap' && c0.pressed === 'Clean', c0);
-  await pd.tap('#viewBtn'); await pd.tap('#pop [data-view="all"]'); await pd.waitForTimeout(200);
+  ok('phone: a first visit starts on the Smart view, with fewer layers than a computer', c0.on === 'ema,piv,rsi,setups,sr,swp' && c0.pressed === 'Smart', c0);
+  await pd.tap('#tfs button[data-tf="4H"]'); await pd.waitForTimeout(300);
+  const c4 = await onNow();
+  ok('phone: on 4H the Smart view swaps sweeps for structure', c4.on === 'ema,ms,piv,rsi,setups,sr' && c4.pressed === 'Smart', c4);
+  await pd.tap('#tfs button[data-tf="15m"]'); await pd.waitForTimeout(300);
+  await pd.tap('#viewBtn'); await pd.tap('#pop [data-more]'); await pd.tap('#pop [data-view="all"]'); await pd.waitForTimeout(200);
   const c1 = await onNow();
   await pd.tap('#viewBtn'); await pd.tap('#pop [data-view="focus"]'); await pd.waitForTimeout(200);
   const c2 = await onNow();
   ok('phone: All turns every layer on with a note that it crowds a phone; Focus keeps price, key levels and setups, and the note goes',
-    c1.pressed === 'All' && /Focus.*Clean/.test(c1.toast || '') && c2.on === 'conf,setups,sr' && c2.pressed === 'Focus' && c2.toast === false, { c1, c2 });
+    c1.pressed === 'All' && /Smart.*Clean/.test(c1.toast || '') && c2.on === 'conf,setups,sr' && c2.pressed === 'Focus' && c2.toast === false, { c1, c2 });
   await pd.close();
   // share a picture of the chart: a computer saves a PNG (the chart with a header and the site's address); a phone that
   // can share files opens its share sheet with the same picture
@@ -195,6 +233,55 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   broken = false; await r.click('#retryTf'); await r.locator('#loading').waitFor({ state: 'hidden' });
   ok('failed timeframe shows an error, Try again recovers it', await r.evaluate(() => review.S.bars['30m'].length > 30 && review.S.tf === '30m'));
   await r.close();
+  // tap or click a line, label or mark: what it means shows at the bottom, in plain words
+  for (const [w, h, touch] of [[1280, 720, false], [390, 844, true]]) {
+    const e = await page(w, h, touch);
+    await e.waitForTimeout(1000);
+    const boxes = await e.evaluate(() => review.hits().boxes.map(b => ({ key: b.key, text: b.text, x: b.x + b.w / 2, y: b.y + b.h / 2 })));
+    const guideHidden = await e.evaluate(() => document.getElementById('guide').hidden);
+    const cb = await e.locator('#chart').boundingBox(), seen = [];
+    for (const want of [/^sr:/, /^sweep:/, /^(sw|ms):/]) {
+      const b = boxes.find(x => want.test(x.key)); if (!b) continue;
+      if (touch) await e.touchscreen.tap(cb.x + b.x, cb.y + b.y); else await e.mouse.click(cb.x + b.x, cb.y + b.y);
+      await e.waitForTimeout(700);   // apart, so two clicks do not make a double click
+      seen.push(await e.evaluate(k => { const t = document.getElementById('toast'); return { key: k, shown: !t.hidden, explain: t.classList.contains('explain'), head: t.querySelector('b') && t.querySelector('b').textContent, text: t.textContent }; }, b.key));
+    }
+    const right = seen.every(x => x.shown && x.explain && x.text.length > x.head.length + 30) && seen.length >= 2 &&
+      /zone|level/.test(seen[0].text) && (!seen[1] || !/^sweep:/.test(seen[1].key) || /A sweep: price went/.test(seen[1].text));
+    ok((touch ? 'phone' : 'desktop') + ': a ' + (touch ? 'tap' : 'click') + ' on a level, a sweep or a structure label shows what it means; the guide stays away under automation', right && guideHidden, { seen, guideHidden, n: boxes.length });
+    await e.close();
+  }
+  // the first-visit guide: four steps beside what they point at, Escape or Skip ends it for good, Quick guide brings it back
+  for (const [w, h, touch] of [[1280, 720, false], [390, 844, true]]) {
+    const gp = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch });
+    gp.on('pageerror', e => errors.push(e.message));
+    await gp.addInitScript(() => { window.AURUM_GUIDE = true; });
+    await gp.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+    await gp.route(/fonts\.(googleapis|gstatic)\.com|biquote/, r => r.abort());
+    await gp.goto(url); await gp.locator('#loading').waitFor({ state: 'hidden' });
+    await gp.waitForSelector('#guide:not([hidden])', { timeout: 4000 });
+    const step = () => gp.evaluate(() => { const g = document.getElementById('guide'), r = g.getBoundingClientRect(), t = document.querySelector('.guide-target');
+      return { n: document.getElementById('guideStep').textContent, title: document.getElementById('guideTitle').textContent, target: t && (t.id || t.className.split(' ')[0]), targets: document.querySelectorAll('.guide-target').length,
+        next: document.getElementById('guideNext').textContent, skip: !document.getElementById('guideSkip').hidden, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+        focus: document.activeElement.id }; });
+    const st = [];
+    for (let i = 0; i < 4; i++) { st.push(await step()); if (i < 3) await gp.click('#guideNext'); }
+    const want = ['viewBtn', 'tfs', 'chart-wrap', 'tab-overview'];
+    ok((touch ? 'phone' : 'desktop') + ': the first visit shows a four-step guide beside the View button, the timeframes, the chart and the Overview, inside the screen',
+      st.every((x, i) => x.n === (i + 1) + ' of 4' && x.target === want[i] && x.targets === 1 && x.inside && x.focus === 'guideNext') &&
+      st[0].title === 'The Smart view is on' && /a line/.test(st[2].title) && st[2].title.startsWith(touch ? 'Tap' : 'Click') && st[3].next === 'Done' && !st[3].skip && st[0].skip, st);
+    await gp.click('#guideNext');
+    const end = await gp.evaluate(() => ({ hidden: document.getElementById('guide').hidden, done: localStorage.getItem('aurum.guideDone'), targets: document.querySelectorAll('.guide-target').length }));
+    await gp.reload(); await gp.locator('#loading').waitFor({ state: 'hidden' }); await gp.waitForTimeout(1200);
+    const again = await gp.evaluate(() => document.getElementById('guide').hidden);
+    await gp.click('#guideBtn'); await gp.waitForSelector('#guide:not([hidden])', { timeout: 2000 });
+    const re = await step();
+    await gp.keyboard.press('Escape');
+    const esc = await gp.evaluate(() => ({ hidden: document.getElementById('guide').hidden, targets: document.querySelectorAll('.guide-target').length }));
+    ok((touch ? 'phone' : 'desktop') + ': Done ends the guide for good (not after a reload); Quick guide starts it again and Escape closes it',
+      end.hidden && end.done === 'true' && end.targets === 0 && again && re.n === '1 of 4' && esc.hidden && esc.targets === 0, { end, again, re, esc });
+    await gp.close();
+  }
   await browser.close(); app.close();
   done(errors);
 })().catch(e => { console.error(e); process.exitCode = 1; });

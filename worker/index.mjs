@@ -1349,7 +1349,9 @@ async function sitePage(request, env, url, path, m) {
     if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user), 'aurum-site': await chartSite(env) });
     // a session that just ended (another device, expiry…) is told why on the sign-in page; visitors get the landing page
     if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
-    return page(env, request, url, 'home.html', { 'aurum-site': publicSite(await siteSettings(env)) }, '/');
+    // (Refer & Earn: a link and a short note, only while the program takes new members, with its current share)
+    const rs = await referSettings(env);
+    return page(env, request, url, 'home.html', { 'aurum-site': { ...publicSite(await siteSettings(env)), refer: { on: rs.on, pct: rs.pct } } }, '/');
   }
   // the old public performance page (removed): its links lead to the home page
   if (path === '/performance') return new Response(null, { status: 301, headers: { location: '/', 'cache-control': 'public, max-age=86400' } });
@@ -1372,14 +1374,14 @@ async function sitePage(request, env, url, path, m) {
   // Refer & Earn: what it is (for anyone), and the signed-in customer's link, bonuses, balance and withdrawals
   if (path === '/refer') {
     const w = await who(request, env, true), rs = await referSettings(env), site = await siteSettings(env);
-    const metas = { 'aurum-site': { support: site.support, pay: publicSite(site).pay, refer: { on: rs.on, pct: rs.pct, min: rs.min, holdHours: RE.HOLD_HOURS } } };
+    const metas = { 'aurum-site': { support: site.support, trial: site.trial, pay: publicSite(site).pay, refer: { on: rs.on, pct: rs.pct, min: rs.min, holdHours: RE.HOLD_HOURS } } };
     if (w.user) metas['aurum-account'] = account(w.user);
     return page(env, request, url, 'refer.html', metas);
   }
-  // the visitor's own free trial (a signed-in visitor goes to the chart)
+  // the visitor's own free trial (a signed-in visitor goes to the chart, or back to Refer & Earn when they came from there)
   if (path === '/trial') {
     const w = await who(request, env);
-    if (w.user) return redirect('/');
+    if (w.user) return redirect(url.searchParams.get('next') === '/refer' ? '/refer' : '/');
     const site = await siteSettings(env);
     return page(env, request, url, 'trial.html', { 'aurum-site': { trial: site.trial, support: site.support, turnstile: turnstileKey(env) } });
   }

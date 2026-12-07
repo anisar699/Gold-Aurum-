@@ -51,6 +51,9 @@ nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 62px; }
 nav.top .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; color: var(--sub); }
 nav.top .links a { text-decoration: none; }
 nav.top .links a:hover { color: var(--fg); }
+nav.top .links .ref { color: var(--gold-soft); }
+nav.top .links .ref:hover { color: var(--gold); }
+nav.top .links .ref .short { display: none; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 12px 20px; font: 600 15px/1 var(--font-body);
   text-decoration: none; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--fg); white-space: nowrap;
@@ -111,6 +114,11 @@ h2 { font: 700 clamp(30px, 4vw, 44px)/1.08 var(--font-display); letter-spacing: 
   border: 1px solid var(--gold-deep); border-radius: 16px; padding: 32px; }
 .trial h2 { margin: 0 0 6px; }
 .trial p { margin: 0; color: var(--sub); }
+/* Refer & Earn: a quiet note under the trial box (the terminal stays the message) */
+section.earn-sec { padding-top: 0; }
+.earn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center; background: var(--frame); border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; }
+.earn h3 { margin: 0 0 4px; font-size: 18px; }
+.earn p { margin: 0; color: var(--sub); font-size: 15px; }
 details { background: var(--frame); border: 1px solid var(--line); border-radius: 10px; padding: 0 18px; margin-bottom: 10px; }
 summary { cursor: pointer; padding: 16px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
 summary::-webkit-details-marker { display: none; }
@@ -129,8 +137,14 @@ footer .wrap { display: grid; gap: 10px; }
   nav.top .links .opt { display: none; }
 }
 @media (max-width: 600px) {
-  nav.top .wrap { gap: 12px; }
-  nav.top .links { gap: 14px; }
+  nav.top .wrap { gap: 10px; }
+  nav.top .links { gap: 12px; }
+  nav.top .links a { white-space: nowrap; }
+  nav.top .links .ref .wide { display: none; }
+  nav.top .links .ref .short { display: inline; }
+  nav.top .btn.sm { padding: 8px 12px; }
+  .brand span { font-size: 17px; letter-spacing: .04em; }
+  .earn { grid-template-columns: 1fr; padding: 20px; gap: 14px; }
   .grid3, .gallery { grid-template-columns: 1fr; }
   .trial { grid-template-columns: 1fr; padding: 24px; }
   section { padding: 56px 0; }
@@ -142,6 +156,9 @@ footer .wrap { display: grid; gap: 10px; }
   .demo-badge .bn { display: inline; }
   .shot .phone { min-width: 96px; }
 }
+/* small phones: the top bar keeps the name, Refer & Earn and Sign in on one row (Help stays in the footer) */
+@media (max-width: 370px) { nav.top .wrap { gap: 8px; } nav.top .links { gap: 10px; } }
+@media (max-width: 340px) { nav.top .links .ref:not([hidden]) + .help { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
@@ -152,7 +169,8 @@ footer .wrap { display: grid; gap: 10px; }
     <div class="links">
       <a class="opt" href="#features">Features</a>
       <a class="opt" href="#pricing">Pricing</a>
-      <a href="/help">Help</a>
+      <a class="ref" id="navEarn" href="/refer" hidden><span class="wide">Refer &amp; Earn</span><span class="short">Earn <span class="rpct">20</span>%</span></a>
+      <a class="help" href="/help">Help</a>
     </div>
     <a class="btn sm" href="/login">Sign in</a>
   </div>
@@ -224,6 +242,15 @@ footer .wrap { display: grid; gap: 10px; }
   </div>
 </section>
 
+<section id="earn" class="earn-sec" hidden>
+  <div class="wrap">
+    <div class="earn">
+      <div><h3>Refer &amp; Earn</h3><p>Share XAUUSD Terminal with other traders and earn <span class="rpct">20</span>% of every payment they make, renewals included. Use your balance for your own plan, or withdraw it in USDT.</p></div>
+      <a class="btn" href="/refer">How it works</a>
+    </div>
+  </div>
+</section>
+
 <section id="faq">
   <div class="wrap" style="max-width:820px">
     <h2>Questions</h2>
@@ -239,7 +266,7 @@ footer .wrap { display: grid; gap: 10px; }
 
 <footer>
   <div class="wrap">
-    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/login">Sign in</a> · <a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
+    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/login">Sign in</a> · <a href="/help">Help</a><span id="footEarn" hidden> · <a href="/refer">Refer &amp; Earn</a></span> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
     <div>XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss. Past results do not guarantee future results.</div>
     <div>© <span id="year"></span> XAUUSD Terminal</div>
   </div>
@@ -270,6 +297,13 @@ footer .wrap { display: grid; gap: 10px; }
   // trial buttons lead to the visitor's own 1-day trial (/trial); hidden when the admin turned trials off
   Array.prototype.forEach.call(document.querySelectorAll('[data-trial]'), function (a) { if (!site.trial) a.hidden = true; });
   if (!site.trial) document.querySelector('.trial').parentNode.parentNode.hidden = true;
+  // Refer & Earn: a link and a short note, only while the program takes new members, with its current share
+  var R = site.refer;
+  if (R && R.on && R.pct > 0) {
+    Array.prototype.forEach.call(document.querySelectorAll('.rpct'), function (b) { b.textContent = R.pct; });
+    ['navEarn', 'earn', 'footEarn'].forEach(function (id) { $(id).hidden = false; });
+    if (!site.trial) $('earn').classList.remove('earn-sec');   // no trial box above it: a section's usual space
+  }
 
   // plans
   var plans = $('plans');

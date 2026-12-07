@@ -51,7 +51,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
     if (pg === 'login.html' && /[?&]sup=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="{&quot;support&quot;:&quot;help@example.com&quot;}">');
     // the landing page with a support email, a plan and payments on (here: when asked with ?mail=1)
     if (pg === 'home.html' && /[?&]mail=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro Plan', price: '$10', period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
-      pay: { enabled: true, nets: ['trc20', 'bep20'] }, trial: true, support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
+      pay: { enabled: true, nets: ['trc20', 'bep20'] }, trial: true, support: 'help@example.com', refer: { on: true, pct: 25 } }).replace(/"/g, '&quot;') + '">');
     // the help page with a support email, trials, payments and Turnstile
     if (pg === 'help.html') body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ support: 'help@example.com', trial: true, pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key' }).replace(/"/g, '&quot;') + '">');
     // the trial page with trials on, a support email and Turnstile
@@ -66,8 +66,12 @@ const frame = m => JSON.stringify(m) + '\x1e';
     // Refer & Earn: the program's settings; signed in as a customer with ?m=1
     const metaOf = (n, v) => '<meta name="' + n + '" content="' + JSON.stringify(v).replace(/"/g, '&quot;') + '">';
     const member = { u: 'mem1', role: 'user', exp: Math.floor(Date.now() / 1000) + 20 * 86400 };
-    if (pg === 'refer.html') body = body.replace('<head>', '<head>\n' + metaOf('aurum-site', { support: 'help@example.com', refer: { on: true, pct: 20, min: 20, holdHours: 24 } }) +
+    // (trials on, unless asked with ?nt=1)
+    if (pg === 'refer.html') body = body.replace('<head>', '<head>\n' + metaOf('aurum-site', { support: 'help@example.com', trial: !/[?&]nt=1/.test(q.url), refer: { on: true, pct: 20, min: 20, holdHours: 24 } }) +
       (/[?&]m=1/.test(q.url) ? '\n' + metaOf('aurum-account', member) : ''));
+    // the landing page with Refer & Earn off (?er=0), or on at 25% with trials off (?er=2)
+    if (pg === 'home.html' && /[?&]er=[02]/.test(q.url)) body = body.replace('<head>', '<head>\n' + metaOf('aurum-site', { plans: [{ name: 'Pro Plan', price: '$10', usd: 10, days: 30 }],
+      trial: /er=0/.test(q.url), refer: { on: /er=2/.test(q.url), pct: 25 } }));
     // the checkout of a signed-in member with 18 USDT in their Refer & Earn balance (here: when asked with ?bal=1)
     if (pg === 'pay.html' && /[?&]bal=1/.test(q.url)) body = body.replace('<head>', '<head>\n' + metaOf('aurum-site', { plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }, { name: '3 Months', price: '$27', usd: 27, days: 90 }],
       pay: { enabled: true, nets: ['trc20'] } }) + '\n' + metaOf('aurum-account', member) + '\n' + metaOf('aurum-wallet', { code: 'MEM1', active: true, available: 18 }));
@@ -509,6 +513,41 @@ const frame = m => JSON.stringify(m) + '\x1e';
     hmail.buttons.some(b => /^Pay 10 USDT · instant access \/pay\?plan=0$/.test(b)) && hmail.buttons.some(b => /^Or email us mailto:help@example\.com\?subject=Pro%20Plan/.test(b)) &&
     /help@example\.com/.test(hmail.foot) && / at help@example\.com/.test(hmail.faq) && !hmail.wa && Hmail.log.violations.length === 0 && Hmail.log.errors.length === 0, hmail);
   await Hmail.p.close();
+  // Refer & Earn on the landing page: while the program takes new members, a link in the top bar ("Earn 25%" on a
+  // phone), a short note under the trial box and a footer link, with the owner's share (not a fixed 20%); nothing while
+  // it is off or without settings; the top bar stays one row on small phones
+  {
+    const look = async rel => {
+      const H = await open(rel); await H.p.waitForTimeout(300);
+      const v = await H.p.evaluate(() => {
+        const on = id => { const e = document.getElementById(id); return !!e && !e.closest('[hidden]') && e.getClientRects().length > 0; };
+        return { nav: on('navEarn'), note: on('earn'), foot: on('footEarn'), navText: document.getElementById('navEarn').innerText.trim(), navHref: document.getElementById('navEarn').getAttribute('href'),
+          noteText: document.getElementById('earn').innerText, noteHref: document.querySelector('#earn a').getAttribute('href'), notePad: parseFloat(getComputedStyle(document.getElementById('earn')).paddingTop),
+          afterTrial: document.querySelector('.trial').closest('section').nextElementSibling.id, footHref: document.querySelector('#footEarn a').getAttribute('href') };
+      });
+      return { H, v };
+    };
+    const on = await look('home?mail=1'), off = await look('home?er=0'), none = await look('home'), noTrial = await look('home?er=2');
+    const rows = [];
+    for (const w of [320, 360, 375, 414]) {
+      await on.H.p.setViewportSize({ width: w, height: 760 }); await on.H.p.waitForTimeout(150);
+      rows.push(await on.H.p.evaluate(() => {
+        const r = e => e.getBoundingClientRect(), bar = r(document.querySelector('nav.top')), earn = document.getElementById('navEarn');
+        const items = [...document.querySelectorAll('nav.top .brand, nav.top .links a, nav.top .btn')].filter(e => e.getClientRects().length);
+        return { w: innerWidth, sw: document.documentElement.scrollWidth, fit: items.every(e => r(e).top >= bar.top && r(e).bottom <= bar.bottom && r(e).right <= innerWidth),
+          earn: earn.innerText.trim(), oneLine: r(earn).height < 30, help: document.querySelector('nav.top .help').getClientRects().length > 0 };
+      }));
+    }
+    ok('Refer & Earn on the landing page: the top-bar link, the note under the trial box (to /refer) and the footer link show the owner\'s 25%; no hype words',
+      on.v.nav && on.v.note && on.v.foot && on.v.navText === 'Refer & Earn' && on.v.navHref === '/refer' && on.v.noteHref === '/refer' && on.v.footHref === '/refer' &&
+      /earn 25% of every payment they make, renewals included/.test(on.v.noteText) && !/20%/.test(on.v.noteText) && !/guarantee|easy money|get rich|passive income|quick money/i.test(on.v.noteText) &&
+      on.v.afterTrial === 'earn' && on.v.notePad === 0 && on.H.log.violations.length === 0 && on.H.log.errors.length === 0, { v: on.v, log: on.H.log });
+    ok('Refer & Earn on the landing page: nothing while the program is off or without settings; with trials off the note keeps a section\'s space above it',
+      !off.v.nav && !off.v.note && !off.v.foot && !none.v.nav && !none.v.note && !none.v.foot && noTrial.v.nav && noTrial.v.note && noTrial.v.notePad > 0, { off: off.v, none: none.v, noTrial: noTrial.v });
+    ok('the landing page\'s top bar stays one row on phones of 320–414 px: the name, "Earn 25%" on one line and Sign in, no sideways scrolling; Help too from 360 px (the footer has it below that)',
+      rows.every(r => r.sw <= r.w && r.fit && r.earn === 'Earn 25%' && r.oneLine && r.help === (r.w > 340)), rows);
+    for (const x of [on, off, none, noTrial]) await x.H.p.close();
+  }
   // the checkout under its CSP: the QR library is allowed by its integrity hash; without the admin's settings it says
   // payments are off and cannot be submitted
   const Py = await open('pay');
@@ -566,9 +605,14 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.route('**/api/refer/withdraw', r => { sent.push(['withdraw', r.request().postDataJSON()]); waiting = true; return r.fulfill({ json: { ok: true } }); });
     const vis = id => p.evaluate(i => !document.getElementById(i).hidden && !document.getElementById(i).closest('[hidden]'), id);
     await p.goto(url + 'refer');
-    const outView = { out: await vis('outBox'), join: await vis('joinBox'), member: await vis('memberBox'), earn: await p.textContent('#stepEarn'), rules: await p.textContent('#rules'), asked: sent.length };
-    ok('Refer & Earn signed out: the program is explained (20%, 24 hours on hold, 20 USDT to withdraw, not on your own account) with a sign-in; nothing is asked of the server',
-      outView.out && !outView.join && !outView.member && /20%/.test(outView.earn) && /24 hours/.test(outView.rules) && /20 USDT/.test(outView.rules) && /own account/.test(outView.rules) && outView.asked === 0, outView);
+    const outView = { out: await vis('outBox'), join: await vis('joinBox'), member: await vis('memberBox'), earn: await p.textContent('#stepEarn'), rules: await p.textContent('#rules'), asked: sent.length,
+      trial: await vis('outTrial'), trialHref: await p.getAttribute('#outTrial', 'href'), note: await p.textContent('#outNote') };
+    await p.goto(url + 'refer?nt=1');
+    const noTrials = { trial: await vis('outTrial'), note: await p.textContent('#outNote') };
+    ok('Refer & Earn signed out: the program is explained (20%, 24 hours on hold, 20 USDT to withdraw, not on your own account) with a sign-in and a free trial; nothing is asked of the server',
+      outView.out && !outView.join && !outView.member && /20%/.test(outView.earn) && /24 hours/.test(outView.rules) && /20 USDT/.test(outView.rules) && /own account/.test(outView.rules) && outView.asked === 0 &&
+      outView.trial && outView.trialHref === '/trial?next=/refer' && /free 1-day trial: you can join at once/.test(outView.note), outView);
+    ok('Refer & Earn signed out with trials off: no trial button, the note says to get an account', !noTrials.trial && /Get one first/.test(noTrials.note), noTrials);
     await p.goto(url + 'refer?m=1');
     await p.waitForFunction(() => !document.getElementById('joinBox').hidden, null, { timeout: 5000 }).catch(() => {});
     const canJoin = await vis('joinBox');
@@ -603,6 +647,29 @@ const frame = m => JSON.stringify(m) + '\x1e';
     const phone = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
     ok('the Refer & Earn page fits a phone (no sideways scrolling) and runs under its CSP', phone.sw <= phone.w && log.violations.length === 0 && log.errors.length === 0, { phone, log });
     await ctx.close();
+  }
+  // a visitor without an account starts a free trial from Refer & Earn and comes back to it to join
+  {
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } }), p = await ctx.newPage(), log = { violations: [], errors: [] };
+    let sent = null;
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/challenges\.cloudflare\.com\/turnstile/, r => r.fulfill({ contentType: 'application/javascript',
+      body: 'window.turnstile={render:function(el,o){setTimeout(function(){o.callback("good-token")},50);return "w1"},reset:function(){}};window.onTurnstileReady&&window.onTurnstileReady();' }));
+    await p.route('**/api/trial', r => { sent = JSON.parse(r.request().postData() || '{}'); return r.fulfill({ json: { ok: true, account: { u: 'new.trader', role: 'user', exp: 1, trial: 1 } } }); });
+    await p.goto(url + 'refer');
+    await p.click('#outTrial');
+    await p.waitForURL(u => new URL(u).pathname === '/trial', { timeout: 5000 }).catch(() => {});
+    const onTrial = new URL(p.url()).search;
+    await p.fill('#user', 'new.trader'); await p.fill('#pass', 'new-pass-1'); await p.fill('#pass2', 'new-pass-1'); await p.fill('#email', 'new@example.com');
+    await p.waitForTimeout(200); await p.click('#go');
+    await p.waitForURL(u => new URL(u).pathname === '/refer', { timeout: 5000 }).catch(() => {});
+    const back = new URL(p.url()).pathname;
+    await ctx.close();
+    ok('Refer & Earn: "Start free trial" opens the trial page, which comes back to Refer & Earn once the trial starts (other visitors still land on the chart)',
+      onTrial === '?next=/refer' && sent && sent.username === 'new.trader' && back === '/refer' && log.violations.length === 0 && log.errors.length === 0, { onTrial, sent, back, log });
   }
   // the checkout of a member with a Refer & Earn balance: it pays a plan in full (no network to choose) or in part
   // (at least 1 USDT left to pay on the chain); a renewal paid in full is done at once

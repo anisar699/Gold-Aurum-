@@ -16,6 +16,13 @@ routes in `worker/index.mjs`; the page is `web/refer.html`; the admin's card is 
 mein link hai, ya `/refer`). Terms par tick kar ke **Join** dabata hai. Us ka code us ke username se banta hai (jaise
 `SARA`; wo code pehle se ho to saath number lag jata hai). Admin account member nahi ban sakta.
 
+**Home page par:** jab tak program **On** hai, home page ke top bar mein Help ke saath **Refer & Earn** link (phone par
+chhota: **Earn 20%**), free trial wale box ke neeche ek chhota note ("How it works" button `/refer` par) aur footer
+mein link dikhta hai. % wahi hota hai jo admin ne settings mein rakha. Program **Off** karte hi ye teeno chhup jate
+hain (zyada se zyada ek minute mein). `/refer` par jis ka account nahi, us ke liye **Start free trial** button bhi hai
+(jab trials On hon): trial shuru hote hi wo wapas `/refer` par aata hai aur join kar sakta hai. Trial khatam hone ke
+baad bhi us ka link, bonus aur balance us ke rehte hain; sign in kar ke `/refer` aur `/pay` khul jate hain.
+
 **Bonus kab milta hai:**
 - Jo trader member ke link se aaye (ya checkout par us ka code likhe), us ka account member ka ho jata hai, pehli
   **confirmed** payment par. Us ke baad us ka har renewal bhi member ke hisab mein jata hai.
@@ -75,7 +82,11 @@ writes, so two requests at the same moment cannot spend the same money. When a l
 order whose balance part was spent meanwhile, the order goes to the admin's check instead of being applied.
 
 **Routes:**
-- `GET /refer`: the page (public; signed in, it also gets the account).
+- `GET /refer`: the page (public; signed in, it also gets the account). Its `aurum-site` meta has the program and
+  whether trials are on (the signed-out box then offers a free trial: `/trial?next=/refer`, which comes back to
+  `/refer` once the trial starts; a signed-in visitor sent there goes straight back).
+- `GET /` (the landing page): its `aurum-site` meta has `refer: { on, pct }`. While `on`, the page shows the top-bar
+  link ("Earn {pct}%" on a phone), a short note under the trial box and a footer link, all to `/refer`.
 - `GET /api/refer`: the program, and for a member their summary, link, bonuses (customer names shortened),
   withdrawals and what the balance paid. Works for an expired account too.
 - `POST /api/refer/join` `{ agree: true }`; `POST /api/refer/withdraw` `{ usd, net, address, password }` (the
@@ -97,8 +108,11 @@ order whose balance part was spent meanwhile, the order goes to the admin's chec
   only on the USDT part), an expired order giving its part back, a full balance renewal, a late payment after the
   balance was spent going to review, the admin list, a bonus taken back (balance below zero), a member on hold, a new
   rate, sales without balance renewals; the CSV column.
-- `browser/site.js`: the Refer & Earn page signed out, joining, the member's dashboard, the withdrawal form's checks,
-  the phone layout; the checkout's balance option (full and part) and a renewal paid in full.
+- `browser/site.js`: the Refer & Earn page signed out (with and without the trial button), joining, the member's
+  dashboard, the withdrawal form's checks, the phone layout; a trial started from it coming back to it; the checkout's
+  balance option (full and part) and a renewal paid in full; the landing page's link, note and footer link (the owner's
+  share; none while off or without settings), the top bar on one row on 320–414 px phones.
 - `npm run worker-dev`: joining (terms, other site, admin), the own code refused, the link and the checkout's metas,
   a bonus on hold after a real payment, the withdrawal refusals, the checkout's balance refusals, the admin's view,
-  settings and member tools, an expired account's renewal-only session, the public page.
+  settings and member tools (the landing page's meta following them at once), an expired account's renewal-only
+  session, the public page, the trial's way back to it.

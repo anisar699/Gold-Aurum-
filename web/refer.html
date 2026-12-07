@@ -124,8 +124,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
   <!-- signed out -->
   <section class="card" id="outBox" hidden>
     <h2>Join with your account</h2>
-    <p class="note" style="margin:0 0 14px">Sign in to get your link. No account yet? Get one first: then you can join.</p>
-    <div class="row"><a class="btn gold" href="/login?next=/refer">Sign in</a><a class="btn" href="/pay">Get an account</a></div>
+    <p class="note" style="margin:0 0 14px" id="outNote">Sign in to get your link. No account yet? Get one first: then you can join.</p>
+    <div class="row"><a class="btn gold" href="/login?next=/refer">Sign in</a><a class="btn" href="/trial?next=/refer" id="outTrial" hidden>Start free trial</a><a class="btn" href="/pay">Get an account</a></div>
   </section>
 
   <!-- signed in, not a member yet -->
@@ -251,7 +251,16 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
 
   if (acct) { $('navIn').hidden = true; $('navOut').hidden = false; }
   $('navOut').addEventListener('click', function () { api('POST', '/api/logout', {}).then(function () { location.replace('/'); }); });
-  if (!acct) { $('outBox').hidden = false; if (!P.on) say($('msg'), 'Refer & Earn is paused for new members right now.', 'info'); return; }
+  if (!acct) {
+    $('outBox').hidden = false;
+    // no account yet: a free trial is the quickest way in, and the link and balance stay theirs after it ends
+    if (site.trial && P.on) {
+      $('outTrial').hidden = false;
+      $('outNote').textContent = 'Sign in to get your link. No account yet? Start a free 1-day trial: you can join at once, and your link and balance stay yours after the trial ends.';
+    }
+    if (!P.on) say($('msg'), 'Refer & Earn is paused for new members right now.', 'info');
+    return;
+  }
   if (acct.exp && acct.exp * 1000 < Date.now()) say($('msg'), 'Your access has expired. Renew it with your balance or with USDT.', 'info');
 
   var data = null;

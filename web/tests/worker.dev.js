@@ -693,10 +693,13 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
         am && am.username === 'mem1' && am.joined === 1 && am.orders === 1 && am.earned === 2 && am.held === 2 && am.available === 0 && Array.isArray(ad.requests) &&
         (await get('/api/admin/refer', M)).status === 403 && /id="referCard"/.test((await get('/admin', A)).text), { ad });
       const sBad = await post('/api/admin/refer', { on: true, pct: 80, min: 20 }, A), sEvil = await post('/api/admin/refer', { on: true, pct: 25, min: 30 }, A, { origin: 'https://evil.example' });
-      const sOk = await post('/api/admin/refer', { on: true, pct: 25, min: 30 }, A), r5 = (await get('/api/refer', M)).json;
+      const sOk = await post('/api/admin/refer', { on: true, pct: 25, min: 30 }, A), r5 = (await get('/api/refer', M)).json, homeOn = (await get('/')).text;
       const sOff = await post('/api/admin/refer', { on: false, pct: 25, min: 30 }, A), jOff = await post('/api/refer/join', { agree: true }, trOk.cookie);
-      const pageOff = (await get('/', trOk.cookie)).text;
+      const pageOff = (await get('/', trOk.cookie)).text, homeOff = (await get('/')).text;
       await post('/api/admin/refer', { on: true, pct: 20, min: 20 }, A);
+      ok('the landing page says whether Refer & Earn takes new members and its share, at once after the admin changes it (its link and note show only while it is on)',
+        /&quot;refer&quot;:\{&quot;on&quot;:true,&quot;pct&quot;:25\}/.test(homeOn) && /&quot;refer&quot;:\{&quot;on&quot;:false,&quot;pct&quot;:25\}/.test(homeOff) &&
+        /id="navEarn"/.test(homeOn), { homeOn: (/<meta name="aurum-site" content="[^"]*">/.exec(homeOn) || [])[0], homeOff: (/<meta name="aurum-site" content="[^"]*">/.exec(homeOff) || [])[0] });
       ok('the admin changes the bonus and the minimum (a bonus above 50% or another site is refused); members see them; switched off, nobody new can join',
         sBad.status === 400 && sEvil.status === 403 && sOk.json.ok && r5.program.pct === 25 && r5.program.min === 30 && r5.member.pct === 25 && sOff.json.ok && jOff.status === 403 &&
         /&quot;refer&quot;:false/.test(pageOff), { sBad: sBad.json, sOk: sOk.json, r5: r5.program, jOff: jOff.json });
@@ -721,8 +724,11 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
         eSess.status === 401 && ePay.status === 200 && /name="aurum-wallet"/.test(ePay.text) && ePage.status === 200 && /name="aurum-account"/.test(ePage.text) && eHist.status === 401,
         { ex: ex.json, E, eRefer: eRefer.status, eSess: eSess.status, eHist: eHist.status });
       const pOut = await get('/refer');
-      ok('the Refer & Earn page is public (it explains the program) and has no account when signed out', pOut.status === 200 && /Refer &amp; Earn/.test(pOut.text) && !/name="aurum-account"/.test(pOut.text) &&
-        /&quot;pct&quot;:20/.test(pOut.text));
+      const tBack = await get('/trial?next=/refer', trOk.cookie), tChart = await get('/trial', trOk.cookie), tOdd = await get('/trial?next=https://evil.example', trOk.cookie);
+      ok('the Refer & Earn page is public (it explains the program, and says trials are on for its trial button) and has no account when signed out; a signed-in visitor sent to the trial from it goes back to it',
+        pOut.status === 200 && /Refer &amp; Earn/.test(pOut.text) && !/name="aurum-account"/.test(pOut.text) && /&quot;pct&quot;:20/.test(pOut.text) && /&quot;trial&quot;:true/.test(pOut.text) &&
+        /id="outTrial"/.test(pOut.text) && tBack.status === 302 && tBack.headers.get('location') === '/refer' && tChart.headers.get('location') === '/' && tOdd.headers.get('location') === '/',
+        { tBack: [tBack.status, tBack.headers.get('location')], tChart: tChart.headers.get('location'), tOdd: tOdd.headers.get('location') });
       await post('/api/logout', {}, E);
     }
     const na = await post('/api/admin/users', { username: 'admin2', password: 'admin2-password', role: 'admin', expires: now() + 86400 }, A);

@@ -112,6 +112,8 @@ input:focus-visible { outline: none; }
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var site = {}; try { var sm = document.querySelector('meta[name="aurum-site"]'); if (sm) site = JSON.parse(sm.getAttribute('content')) || {}; } catch (e) {}
+  // where to go once the trial starts: the chart, or back to Refer & Earn when the visitor came from there
+  var next = new URLSearchParams(location.search).get('next') === '/refer' ? '/refer' : '/';
   function say(el, text, kind) { el.textContent = text; el.className = 'msg ' + (kind || 'err'); el.hidden = !text; }
   var DEVICE = 'xauusd.trial';   // this device started a trial before (a reminder; the server keeps the real limits)
 
@@ -165,7 +167,7 @@ input:focus-visible { outline: none; }
       .then(function (j) {
         if (j && j.ok) {
           try { localStorage.setItem(DEVICE, String(Date.now())); } catch (x) {}
-          location.replace('/');   // signed in: the chart
+          location.replace(next);   // signed in: the chart (or Refer & Earn)
           return;
         }
         $('go').disabled = false; $('go').textContent = 'Start my free trial';

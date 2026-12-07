@@ -154,6 +154,9 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
     return r.fulfill({ json: { symbol: 'XAUUSD', interval: tf, bars: step[tf] ? older(tf).concat(snapshot.candles[KEYS[tf]]) : [] }, headers: { 'Access-Control-Allow-Origin': '*' } }); } });
   await Hp.p.waitForFunction(() => review.S.bars['15m'] && review.S.bars['15m'].length > 300 && review.S.bars['1H'] && review.S.bars['1H'].length > 300, null, { timeout: 15000 }).catch(() => {});
   await Hp.p.waitForTimeout(1300);
+  // the EMAs are not in the Smart view a first visit starts on: turn them on to read EMA 200 in the legend
+  await Hp.p.locator('.menu-btn').filter({ hasText: 'Indicators' }).click(); await Hp.p.locator('#pop .opt[data-id="ema"]').click(); await Hp.p.keyboard.press('Escape');
+  await Hp.p.waitForTimeout(200);
   const hs = await Hp.p.evaluate(() => { const B = review.S.bars['15m']; let gaps = 0; for (let i = 1; i < B.length; i++) if (B[i].t <= B[i - 1].t) gaps++;
     return { n: B.length, n1h: review.S.bars['1H'].length, order: gaps, open: B.slice(0, -1).filter(b => b.open).length, legend: document.getElementById('legend').textContent }; });
   ok('stored history is put in front of biquote\'s window (15m and 1H double)', hs.n === 2 * snapshot.candles['15m'].length && hs.n1h === 2 * snapshot.candles['1H'].length && hs.order === 0 && hs.open === 0, hs);

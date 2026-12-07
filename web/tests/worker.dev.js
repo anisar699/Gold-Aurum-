@@ -406,8 +406,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const pwu = await post('/api/admin/users', { username: 'pwuser', password: 'pwuser-pass-1', expires: now() + 86400 }, A);
     const PW = (await post('/api/login', { username: 'pwuser', password: 'pwuser-pass-1' })).cookie;
     const chart = (await get('/', PW)).text, loginPage = (await get('/login')).text;
-    ok('the chart and the sign-in page carry the support email the admin set',
-      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;help@example\.com&quot;\}">/.test(chart) &&
+    ok('the chart and the sign-in page carry the support email the admin set (the chart also whether Refer & Earn is open)',
+      /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;help@example\.com&quot;,&quot;refer&quot;:true\}">/.test(chart) &&
       /<meta name="aurum-site" content="\{&quot;support&quot;:&quot;help@example\.com&quot;\}">/.test(loginPage));
     const pwWrong = await post('/api/account/password', { current: 'not-it-1234', password: 'pwuser-pass-2' }, PW);
     const pwShort = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'short' }, PW);

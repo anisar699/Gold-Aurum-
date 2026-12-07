@@ -4,7 +4,9 @@
 //    $0.20 and $0.30 for both modes, and shows a row per type and mode with a verdict; Publish sends the summary
 //  - the stored candles are read from /api/admin/bars a page at a time
 //  - a published result tags each type Validated or Unvalidated per mode and turns the passing types on for a reader
-//    who has not chosen types; a reader's own choice stays
+//    who has not chosen types, only in the modes where they passed; a reader's own choice stays
+//  - a result counts only for the rules it ran with, names the candles it came from (fingerprint), and the reader
+//    refuses files that are not 5-minute candles (off the 5-minute grid, or 15-minute candles)
 const fs = require('node:fs'), http = require('node:http');
 const { chromium } = require('playwright');
 const env = require('../lib/env.js'), { ok, done } = require('../lib/check.js');
@@ -33,8 +35,9 @@ function mt5(rows) {
 }
 
 (async () => {
-  const src = fs.readFileSync(env.html, 'utf8').replace('  boot();/*/DEMO-INIT*/', '  window.review={S:S,SA:SA,renderSetups:renderSetups,btParseCsv:btParseCsv,saValTag:saValTag}; boot();/*/DEMO-INIT*/');
+  const src = fs.readFileSync(env.html, 'utf8').replace('  boot();/*/DEMO-INIT*/', '  window.review={S:S,SA:SA,renderSetups:renderSetups,btParseCsv:btParseCsv,saValTag:saValTag,saTypesFor:saTypesFor,saFillForm:saFillForm}; boot();/*/DEMO-INIT*/');
   if (!src.includes('window.review=')) throw new Error('could not expose the page internals');
+  const RULES = src.match(/var SA_RULES = '([^']+)'/)[1];
   let account = null, site = null;
   const app = http.createServer((q, r) => {
     const u = q.url.split('?')[0];
@@ -70,6 +73,8 @@ function mt5(rows) {
   const U0 = await open({ u: 'sara', role: 'user', exp: later });
   const parsed = await U0.p.evaluate(() => review.btParseCsv('<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\n2026.07.01\t10:00\t2400\t2402\t2399\t2401\t5\n2026.07.01\t10:00\t2400\t2402\t2399\t2401\t5\n2026.01.05\t10:00\t2400\t2402\t2399\t2401\t5\n2026.01.05\t10:05\t2400\t2399\t2401\t2400\t5\n2026-02-02T10:00:00Z,2400,2402,2399,2401\n',
     'Europe/Athens').map(b => new Date(b.t * 1000).toISOString().slice(0, 16)));
+  const offGrid = await U0.p.evaluate(() => { const r = review.btParseCsv('2026-02-02T14:00:00Z,2400,2402,2399,2401\n2026-02-02T14:02:00Z,2400,2402,2399,2401\n2026-02-02T14:05:00Z,2400,2402,2399,2401\n', '0'); return { n: r.length, off: r.offGrid }; });
+  ok('a row off the 5-minute grid (14:02 UTC) is not taken as a 5m candle and is counted, so the run refuses the file', offGrid.n === 2 && offGrid.off === 1, offGrid);
   ok('an MT5 file in broker time: summer 10:00 = 07:00 UTC, winter 10:00 = 08:00 UTC; times with Z kept; duplicates and impossible candles dropped',
     JSON.stringify(parsed) === JSON.stringify(['2026-01-05T08:00', '2026-02-02T10:00', '2026-07-01T07:00']), parsed);
 
@@ -81,20 +86,27 @@ function mt5(rows) {
 
   // ---- a published result: Validated per type and mode; passing types on for a reader who has not chosen ----
   const now = Math.floor(Date.now() / 1000);
-  const val = { at: now - 3600, source: 'csv', label: 'MT5 file gold.csv', from: now - 700 * 86400, to: now - 86400, split: now - 200 * 86400, candles: 140000,
+  const val = { at: now - 3600, source: 'csv', label: 'MT5 file gold.csv', from: now - 700 * 86400, to: now - 86400, split: now - 200 * 86400, candles: 140000, data: '1a2b3c4d', rules: RULES,
     rows: [{ type: 'A', mode: 'scalp', n20: 260, n30: 251, exp20: 0.21, exp30: 0.14, pass: true }, { type: 'B', mode: 'scalp', n20: 90, n30: 88, exp20: 0.3, exp30: 0.2, pass: false }] };
   const R = await open({ u: 'sara', role: 'user', exp: later }, { site: { support: 'support@example.com', validation: val } });
-  const tags = await R.p.evaluate(() => ({ types: review.SA.set.types, aS: review.saValTag({ type: 'A', mode: 'scalp' }), aI: review.saValTag({ type: 'A', mode: 'intraday' }), bS: review.saValTag({ type: 'B', mode: 'scalp' }) }));
+  const tags = await R.p.evaluate(() => ({ types: review.SA.set.types, scalp: review.saTypesFor('scalp'), intraday: review.saTypesFor('intraday'), aS: review.saValTag({ type: 'A', mode: 'scalp' }), aI: review.saValTag({ type: 'A', mode: 'intraday' }), bS: review.saValTag({ type: 'B', mode: 'scalp' }) }));
   ok('a type that passed shows Validated with its holdout figures; the same type in the other mode and a type that failed show Unvalidated',
     />Validated</.test(tags.aS) && /251 trades, average \+0\.14R/.test(tags.aS) && />Unvalidated</.test(tags.aI) && /not passed a backtest yet/.test(tags.aI) && />Unvalidated</.test(tags.bS) && /Did not pass/.test(tags.bS), tags);
-  ok('a reader who has not chosen types gets the validated ones switched on (A), the rest stay off', tags.types.A === true && !tags.types.B && !tags.types.C && !tags.types.D, tags.types);
+  ok('a reader who has not chosen types gets the validated ones switched on (A), the rest stay off', tags.types.A === 'val' && !tags.types.B && !tags.types.C && !tags.types.D, tags.types);
+  ok('chart audit TA8: a type that passed only in Scalp runs in Scalp, not in Intraday', tags.scalp.A === true && tags.intraday.A === false && !tags.scalp.B && !tags.intraday.B, { scalp: tags.scalp, intraday: tags.intraday });
+  const form = await R.p.evaluate(() => { review.saFillForm(); const el = document.querySelector('#saSet [name="tA"]'); return { checked: el.checked, ind: el.indeterminate, title: el.parentNode.title }; });
+  ok('its Settings box shows it on in part (Scalp only)', form.checked && form.ind && /On in Scalp only/.test(form.title), form);
   await R.ctx.close();
   const R2 = await open({ u: 'sara', role: 'user', exp: later }, { site: { validation: val }, storage: { 'aurum.sa': JSON.stringify({ ver: 2, types: { A: false, B: false, C: true, D: false } }) } });
   ok('a reader\'s own choice of types is kept', await R2.p.evaluate(() => JSON.stringify(review.SA.set.types)) === JSON.stringify({ A: false, B: false, C: true, D: false }));
   await R2.p.evaluate(() => { review.SA.set.types.C = false; review.SA.view = 'active'; review.SA.out.scalp = review.SA.out.scalp || { setups: [], rejected: [], pools: [], n: 100, gate: {} }; review.SA.html = ''; review.renderSetups(); });
   const offNote = await R2.p.evaluate(() => { const b = document.querySelector('#saBody [data-act="types-val"]'); if (b) b.click(); return { btn: !!b, A: review.SA.set.types.A, B: review.SA.set.types.B }; });
-  ok('with every type off, "Turn on the validated types" turns on exactly those', offNote.btn && offNote.A === true && !offNote.B, offNote);
+  ok('with every type off, "Turn on the validated types" turns on exactly those, in the modes where they passed', offNote.btn && offNote.A === 'val' && !offNote.B, offNote);
   await R2.ctx.close();
+  const R3 = await open({ u: 'sara', role: 'user', exp: later }, { site: { validation: Object.assign({}, val, { rules: 'older' }) } });
+  const stale = await R3.p.evaluate(() => ({ types: review.SA.set.types, aS: review.saValTag({ type: 'A', mode: 'scalp' }), scalp: review.saTypesFor('scalp') }));
+  ok('a result run with other rules counts for nothing: every type Unvalidated and off', />Unvalidated</.test(stale.aS) && !Object.values(stale.types).some(Boolean) && !stale.scalp.A, stale);
+  await R3.ctx.close();
 
   // ---- the admin: an MT5 file, run, publish ----
   const rows = walk(9000, Date.UTC(2025, 5, 2) / 1000);
@@ -126,6 +138,7 @@ function mt5(rows) {
   ok('Publish sends the summary: source, range, split, candles and a row per type and mode with N and average R at both spreads',
     sent.source === 'csv' && sent.from === rows[0][0] && sent.split === res.r.split && sent.candles === rows.length && sent.rows.length === 8 &&
     sent.rows.every(x => Number.isInteger(x.n20) && Number.isInteger(x.n30) && typeof x.exp20 === 'number' && typeof x.exp30 === 'number' && 'ABCD'.includes(x.type)), sent.rows[0]);
+  ok('it names the candles (an 8-digit fingerprint) and the rules it ran with', /^[0-9a-f]{8}$/.test(sent.data) && sent.rules === RULES, { data: sent.data, rules: sent.rules });
   ok('after publishing, the view shows what is published now', await ap.evaluate(() => /Published now[\s\S]*MT5 file backtest-mt5\.csv/.test(document.getElementById('saBody').textContent)));
 
   // the stored archive, a page of 5000 at a time
@@ -142,6 +155,13 @@ function mt5(rows) {
   await ap.click('#saBody [data-bt-act="run"]');
   await ap.waitForFunction(() => review.SA.bt.err, null, { timeout: 10000 });
   ok('too few candles stops with the reason', await ap.evaluate(() => /Only 800 5m candles/.test(review.SA.bt.msg) && !document.querySelector('#saBody .sa-btt')));
+  // 15-minute candles sit on the 5-minute grid too, but are never 5 minutes apart
+  const fifteen = walk(9000, Date.UTC(2025, 5, 2) / 1000).filter(x => x[0] % 900 === 0);
+  await ap.route('**/api/admin/bars**', r => r.fulfill({ json: { ok: true, tf: '5m', rows: fifteen.slice().reverse() } }));
+  await ap.evaluate(() => { review.SA.bt.err = false; review.SA.bt.msg = ''; });
+  await ap.click('#saBody [data-bt-act="run"]');
+  await ap.waitForFunction(() => review.SA.bt.err, null, { timeout: 10000 });
+  ok('15-minute candles are refused with the reason', await ap.evaluate(() => /do not look like 5-minute candles/.test(review.SA.bt.msg)), { n: fifteen.length, msg: await ap.evaluate(() => review.SA.bt.msg) });
   await Ad.ctx.close();
 
   await browser.close(); app.close();

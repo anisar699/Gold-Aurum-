@@ -8,12 +8,16 @@
   var DEMO = (function () { try { var m = document.querySelector('meta[name="aurum-demo"]'); return (m && JSON.parse(m.getAttribute('content'))) || {}; } catch (e) { return {}; } })();
   S.demo = { state: 'loading', msg: 'Loading the demo…' };
   var demoBusy = false, demoInfo = null;
-  // the time range of the recorded candles, and the close time of the newest one (from the smallest timeframe)
+  // the time range of the recorded candles, and how far the recording goes (from the smallest timeframe): the close
+  // of its newest candle, or the moment it was recorded when that candle was still open (partial, chart audit TA2)
   function demoDates() {
     var lo = Infinity, hi = 0, lastClose = null;
     TFK.forEach(function (k) { var B = S.bars[k]; if (B && B.length) { lo = Math.min(lo, B[0].t); hi = Math.max(hi, B[B.length - 1].t); } });
     var small = TFK.find(function (k) { return S.bars[k] && S.bars[k].length; });
-    if (small) { var B = S.bars[small]; lastClose = (B[B.length - 1].t + TF[small].sec) * 1000; }
+    if (small) {
+      var B = S.bars[small], b = B[B.length - 1], end = (b.t + TF[small].sec) * 1000, cap = S.capBy && S.capBy[small];
+      lastClose = b.open && cap && cap < end ? cap : end;
+    }
     return { lo: lo === Infinity ? null : lo * 1000, hi: hi ? hi * 1000 : null, lastClose: lastClose };
   }
   // "21 Apr 2025 – 3 Dec 2026": both years when they differ, in the chart's chosen time zone (audit U2)
@@ -24,7 +28,7 @@
   function demoBanner() {
     if (!demoInfo) return;
     var bn = $('banner'), d = demoInfo, z = tzShort(d.lastClose);
-    bn.innerHTML = '<span class="ic"></span><span><b>Demo · recorded candles, no sign-up.</b> ' + esc(demoRange(d.lo, d.hi)) + ' · last recorded candle ' + esc(dayTime(d.lastClose)) + (z ? ' ' + esc(z) : '') +
+    bn.innerHTML = '<span class="ic"></span><span><b>Demo · recorded candles, no sign-up.</b> ' + esc(demoRange(d.lo, d.hi)) + ' · recorded up to ' + esc(dayTime(d.lastClose)) + (z ? ' ' + esc(z) : '') +
       '. Price-derived levels, structure and estimated liquidity zones; setups are unvalidated. Saved data, so it does not move. The live chart is separate.</span>' +
       '<a class="go" href="/trial" target="_top">Start free trial ↗</a><a href="/#pricing" target="_top" style="color:var(--gold-soft);margin-left:4px;white-space:nowrap">See plans</a><button class="x" type="button" aria-label="Dismiss">×</button>';
     if (!d.closed) bn.hidden = false;
@@ -46,6 +50,9 @@
       TFK.forEach(function (k) { if (Array.isArray(j.candles[k])) { var B = prepBars(k, j.candles[k]); if (B.length >= 30) got[k] = B; } });
       if (!TFK.some(function (k) { return got[k]; })) throw new Error('empty demo data');
       Object.keys(got).forEach(function (k) { S.bars[k] = got[k]; });
+      // when each timeframe was recorded: a candle still open then is partial and marks no structure (closedBars).
+      // An older answer without it counts as recorded when it was put together.
+      S.capBy = {}; TFK.forEach(function (k) { var c = j.captured && +j.captured[k]; S.capBy[k] = c > 0 ? c : +j.builtAt || null; });
       S.src = 'snapshot'; S.demo.state = 'ready';
       demoInfo = demoDates(); S.snapAt = demoInfo.lastClose;
       // the newest recorded close, at that candle's own close time: no bid, ask or spread (audit C5)

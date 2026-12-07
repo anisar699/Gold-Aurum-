@@ -27,11 +27,12 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const files = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'], '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
   // the demo's data in the Worker's shape (built later than the newest candle; the quote is that candle's close)
-  let demoDown = false, demoCalls = 0;
+  // demoCap: when each timeframe was recorded (none: an older Worker's answer, recorded when it was built)
+  let demoDown = false, demoCalls = 0, demoCap = null;
   const demoBody = () => {
     const c1 = snapshot.candles['1m'][0], last = {};
     Object.keys(snapshot.candles).forEach(k => { last[k] = Date.parse(snapshot.candles[k][0].openTime) / 1000; });
-    return { builtAt: Date.parse(c1.openTime) + 82 * 60000, source: 'demo', last, candles: snapshot.candles,
+    return { builtAt: Date.parse(c1.openTime) + 82 * 60000, source: 'demo', last, candles: snapshot.candles, ...(demoCap ? { captured: demoCap } : {}),
       quote: { mid: +c1.close, timestamp: new Date(Date.parse(c1.openTime) + 60000).toISOString(), from: '1m', estimated: true, high: snapshot.quote.high, low: snapshot.quote.low, dayDiffPercent: 1.2, marketState: 'closed' } };
   };
   // the help page's status: by default no market or provider fields (an older Worker); tests set other answers
@@ -276,14 +277,29 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('the demo: a failed load shows "Demo unavailable" with a Retry; a timeframe change and going off/online stay in the demo with no request to the live feed or the account API; Retry renders the chart without reloading (audit C6)',
       down.status === 'Demo unavailable' && down.retry && down.note === 'Demo · recorded candles' && afterTf.retry && /could not load/.test(afterTf.text) && callsDown === 1 && demoCalls === 2 &&
       dv.canvases > 0 && forbidden.length === 0, { down, afterTf, callsDown, demoCalls, forbidden });
-    ok('the demo renders "Recorded" with the last recorded candle\'s time and zone, the newest close as its price, no bid, ask or spread (audit C5), and its links leave the frame (audit C8)',
-      dv.status === 'Recorded' && /^last recorded candle 28 Nov, 00:45 GMT\+5$/.test(dv.age) && dv.price === '3,654.06' && dv.bid === '—' && dv.ask === '—' && dv.spr === '—' &&
+    ok('the demo renders "Recorded" with the time its recording reaches and the zone, the newest close as its price, no bid, ask or spread (audit C5), and its links leave the frame (audit C8)',
+      dv.status === 'Recorded' && /^recorded up to 28 Nov, 00:45 GMT\+5$/.test(dv.age) && dv.price === '3,654.06' && dv.bid === '—' && dv.ask === '—' && dv.spr === '—' &&
       dv.tops.length >= 2 && dv.tops.every(x => /\|_top$/.test(x)) && dv.acctHidden && !dv.brief && D2log.violations.length === 0 && D2log.errors.length === 0, { dv, log: D2log });
     ok('the banner: recorded candles, both years of the range, the zone, estimated liquidity, unvalidated setups; it follows a zone change (audit U1, U2)',
-      /Demo · recorded candles, no sign-up/.test(dv.banner) && /21 Apr 2025 – 2[78] Nov 2026/.test(dv.banner) && /last recorded candle 28 Nov, 00:45 GMT\+5/.test(dv.banner) &&
-      /estimated liquidity zones/.test(dv.banner) && /unvalidated/.test(dv.banner) && /last recorded candle 27 Nov, 19:45 UTC/.test(utc.banner) && /19:45 UTC$/.test(utc.age), { banner: dv.banner, utc });
+      /Demo · recorded candles, no sign-up/.test(dv.banner) && /21 Apr 2025 – 2[78] Nov 2026/.test(dv.banner) && /recorded up to 28 Nov, 00:45 GMT\+5/.test(dv.banner) &&
+      /estimated liquidity zones/.test(dv.banner) && /unvalidated/.test(dv.banner) && /recorded up to 27 Nov, 19:45 UTC/.test(utc.banner) && /19:45 UTC$/.test(utc.age), { banner: dv.banner, utc });
     ok('the demo keeps its own preferences and never shows the live journal: the saved 1H timeframe and the 2025 journal entry stay untouched and unseen (audit C9)',
       dv.tf !== '1H' && ls.tf === '"1H"' && /iAL1735700000/.test(ls.journal || '') && ls.demoTf === '"5m"' && !hist.rows.includes('iAL1735700000') && !/2,600\.00/.test(hist.body), { tf: dv.tf, ls, hist: hist.rows.slice(0, 5) });
+    // chart audit TA2: recorded while its newest minute was still open (19:44:25), the demo says how far the recording
+    // really goes, not the minute's scheduled end (19:45)
+    {
+      const cap = Date.parse(snapshot.candles['1m'][0].openTime) + 25000; demoCap = {}; Object.keys(snapshot.candles).forEach(k => { demoCap[k] = cap; });
+      const ctxE = await browser.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'UTC' }), E = await ctxE.newPage();
+      await E.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+      await E.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      await E.route(/biquote\.io|\/api\/session|\/api\/history|\/XAUUSD\//, r => r.abort());
+      await E.addInitScript(() => localStorage.setItem('aurum-demo.tz', '"UTC"'));
+      await E.goto(url + 'demo');
+      await E.waitForFunction(() => document.getElementById('loading').hidden && /recorded up to/.test(document.getElementById('age').textContent), null, { timeout: 15000 }).catch(() => {});
+      const ev = await E.evaluate(() => ({ age: document.getElementById('age').textContent, banner: document.getElementById('banner').innerText }));
+      demoCap = null; await ctxE.close();
+      ok('chart audit TA2: a demo recorded while its newest minute was open shows the recording time (19:44), not the minute\'s end (19:45)', /recorded up to 27 Nov, 19:44 UTC$/.test(ev.age) && /recorded up to 27 Nov, 19:44 UTC/.test(ev.banner), ev);
+    }
   }
   // the legal page: four sections, no script, no CSP problems
   {

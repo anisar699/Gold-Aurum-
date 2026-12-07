@@ -62,6 +62,26 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     const as = x => x.open === false && x.o === five.o && x.h === five.h && x.l === five.l && x.c === five.c && x.v === five.v;
     ok('without lower candles that cover the period it is closed as stored: no lower timeframe (1m), none stored, a different open (they start late), the lower timeframe not past the period',
       as(H.closeOrphan(five, [], false)) && as(H.closeOrphan(five, [], true)) && as(H.closeOrphan(five, m1.slice(1), true)) && as(H.closeOrphan(five, m1, false)) && as(H.closeOrphan(five, null, true)));
+    // the chart audit's case (TA5): a 5m candle on a Tuesday afternoon with only its first minute stored, the minute
+    // series going on past it. Missing minutes while the market is open: closed as stored, never the older 1m close.
+    const X = 1796738400, st = { t: X, o: 3604, h: 3606, l: 3603, c: 3604.5, v: 50, open: 1 }, mn = k => ({ t: X + 60 * k, o: 3604 + k * 0.1, h: 3605 + k * 0.1, l: 3602, c: 3604.2 + k * 0.1, v: 10, open: 0 });
+    const only1 = H.closeOrphan(st, [{ ...mn(0), c: 3600.2 }], true, 300, 60), full = H.closeOrphan(st, [0, 1, 2, 3, 4].map(mn), true, 300, 60), hole = H.closeOrphan(st, [0, 1, 3, 4].map(mn), true, 300, 60);
+    ok('a dropped candle whose lower candles stop early (or miss one) while the market is open is closed as stored, keeping its own close',
+      only1.c === 3604.5 && only1.h === 3606 && only1.open === false && hole.c === 3604.5 && hole.open === false, { only1, hole });
+    ok('with every lower candle there it is rebuilt (close from the last minute)', full.c === 3604.6 && full.open === false && full.v === 50, full);
+    const partSub = H.closeOrphan(st, [0, 1, 2, 3, 4].map(mn).map((x, k) => k === 4 ? { ...x, open: 2 } : x), true, 300, 60);
+    ok('provenance (TA5): closed as stored it is marked incomplete (stored as open = 2), rebuilt from complete minutes it is not, rebuilt from a minute that was itself incomplete it is',
+      only1.inc === true && hole.inc === true && full.inc === false && partSub.inc === true && H.openCol(only1) === 2 && H.openCol(full) === 0 && H.openCol({ open: true }) === 1, { only1: only1.inc, full: full.inc, partSub: partSub.inc });
+    const sto = new Map([[X, { t: X, o: 3604, h: 3606, l: 3603, c: 3604.5, v: 50, open: 2 }]]);
+    ok('an incomplete stored candle: a later open copy from the provider never replaces it; its closed copy does, even with the same prices',
+      H.rowsToWrite([{ ...sto.get(X), h: 3609, open: true }], sto).length === 0 && H.rowsToWrite([{ ...sto.get(X), open: false }], sto).length === 1, null);
+    const bq = H.toBiquote([{ t: X, o: 1, h: 2, l: 0.5, c: 1.5, v: 1, open: 2 }, { t: X + 300, o: 1, h: 2, l: 0.5, c: 1.5, v: 1, open: 1 }], '5m').bars;
+    ok('served to the chart, an incomplete candle is closed and says partial; a forming one is open', bq[1].isOpen === false && bq[1].partial === true && bq[0].isOpen === true && !bq[0].partial, bq);
+    const fri = H.closeOrphan(five, m1, true, 300, 60);
+    ok('the minutes before Friday\'s close may pass without a trade: the 21:55 candle is still rebuilt from 21:55–21:57', fri.c === 3794.172 && fri.h === 3796.717, fri);
+    const F20 = 1796414400, hr = k => ({ t: F20 + 3600 * k, o: 1, h: 2, l: 0.5, c: 1.5, v: 1 });
+    ok('slots while the market is shut need no candle: Friday\'s 20:00 four-hour candle is covered by its 20:00 and 21:00 hours; a Tuesday hour without its second half-hour is not',
+      H.covers(F20, 14400, 3600, [hr(0), hr(1)]) && !H.covers(X, 3600, 1800, [{ t: X }]) && H.covers(X, 3600, 1800, [{ t: X }, { t: X + 1800 }]));
     ok('every timeframe but 1m has the one below it to be rebuilt from', H.TFS.slice(1).every((tf, k) => H.LOWER[tf] === H.TFS[k]) && !H.LOWER['1m']);
   }
 
@@ -130,15 +150,20 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       const answer = table[tf].filter(r => !r.open || r.t === sun[tf]).map(r => ({ ...r, open: !!r.open }));
       const closed = await H.closeOrphans(D1(inc), tf, answer);
       said[tf] = closed.map(x => x.t);
-      if (closed.length) inc.prepare(H.SQL.upsert).run(tf, JSON.stringify(closed.map(x => ({ ...x, open: x.open ? 1 : 0 }))));
+      if (closed.length) inc.prepare(H.SQL.upsert).run(tf, JSON.stringify(closed.map(x => ({ ...x, open: H.openCol(x) }))));
     }
     const get = (tf, t) => ({ ...inc.prepare('SELECT o, h, l, c, v, open FROM bars WHERE tf = ?1 AND t = ?2').get(tf, t) });
     const day = get('1d', 1796342400), h4 = get('4h', 1796414400), m1 = get('1m', 1796421420);
-    ok('Friday 4 Dec rebuilt: open 3728.276, high 3796.717, low 3630.648, close 3794.172 (the last minute), its ticks, closed',
-      day.o === 3728.276 && day.h === 3796.717 && day.l === 3630.648 && day.c === 3794.172 && day.v === 237700 && day.open === 0, day);
-    ok('its 20:00 four-hour candle and 21:00 hour likewise; the last minute (nothing below it) closed as it was',
-      h4.o === 3784.787 && h4.h === 3796.717 && h4.l === 3778.616 && h4.c === 3794.172 && h4.v === 19128 && h4.open === 0 &&
-      get('1h', 1796418000).l === 3780.666 && get('1h', 1796418000).v === 6345 && m1.c === 3794.172 && m1.open === 0, { h4, m1 });
+    // the last minute had only the provider's copy while it was open (one tick): it is closed as it was and marked
+    // incomplete (2), and so is every candle rebuilt from it, up to the day (they are over, but may miss its last trades)
+    ok('Friday 4 Dec rebuilt: open 3728.276, high 3796.717, low 3630.648, close 3794.172 (the last minute), its ticks, closed and marked incomplete',
+      day.o === 3728.276 && day.h === 3796.717 && day.l === 3630.648 && day.c === 3794.172 && day.v === 237700 && day.open === 2, day);
+    ok('its 20:00 four-hour candle and 21:00 hour likewise; the last minute (nothing below it) closed as it was, incomplete',
+      h4.o === 3784.787 && h4.h === 3796.717 && h4.l === 3778.616 && h4.c === 3794.172 && h4.v === 19128 && h4.open === 2 &&
+      get('1h', 1796418000).l === 3780.666 && get('1h', 1796418000).v === 6345 && m1.c === 3794.172 && m1.open === 2, { h4, m1 });
+    ok('the archive status counts them apart from the forming candles; the backtest reads none of them (open = 0 only)',
+      H.TFS.every(tf => inc.prepare(H.SQL.status).all().find(r => r.tf === tf).partial === 1 && inc.prepare(H.SQL.status).all().find(r => r.tf === tf).open === 1) &&
+      /FROM bars WHERE tf = \?1 AND open = 0 AND/.test(fs.readFileSync(path.resolve(__dirname, '../../worker/index.mjs'), 'utf8')));
     ok('one dropped candle per timeframe was closed; the forming ones stay open',
       H.TFS.every(tf => said[tf].length === 1) && H.TFS.every(tf => inc.prepare(H.SQL.openRows).all(tf).map(r => r.t).join() === String(sun[tf])), said);
   }
@@ -235,11 +260,21 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
   // ---- the published backtest result (worker/validation.mjs) ----
   {
     const V = await import(path.resolve(__dirname, '../../worker/validation.mjs'));
-    const T = 1.8e9, base = { source: 'csv', label: 'MT5 <b>gold</b>', from: T - 600 * 86400, to: T - 86400, split: T - 200 * 86400, candles: 140000 };
+    const T = 1.8e9, base = { source: 'csv', label: 'MT5 <b>gold</b>', from: T - 600 * 86400, to: T - 86400, split: T - 200 * 86400, candles: 140000, data: '1a2b3c4d', rules: '2026-12-07' };
     const row = (type, mode, n20, n30, exp20, exp30, pass) => ({ type, mode, n20, n30, exp20, exp30, pass });
     const c = V.cleanValidation({ ...base, rows: [row('A', 'scalp', 260, 251, 0.21, 0.14, false), row('B', 'scalp', 199, 250, 0.3, 0.2, true), row('C', 'intraday', 300, 300, 0.1, -0.01, true), row('D', 'intraday', 300, 300, 0.123456, 0.001, false)] }, T);
     ok('the pass rule is the Worker\'s own: N >= 200 and average R > 0 at both spreads (the sent "pass" is ignored)',
-      c.value && c.value.rows.map(r => r.pass).join() === 'true,false,false,true' && c.value.rows[3].exp20 === 0.123 && c.value.at === T, c);
+      c.value && c.value.rows.map(r => r.pass).join() === 'true,false,false,true' && c.value.rows[3].exp20 === 0.123 && c.value.at === T && c.value.data === '1a2b3c4d' && c.value.rules === '2026-12-07', c);
+    // chart audit TA8: a summary that cannot come from its own range is refused; a result names its data and rules
+    const one = [row('A', 'scalp', 200, 200, 0.2, 0.2)], hold = Math.floor((base.to - base.split) / 300) + 1;
+    const odd = { 'one candle': { ...base, candles: 1, rows: one }, 'fewer than 2,000 candles': { ...base, candles: 1999, rows: one },
+      'more candles than the range holds': { ...base, candles: Math.floor((base.to - base.from) / 300) + 2, rows: one },
+      'more holdout trades than holdout candles': { ...base, rows: [row('A', 'scalp', hold + 1, 200, 0.2, 0.2)] },
+      'no data fingerprint': { ...base, data: undefined, rows: one }, 'a fingerprint that is not 8 hex digits': { ...base, data: '<b>', rows: one },
+      'no rules version': { ...base, rules: '', rows: one } };
+    ok('impossible counts (200 trades from one candle, more candles than the range, more trades than holdout candles) and a result without its data or rules are refused',
+      Object.values(odd).every(b => !!V.cleanValidation(b, T).error) && !V.cleanValidation({ ...base, rows: [row('A', 'scalp', hold, hold, 0.2, 0.2)] }, T).error,
+      Object.fromEntries(Object.entries(odd).map(([k, b]) => [k, V.cleanValidation(b, T).error || 'accepted'])));
     ok('the label is cleaned of markup', c.value.label === 'MT5 bgold/b');
     const bad = [{ ...base, source: 'x', rows: [row('A', 'scalp', 1, 1, 0, 0)] }, { ...base, rows: [] }, { ...base, rows: [row('E', 'scalp', 1, 1, 0, 0)] },
       { ...base, rows: [row('A', 'scalp', 1, 1, 0, 0), row('A', 'scalp', 1, 1, 0, 0)] }, { ...base, rows: [row('A', 'scalp', 1.5, 1, 0, 0)] }, { ...base, rows: [row('A', 'scalp', 1, 1, NaN, 0)] },

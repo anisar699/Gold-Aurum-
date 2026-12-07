@@ -2,6 +2,7 @@
 // under Node tests as well.
 // Rows are { t (unix seconds), o, h, l, c, v, open }. The API answers in biquote's own shape, so the page
 // parses stored history with the same code it uses for biquote.
+import { market } from './watch.mjs';
 
 export const SYMBOL = 'XAUUSD';
 export const TFS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
@@ -10,7 +11,11 @@ export const STEP = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, 
 // (biquote serves only its newest 1,000 candles, so history older than the first collection cannot be fetched later)
 export const KEEP = { '1m': 5000, '5m': 150000, '15m': 50000, '30m': 5000, '1h': 13000, '4h': 4000, '1d': 2000 };
 
-// SQL for D1 (SQLite), kept here so the Node tests run the same statements against SQLite
+// SQL for D1 (SQLite), kept here so the Node tests run the same statements against SQLite.
+// bars.open: 0 closed (by the provider, or rebuilt from lower candles that cover it), 1 still forming, 2 closed by us
+// as the provider last sent it while it was open, or rebuilt from lower candles one of which was such (chart audit
+// TA5). A 2 is over but may miss its last trades: it is kept out of the backtest (only open = 0 is read there) and
+// a closed copy from the provider replaces it.
 export const SQL = {
   schema: 'CREATE TABLE IF NOT EXISTS bars (tf TEXT NOT NULL, t INTEGER NOT NULL, o REAL NOT NULL, h REAL NOT NULL, ' +
     'l REAL NOT NULL, c REAL NOT NULL, v INTEGER NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tf, t)) WITHOUT ROWID',
@@ -22,7 +27,7 @@ export const SQL = {
   // keep exactly the newest ?2 rows: everything older than the ?2-th newest goes
   trim: 'DELETE FROM bars WHERE tf = ?1 AND t < (SELECT t FROM bars WHERE tf = ?1 ORDER BY t DESC LIMIT 1 OFFSET ?2 - 1)',
   // every timeframe's range in one query (the primary key makes it an index walk)
-  status: 'SELECT tf, MIN(t) AS first, MAX(t) AS last, COUNT(*) AS rows, SUM(open) AS open FROM bars GROUP BY tf',
+  status: 'SELECT tf, MIN(t) AS first, MAX(t) AS last, COUNT(*) AS rows, SUM(open = 1) AS open, SUM(open = 2) AS partial FROM bars GROUP BY tf',
   // the page's usual request (the newest SNAP_N candles of a timeframe) is kept ready as one row, so a visit reads
   // 1 row per timeframe instead of SNAP_N (D1 Free allows 5 million rows read a day)
   snapSchema: 'CREATE TABLE IF NOT EXISTS snap (tf TEXT PRIMARY KEY, at INTEGER NOT NULL, body TEXT NOT NULL) WITHOUT ROWID',
@@ -82,11 +87,15 @@ export function rowsToWrite(rows, stored, from) {
     if (r.t < lo) return false;
     const s = have.get(r.t);
     if (!s) return true;
-    if (r.open && !s.open) return false;
-    if (r.open && s.open && (r.h < s.h || r.l > s.l || r.v < s.v)) return false;
-    return s.o !== r.o || s.h !== r.h || s.l !== r.l || s.c !== r.c || s.v !== r.v || !!s.open !== !!r.open;
+    const sOpen = isOpenCol(s.open), sPart = +s.open === 2;
+    if (r.open && !sOpen) return false;
+    if (r.open && sOpen && (r.h < s.h || r.l > s.l || r.v < s.v)) return false;
+    return s.o !== r.o || s.h !== r.h || s.l !== r.l || s.c !== r.c || s.v !== r.v || sOpen !== !!r.open || sPart;
   });
 }
+// a row's bars.open value (see SQL), and whether a stored value means still forming
+export const openCol = x => x.open ? 1 : x.inc ? 2 : 0;
+const isOpenCol = v => v === true || +v === 1;
 
 // Open candles the provider dropped before they closed. Only the newest candle can still be forming, so a stored open
 // row older than the provider's newest candle and missing from its answer is over; collect() closes it. (biquote, at
@@ -100,17 +109,39 @@ export function orphans(open, rows) {
 // the timeframe a dropped candle is rebuilt from
 export const LOWER = { '5m': '1m', '15m': '5m', '30m': '15m', '1h': '30m', '4h': '1h', '1d': '4h' };
 // A dropped candle, closed. Rebuilt from `subs`, the next lower timeframe's stored candles inside its period (oldest
-// first), when they cover it: they start with the same open and the lower timeframe goes on past the period (`past`).
-// Then the open is the first one's, the close the last one's, and the high, low and ticks those of the candles
-// together, never narrower or fewer than the stored copy's (prices it did see). Otherwise (no lower timeframe, nothing
-// stored in it, a different open, the lower timeframe not past the period yet) it is closed as stored.
-export function closeOrphan(s, subs, past) {
-  const out = { t: s.t, o: s.o, h: s.h, l: s.l, c: s.c, v: s.v, open: false };
+// first), when they cover it: they start with the same open, the lower timeframe goes on past the period (`past`),
+// and no lower candle is missing while the market was open (`covers`). Then the open is the first one's, the close the
+// last one's, and the high, low and ticks those of the candles together, never narrower or fewer than the stored
+// copy's (prices it did see). Otherwise (no lower timeframe, nothing stored in it, a different open, the lower
+// timeframe not past the period yet, or candles missing from it) it is closed as stored: the provider's last copy,
+// never a close older than it from a lower candle that stops early. Closed as stored, or rebuilt from a lower candle
+// that was itself, it is marked incomplete (inc, stored as open = 2).
+//   step, lstep: the timeframe's and the lower one's length in seconds (without them coverage is not checked)
+export function closeOrphan(s, subs, past, step, lstep) {
+  const out = { t: s.t, o: s.o, h: s.h, l: s.l, c: s.c, v: s.v, open: false, inc: true };
   if (!past || !Array.isArray(subs) || !subs.length || Math.abs(subs[0].o - s.o) > 1e-9 * Math.abs(s.o)) return out;
+  if (step && lstep && !covers(s.t, step, lstep, subs)) return out;
   for (const x of subs) { out.h = Math.max(out.h, x.h); out.l = Math.min(out.l, x.l); }
   out.c = subs[subs.length - 1].c;
   out.v = Math.max(s.v, subs.reduce((n, x) => n + (+x.v || 0), 0));
+  // complete only when every lower candle is: one closed as the provider last sent it while open (2) passes that on
+  out.inc = subs.some(x => !!x.inc || (x.open != null && +x.open !== 0));
   return out;
+}
+// Do the lower candles cover the period [t, t + step)? Every lower slot in it is there, or falls while the market is
+// shut (the daily break, the weekend: no candles then). Slots missing at the end are allowed only when the market shuts
+// at the period's end (the last minutes before a close can pass without a trade, as on Friday 4 Dec at 21:58).
+export function covers(t, step, lstep, subs) {
+  const have = new Set(subs.map(x => +x.t)), end = t + step;
+  let last = t - lstep;
+  for (const x of subs) if (+x.t > last) last = +x.t;
+  const tailOk = !market(end).open;
+  for (let k = t; k < end; k += lstep) {
+    if (have.has(k) || !market(k).open) continue;
+    if (k > last && tailOk) continue;
+    return false;
+  }
+  return true;
 }
 // The dropped candles of one timeframe, closed (orphans, closeOrphan), for collect() to write with the run's rows.
 // collect() goes through the timeframes from 1m up, so a lower timeframe's own dropped candle is already closed and
@@ -125,7 +156,7 @@ export async function closeOrphans(DB, tf, rows) {
       subs = (await DB.prepare(SQL.span).bind(lo, s.t, s.t + step).all()).results;
       past = !!(await DB.prepare(SQL.after).bind(lo, s.t + step).first());
     }
-    out.push(closeOrphan(s, subs, past));
+    out.push(closeOrphan(s, subs, past, step, lo ? STEP[lo] : 0));
   }
   return out;
 }
@@ -136,11 +167,12 @@ export async function closeOrphans(DB, tf, rows) {
 export function snapBehind(body, top) {
   if (!top) return false;
   let b = null; try { b = JSON.parse(body).bars[0]; } catch {}
-  return !b || Date.parse(b.openTime) / 1000 !== top.t || +b.close !== top.c || +b.high !== top.h || +b.low !== top.l || !!b.isOpen !== !!top.open;
+  return !b || Date.parse(b.openTime) / 1000 !== top.t || +b.close !== top.c || +b.high !== top.h || +b.low !== top.l || !!b.isOpen !== isOpenCol(top.open);
 }
 export function toBiquote(rows, tf) {
   const bars = rows.slice().sort((a, b) => b.t - a.t).map(r => ({
-    openTime: new Date(r.t * 1000).toISOString(), open: r.o, high: r.h, low: r.l, close: r.c, tickVolume: r.v, isOpen: !!r.open
+    openTime: new Date(r.t * 1000).toISOString(), open: r.o, high: r.h, low: r.l, close: r.c, tickVolume: r.v, isOpen: isOpenCol(r.open),
+    ...(r.inc || +r.open === 2 ? { partial: true } : {})
   }));
   return { symbol: SYMBOL, interval: tf, source: 'aurum-history', bars };
 }
@@ -155,7 +187,7 @@ export function readQuery(params) {
 
 // biquote-shape bars -> rows
 export function fromBiquote(bars) {
-  return (Array.isArray(bars) ? bars : []).map(b => ({ t: Date.parse(b.openTime) / 1000, o: b.open, h: b.high, l: b.low, c: b.close, v: b.tickVolume, open: !!b.isOpen }))
+  return (Array.isArray(bars) ? bars : []).map(b => ({ t: Date.parse(b.openTime) / 1000, o: b.open, h: b.high, l: b.low, c: b.close, v: b.tickVolume, open: !!b.isOpen, inc: !!b.partial }))
     .filter(r => Number.isFinite(r.t));
 }
 // the snapshot after a run: the previous one with the rows this run wrote applied, newest n kept (JSON text)
@@ -163,6 +195,6 @@ export function mergeSnapshot(prevBody, write, tf, n = SNAP_N) {
   let prev = [];
   try { prev = fromBiquote(JSON.parse(prevBody).bars); } catch { prev = []; }
   const byT = new Map(prev.map(r => [r.t, r]));
-  for (const r of write) byT.set(r.t, { t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, open: !!r.open });
+  for (const r of write) byT.set(r.t, { t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, open: !!r.open, inc: !!r.inc });
   return JSON.stringify(toBiquote([...byT.values()].sort((a, b) => b.t - a.t).slice(0, n), tf));
 }

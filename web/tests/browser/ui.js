@@ -128,11 +128,11 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
   ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
   const pill = await q.evaluate(() => {
-    document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'last recorded candle 3 Dec, 11:16 UTC';
+    document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'recorded up to 3 Dec, 11:16 UTC';
     const s = document.getElementById('status').getBoundingClientRect(), h = document.querySelector('.hdr').getBoundingClientRect();
     return { right: Math.round(s.right), hdrRight: Math.round(h.right), lines: Math.round(s.height / 18) };
   });
-  ok('phone: a long status (the demo\'s last recorded candle) stays inside the quote bar', pill.right <= pill.hdrRight - 8, pill);
+  ok('phone: a long status (the demo\'s "recorded up to") stays inside the quote bar', pill.right <= pill.hdrRight - 8, pill);
   ok('phone: View, Layers, Draw, Full view and Reset view share one row inside the screen; the layer menus and drawing buttons give way to them', lay.oneRow && lay.hidden, lay);
   await q.tap('#layersBtn');
   const lm = await q.evaluate(() => { const p = document.getElementById('pop'), r = p.getBoundingClientRect();
@@ -250,7 +250,8 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
       seen.push(await e.evaluate(k => { const t = document.getElementById('toast'); return { key: k, shown: !t.hidden, explain: t.classList.contains('explain'), head: t.querySelector('b') && t.querySelector('b').textContent, text: t.textContent }; }, b.key));
     }
     const right = seen.every(x => x.shown && x.explain && x.text.length > x.head.length + 30) && seen.length >= 2 &&
-      /zone|level/.test(seen[0].text) && (!seen[1] || !/^sweep:/.test(seen[1].key) || /A sweep: price went/.test(seen[1].text));
+      /zone|level/.test(seen[0].text) && (!seen[1] || !/^sweep:/.test(seen[1].key) || (/A sweep: price traded (above|below) a swing (high|low) and closed back/.test(seen[1].text) && /may have been resting/.test(seen[1].text) && !/took the stops/.test(seen[1].text))) &&
+      (!/^sr:/.test(seen[0].key) || seen[0].key.split(':').length === 5);
     ok((touch ? 'phone' : 'desktop') + ': a ' + (touch ? 'tap' : 'click') + ' on a level, a sweep or a structure label shows what it means; the guide stays away under automation', right && guideHidden, { seen, guideHidden, n: boxes.length });
     await e.close();
   }

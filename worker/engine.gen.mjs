@@ -26,7 +26,8 @@ export function norm(rows) {
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
     if (!isFinite(r.c)) continue;
-    if (out.length && out[out.length - 1].t === r.t) out[out.length - 1] = r; else out.push(r);
+    // two rows for one time: the later wins, except that an open copy never replaces a closed one
+    if (out.length && out[out.length - 1].t === r.t) { if (!(r.open && !out[out.length - 1].open)) out[out.length - 1] = r; } else out.push(r);
   }
   return out;
 }
@@ -127,7 +128,9 @@ export function srZones(B, sw, atr, price) {
   var below = z.filter(function (q) { return q.top < price && q.downClose < 3; }).sort(function (a, b) { return b.top - a.top; });
   var inside = z.filter(function (q) { return q.bot <= price && q.top >= price; });
   function pick(list) { var out = []; list.forEach(function (q, k) { if (out.length < 3 && (q.hits >= 2 || k === 0)) out.push(q); }); return out; }
-  z.forEach(function (q) { q.hits = Math.max(q.n, q.bot > price ? q.fromBelow : q.top < price ? q.fromAbove : q.fromBelow + q.fromAbove); });
+  // ×n on the chart: how often price turned at the zone, counted two ways and the larger shown: the swing highs and
+  // lows inside it (q.n), and the separate tests from the side it now faces (q.tests). A tap shows both.
+  z.forEach(function (q) { q.tests = q.bot > price ? q.fromBelow : q.top < price ? q.fromAbove : q.fromBelow + q.fromAbove; q.hits = Math.max(q.n, q.tests); });
   var R = pick(above).map(function (q) { q.kind = 'R'; q.flip = q.nL > q.nH; return q; });
   var Sp = pick(below).map(function (q) { q.kind = 'S'; q.flip = q.nH > q.nL; return q; });
   inside.forEach(function (q) { q.kind = 'SR'; q.flip = false; });

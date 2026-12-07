@@ -38,7 +38,7 @@
 //
 // Free-plan budget: a page visit is about 9 Worker requests (page, session socket, 7 history timeframes) and one
 // Durable Object request; D1 reads about 16 rows per visit. Keep-alive pings on the socket are free.
-import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, closeOrphans, toBiquote, readQuery, mergeSnapshot, snapBehind } from './history.mjs';
+import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, closeOrphans, toBiquote, readQuery, mergeSnapshot, snapBehind, openCol } from './history.mjs';
 import * as A from './auth.mjs';
 import { pageHeaders, canonicalRedirect } from './security.mjs';
 import { cleanSite, parseSite, publicSite, validEmail, SETTINGS_SQL } from './site.mjs';
@@ -109,7 +109,7 @@ export async function collect(env, only, trim) {
       try { closed = await closeOrphans(env.DB, tf, rows); } catch (e) { report[tf + ' closed'] = 'error: ' + (e && e.message); }
       if (closed.length) report[tf + ' closed'] = closed.map(x => new Date(x.t * 1000).toISOString()).join(' ');
       const write = rowsToWrite(rows, stored, from).concat(closed);
-      if (write.length) await env.DB.prepare(SQL.upsert).bind(tf, JSON.stringify(write.map(x => ({ ...x, open: x.open ? 1 : 0 })))).run();
+      if (write.length) await env.DB.prepare(SQL.upsert).bind(tf, JSON.stringify(write.map(x => ({ ...x, open: openCol(x) })))).run();
       if (trim) await env.DB.prepare(SQL.trim).bind(tf, KEEP[tf]).run();
       await refreshSnap(env, tf, write, trim);
       report[tf] = write.length;
@@ -316,33 +316,38 @@ async function supportMessage(request, env, ctx, url) {
 }
 // the public demo's recorded candles: the stored snapshot rows (what the chart already serves per timeframe) in one
 // JSON the demo page reads. No live feed is involved. Cached an hour. Named apart (audit C5):
-//   builtAt  when this JSON was put together (not market data)
-//   last     per timeframe, the open time of its newest recorded candle (seconds)
-//   quote    the close of the newest recorded minute candle with that candle's own close time, marked estimated:
-//            no bid, ask or spread (none was recorded), the day's range from the newest daily candle
+//   builtAt   when this JSON was put together (not market data)
+//   last      per timeframe, the open time of its newest recorded candle (seconds)
+//   captured  per timeframe, when its candles were recorded (ms): a candle still open then is partial (chart audit TA2)
+//   quote     the close of the newest recorded minute candle, timed at that candle's close or, if it was still open
+//             when recorded, at the recording; marked estimated: no bid, ask or spread (none was recorded), the
+//             day's range from the newest daily candle
 const DEMO_TF = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1H': '1h', '4H': '4h', '1D': '1d' };
 const DEMO_N = 600;   // candles per timeframe (plenty for the chart, keeps the payload small)
 let demoMem = null;
 async function demoData(env) {
   if (demoMem && Date.now() - demoMem.at < 3600000) return demoMem.body;
   const rows = await env.DB.batch(TFS.map(tf => env.DB.prepare(SQL.snapGet).bind(tf)));
-  const bySnap = {}; TFS.forEach((tf, i) => { const r = rows[i].results[0]; if (r) { try { bySnap[tf] = JSON.parse(r.body).bars || []; } catch {} } });
-  const candles = {}, last = {};
+  const bySnap = {}, snapAt = {};
+  TFS.forEach((tf, i) => { const r = rows[i].results[0]; if (r) { try { bySnap[tf] = JSON.parse(r.body).bars || []; snapAt[tf] = +r.at; } catch {} } });
+  const candles = {}, last = {}, captured = {};
   for (const [key, tf] of Object.entries(DEMO_TF)) {
     const bars = bySnap[tf]; if (!bars || !bars.length) continue;
     candles[key] = bars.slice(0, DEMO_N);
     const t = Date.parse(candles[key][0].openTime) / 1000; if (Number.isFinite(t)) last[key] = t;
+    if (Number.isFinite(snapAt[tf]) && snapAt[tf] > 0) captured[key] = snapAt[tf] * 1000;
   }
   // the newest recorded price: the smallest timeframe there is (its close is the latest price on record)
   const key = ['1m', '5m', '15m', '30m', '1H'].find(k => candles[k] && last[k] != null), day = candles['1D'] && candles['1D'][0];
   let quote = null;
   if (key) {
-    const c = candles[key][0], mid = +c.close, closeAt = (last[key] + STEP[DEMO_TF[key]]) * 1000;
+    const c = candles[key][0], mid = +c.close, end = (last[key] + STEP[DEMO_TF[key]]) * 1000;
+    const closeAt = c.isOpen === true && captured[key] && captured[key] < end ? captured[key] : end;
     const pct = day && +day.open ? (mid - +day.open) / +day.open * 100 : 0;
     quote = { mid, timestamp: new Date(closeAt).toISOString(), from: key, estimated: true, high: day ? Math.max(+day.high, mid) : mid, low: day ? Math.min(+day.low, mid) : mid,
       dayDiffPercent: +pct.toFixed(3), marketState: 'closed' };
   }
-  const body = JSON.stringify({ builtAt: now() * 1000, source: 'demo', last, candles, quote });
+  const body = JSON.stringify({ builtAt: now() * 1000, source: 'demo', last, captured, candles, quote });
   demoMem = { at: Date.now(), body };
   return body;
 }
@@ -777,7 +782,7 @@ async function historyStatus(env) {
   for (const tf of TFS) {
     const r = results.find(x => x.tf === tf);
     out[tf] = r && r.last != null ? { first: new Date(r.first * 1000).toISOString(), last: new Date(r.last * 1000).toISOString(),
-      rows: r.rows, open: r.open || 0 } : null;
+      rows: r.rows, open: r.open || 0, partial: r.partial || 0 } : null;
   }
   return json(out);
 }

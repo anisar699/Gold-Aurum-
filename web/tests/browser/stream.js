@@ -8,7 +8,7 @@ const KEYS = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '
 const frame = m => JSON.stringify(m) + '\x1e';
 const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 0.05, timestamp: new Date(ms).toISOString() });
 (async () => {
-  const app = await serve('S,candle,chart,tickStatus,loadQuote,onTick,applyTick,putBar,commitBars,prepBars,mergeHistory,selectTf');
+  const app = await serve('S,candle,chart,tickStatus,loadQuote,onTick,applyTick,putBar,commitBars,prepBars,mergeHistory,selectTf,closedBars,zonesFor,analyze');
   const url = app.url;
   const browser = await chromium.launch();
   const errors = [];
@@ -68,12 +68,18 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
   await A.p.waitForTimeout(150);
   const t4 = await A.p.evaluate(() => { const B = review.S.bars['15m']; const b = B.find(x => x.t === Date.parse('2026-11-27T19:15:00Z') / 1000); return b && { c: b.c, v: b.v }; });
   ok('closed candle correction applied by time (older than penultimate)', t4 && t4.c === 3645 && t4.v === 99, t4);
-  // the 23:00 bar closes when the 23:15 bucket starts: only then may its close above the swing count as a break
+  // the 23:15 bucket starts: the 23:00 bar built from our quotes is only an estimate, so its close above the swing is
+  // no break yet (chart audit TA1); the break appears when the provider's own closed 23:00 candle arrives
   await A.p.clock.runFor(14 * 60000);
   A.send('ReceiveTick', tick(3713, sunday + 14 * 60000 + 30000)); await A.p.waitForFunction(() => review.S.tick.mid === 3713);
   await A.p.clock.runFor(1100);
-  const br1 = await A.p.evaluate(() => { const b = review.S.A.ms.breaks.at(-1); return { n: review.S.A.ms.breaks.length, last: b && { kind: b.kind, dir: b.dir, at: new Date(review.S.bars['15m'][b.to].t * 1000).toISOString() } }; });
-  ok('break appears only once the 23:00 candle has closed', br1.n > br0.n && br1.last.at === '2026-11-29T23:00:00.000Z' && br1.last.dir === 1, { before: br0.n, after: br1 });
+  const brk = () => A.p.evaluate(() => { const b = review.S.A.ms.breaks.at(-1); return { n: review.S.A.ms.breaks.length, last: b && { kind: b.kind, dir: b.dir, at: new Date(review.S.bars['15m'][b.to].t * 1000).toISOString() } }; });
+  const brE = await brk();
+  ok('the 23:00 candle built from quotes, its time up, marks no break while it is an estimate', brE.n === br0.n, { before: br0.n, est: brE });
+  A.send('ReceiveCandle', { symbol: 'XAUUSD', interval: '15m', openTime: '2026-11-29T23:00:00Z', open: 3710, high: 3720, low: 3701, close: 3712.4, tickVolume: 6, isOpen: false });
+  await A.p.waitForTimeout(150); await A.p.clock.runFor(1100);
+  const br1 = await brk();
+  ok('break appears only once the provider has closed the 23:00 candle', br1.n > br0.n && br1.last.at === '2026-11-29T23:00:00.000Z' && br1.last.dir === 1, { before: br0.n, after: br1 });
   // stale REST quote after a fresh tick
   const qBefore = await A.p.evaluate(() => review.S.tick.mid);
   await A.p.evaluate(() => review.loadQuote());
@@ -156,6 +162,59 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
     { openTime: '2026-11-27T10:30:00Z', open: 0, high: 11, low: 9, close: 10.5, tickVolume: 3 }]));
   ok('malformed rows dropped, negative volume -> 0', bad.length === 1 && bad[0].v === 0, bad);
   await C.p.close();
+
+  // ---- the chart audit (TA1, TA4): one rule for which candles are final; a correction further back refreshes S/R ----
+  {
+    const F = await page();
+    await F.p.goto(url);
+    await F.p.waitForFunction(() => review.S.hubUp && review.S.bars['15m'] && review.S.bars['15m'].length > 30 && review.S.A);
+    const fin = await F.p.evaluate(() => {
+      const S = review.S, B = S.bars['15m'], n = B.length - 1, last = B[n], keep = { ...last }, r = {};
+      // a late quote inside a candle the provider closed leaves it closed and unchanged
+      last.open = false; last.est = false;
+      review.applyTick(last.c - 5, (last.t + 600) * 1000);
+      r.tick = { c: S.bars['15m'][n].c === keep.c, open: S.bars['15m'][n].open };
+      // while the market is open, a candle the provider still marks open is not final, however late it is; closed, it is
+      S.market = 'open'; last.open = true;
+      r.overdueOpen = review.closedBars('15m').length === n;
+      last.open = false; r.closed = review.closedBars('15m').length === n + 1;
+      last.est = true; r.est = review.closedBars('15m').length === n;
+      last.est = false; last.open = true; S.market = 'closed'; r.weekend = review.closedBars('15m').length === n + 1;
+      // an overdue open candle that closes above the last swing high marks no break until the provider closes it
+      S.market = 'open';
+      const A0 = review.analyze(), sh = A0.sw.filter(x => x.type === 'H').pop();
+      Object.assign(last, { o: sh.p - 1, h: sh.p + 30, l: sh.p - 2, c: sh.p + 25, open: true });
+      const A1 = review.analyze(), brokeOpen = A1.ms.breaks.some(b => b.to === n);
+      last.open = false;
+      const A2 = review.analyze(), brokeClosed = A2.ms.breaks.some(b => b.to === n && b.dir === 1);
+      r.bos = { brokeOpen, brokeClosed, nc1: A1.nc, nc2: A2.nc, forming: A1.forming };
+      Object.assign(last, keep);
+      // TA4: a closed correction to an older candle (same newest candle, same count) refreshes the S/R zones
+      const z1 = review.zonesFor(S.tf), top1 = Math.max(...z1.map(z => z.top)), k = n - 40, old = B[k];
+      const hi = Math.max(...B.map(b => b.h)) + 60;
+      [k, k - 12].forEach(j => review.putBar('15m', { t: B[j].t, o: B[j].o, h: hi, l: B[j].l, c: B[j].c, v: B[j].v }, true));
+      const z2 = review.zonesFor(S.tf);
+      r.cache = { before: top1, after: Math.max(...z2.map(z => z.top)), hi, same: z1 === z2 };
+      return r;
+    });
+    ok('a late quote inside a candle the provider closed changes nothing and does not reopen it', fin.tick.c && fin.tick.open === false, fin.tick);
+    ok('final candles: an overdue open one is not final while the market is open, a closed one is, an estimate is not, and the last open one is once the market has closed',
+      fin.overdueOpen && fin.closed && fin.est && fin.weekend, fin);
+    ok('an overdue open candle above the last swing high marks no break of structure; once the provider closes it, it does', !fin.bos.brokeOpen && fin.bos.brokeClosed && fin.bos.forming === true, fin.bos);
+    ok('a correction to an older candle (same newest candle, same count) on the chart\'s own timeframe refreshes its S/R zones', !fin.cache.same && fin.cache.after > fin.cache.before && fin.cache.after >= fin.cache.hi - 30, fin.cache);
+    // TA1: a REST answer that left before the newest candle closed does not reopen it once the provider has closed it
+    const rest = await F.p.evaluate(() => {
+      const B = review.S.bars['15m'], n = B.length - 1, cur = B.map(b => ({ ...b })), t = cur[n].t;
+      cur[n] = { ...cur[n], c: 3605, open: false };
+      const inc = cur.slice(-50).map(b => ({ ...b })); inc[inc.length - 1] = { ...inc[inc.length - 1], c: 3600, open: true };
+      const m = review.mergeHistory(cur, inc, Date.now() - 5000, []), x = m.find(b => b.t === t);
+      const est = cur.map(b => ({ ...b })); est[n] = { ...est[n], c: 3601, open: false, est: true };
+      const m2 = review.mergeHistory(est, inc, Date.now() - 5000, []), y = m2.find(b => b.t === t);
+      return { kept: x.c === 3605 && x.open === false, estGives: y.c === 3600 && y.open === true };
+    });
+    ok('an open REST copy never reopens or rewrites a candle the provider closed; it still replaces our own estimate', rest.kept && rest.estGives, rest);
+    await F.p.close();
+  }
 
   await browser.close(); app.close();
   done(errors);

@@ -155,6 +155,10 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
   export** (View → Symbols → Bars, XAUUSD M5, Export Bars). Naive times are read in the chosen zone: UTC, UTC+2,
   UTC+3, or broker server time (Europe/Athens, which follows daylight saving). 15m, 1H, 4H and 1D are built from
   the 5m candles.
+- Before the run the candles are checked: a file with any row off the 5-minute grid (14:02, say: another timeframe
+  or a wrong zone) is refused, and so are candles that are not 5 minutes apart at least 80% of the time (15-minute
+  or hourly bars sit on the grid too). The result names its candles with a fingerprint (FNV-1a over time and prices
+  to the cent), so a rerun on the same data can be checked against it, and the rules version it ran with.
 - It runs the page's own `saRun` with every type on and the default rules, at a $0.20 and a $0.30 spread, for both
   modes, in the browser (about 2–3 s per 100,000 5m candles per run, four runs).
 - The holdout starts at the chosen date, or at 70% of the candles. Per type and mode it shows the holdout N, TP1 %,
@@ -163,12 +167,18 @@ candles up to that close only. Rules are written for longs; shorts are the mirro
 - **Pass rule** (spec 13.3): in the holdout, at least 200 filled trades and an average R above zero, at both spreads.
 
 **Publish this result** stores the summary in D1 settings (`validation`, `worker/validation.mjs`; `POST`, `GET`,
-`DELETE /api/admin/validation`). The Worker applies the pass rule again, so a tag can only mean the rule. Signed-in
-charts get it in their page data (`aurum-site.validation`), and then:
+`DELETE /api/admin/validation`). The Worker applies the pass rule again, so a tag can only mean the rule. It also
+refuses a summary that cannot come from its own range: fewer than 2,000 candles, more 5m candles than the range
+holds, more holdout trades than holdout candles, or no data fingerprint or rules version. Signed-in charts get it in
+their page data (`aurum-site.validation`), and then:
+- a result counts only when its rules version is the page's (`SA_RULES`); change it whenever the analyzer's rules
+  change, and every type shows Unvalidated until the backtest is run again and published;
 - each card shows **Validated** (with the holdout N and average R at $0.30) or **Unvalidated** for its type in its
   mode;
-- a reader who has never chosen setup types gets the passing types switched on (a reader's own choice is kept);
-- with every type off, the Active view offers "Turn on the validated types".
+- a reader who has never chosen setup types gets the passing types switched on **only in the modes where they
+  passed** (setting `'val'`; a type that passed Scalp stays off in Intraday). A reader's own choice is kept, and a
+  ticked box runs the type in both modes;
+- with every type off, the Active view offers "Turn on the validated types" (also per mode).
 
 **The archive**: biquote serves only its newest 1,000 candles, so the store keeps its own history. `KEEP`
 (`worker/history.mjs`) keeps about two years of 5m (150,000), 15m (50,000), 1h (13,000) and 4h (4,000). On

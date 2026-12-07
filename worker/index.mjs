@@ -65,6 +65,7 @@ import * as Br from './brief.mjs';
 import * as Cot from './cot.mjs';
 import * as Ref from './referral.mjs';
 import * as RE from './refer.mjs';
+import * as Lim from './limits.mjs';
 import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
 
@@ -80,12 +81,12 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   try { if (+(await env.DB.prepare(SETTINGS_SQL.get).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.openIndex, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema, ...Al.SQL.schema, ...Ref.SQL.schema, ...RE.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.openIndex, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema, ...Al.SQL.schema, ...Ref.SQL.schema, ...RE.SQL.schema, ...Lim.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows), then the indexes that use them
   for (const q of [...A.SQL.migrate, ...Ref.SQL.migrate, ...RE.SQL.migrate]) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
   await env.DB.batch([...Ref.SQL.indexes, ...RE.SQL.indexes].map(s => env.DB.prepare(s)));
@@ -157,10 +158,28 @@ class HttpError extends Error { constructor(status, msg) { super(msg); this.stat
 
 async function readJson(request, max = 4096) {
   if (!/^application\/json\b/i.test(request.headers.get('content-type') || '')) throw new HttpError(415, 'Send JSON');
-  const text = await request.text();
-  if (text.length > max) throw new HttpError(413, 'Too large');
+  const text = await readCapped(request, max);
   try { const v = JSON.parse(text); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch {}
   throw new HttpError(400, 'Bad JSON');
+}
+// a request body of at most max bytes: a larger one is refused by its declared length before anything is read, or as
+// soon as the bytes read pass max, so a huge body never fills the Worker's memory (security review 2026-12-08, #9)
+async function readCapped(request, max) {
+  const len = request.headers.get('content-length');
+  if (len != null && !(+len <= max)) throw new HttpError(413, 'Too large');
+  if (!request.body) return '';
+  const reader = request.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { try { await reader.cancel(); } catch {} throw new HttpError(413, 'Too large'); }
+    parts.push(value);
+  }
+  const all = new Uint8Array(n);
+  let o = 0; for (const p of parts) { all.set(p, o); o += p.byteLength; }
+  return new TextDecoder().decode(all);
 }
 // state-changing calls must come from our own pages (with SameSite=Lax cookies this closes cross-site forgery)
 // (browsers also say where a request comes from in Sec-Fetch-Site: anything but our own pages is refused)
@@ -230,39 +249,45 @@ async function who(request, env, renewing) {
 }
 const account = u => ({ u: u.username, role: u.role, exp: u.expires == null ? null : u.expires, ...(u.trial ? { trial: 1 } : {}) });
 
-// unknown usernames have no row to count failures on: a per-isolate count per address slows guessing down
-const ipFails = new Map();
-function ipBlocked(ip) { const f = ipFails.get(ip); return !!(f && f.n >= 20 && f.until > Date.now()); }
-function noteIpFail(ip) {
-  // a full table drops the entries that have run out (then the oldest), never everyone's count at once
-  if (ipFails.size > 5000) {
-    const n = Date.now();
-    for (const [k, f] of ipFails) if (f.until < n) ipFails.delete(k);
-    for (const k of ipFails.keys()) { if (ipFails.size <= 4000) break; ipFails.delete(k); }
-  }
-  const f = ipFails.get(ip) || { n: 0, until: 0 };
-  if (f.until < Date.now()) f.n = 0;
-  f.n++; f.until = Date.now() + 15 * 60000; ipFails.set(ip, f);
-}
 const client = request => ({ ip: (request.headers.get('CF-Connecting-IP') || '').slice(0, 64), ua: (request.headers.get('User-Agent') || '').slice(0, 200) });
+
+// One password attempt on an account (sign-in, password change, a withdrawal). It is counted, and the account locked at
+// the MAX_FAILS-th, before the password is checked, in one statement: parallel attempts cannot all see the same count
+// (security review 2026-12-08, #2). A right password clears the count. Returns 'ok', 'wrong', 'lock' (this attempt
+// was wrong and locked the account) or 'locked' (it was locked already: the password was not checked).
+async function passwordTry(env, id, hash, pw, t) {
+  const at = await env.DB.prepare(A.SQL.attempt).bind(id, t, A.MAX_FAILS, A.LOCK_MINUTES * 60).first();
+  if (!at) return 'locked';
+  if (typeof pw === 'string' && pw && pw.length <= 128 && await A.verifyPassword(pw, hash)) {
+    await env.DB.prepare(A.SQL.passOk).bind(id).run();
+    return 'ok';
+  }
+  return at.locked_until > t ? 'lock' : 'wrong';
+}
+const lockedMsg = (until, t) => `Too many wrong passwords. Try again in ${Math.max(1, Math.ceil(((until || t + A.LOCK_MINUTES * 60) - t) / 60))} min.`;
+// wrong passwords and admin codes from one network address (an unknown username has no account to count on): counted
+// in D1 before the check, so the limit holds across Worker instances and parallel requests; a right one gives it back
+const ipKey = ip => 'login:' + ip;
+const ipTake = (env, ip, t) => Lim.take(env.DB, ipKey(ip), t, Lim.IP_WINDOW, Lim.IP_FAILS);
+const IP_BUSY = 'Too many attempts from this network. Try again in 15 minutes.';
 
 async function login(request, env, ctx, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
   const body = await readJson(request, 2048), { ip, ua } = client(request), t = now();
-  if (ipBlocked(ip)) return fail(429, 'Too many attempts from this network. Try again in 15 minutes.');
+  if (!(await ipTake(env, ip, t))) return fail(429, IP_BUSY);
   const name = A.cleanUsername(body.username), pw = typeof body.password === 'string' ? body.password : '';
   const bad = 'Wrong username or password';
-  if (!name || !pw || pw.length > 128) { await A.dummyVerify(pw); noteIpFail(ip); return fail(401, bad); }
+  if (!name || !pw || pw.length > 128) { await A.dummyVerify(pw); return fail(401, bad); }
   const row = await env.DB.prepare(A.SQL.byName).bind(name).first();
-  if (!row) { await A.dummyVerify(pw); noteIpFail(ip); return fail(401, bad); }
-  if (row.locked_until && row.locked_until > t) return fail(429, `Too many wrong passwords. Try again in ${Math.ceil((row.locked_until - t) / 60)} min.`);
-  if (!(await A.verifyPassword(pw, row.pass))) {
-    const fails = (row.fails || 0) + 1, lock = fails >= A.MAX_FAILS;
-    await env.DB.batch([env.DB.prepare(A.SQL.failed).bind(row.id, lock ? 0 : fails, lock ? t + A.LOCK_MINUTES * 60 : null),
-      env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, 'wrong password')]);
-    noteIpFail(ip);
-    return fail(lock ? 429 : 401, lock ? `Too many wrong passwords. Try again in ${A.LOCK_MINUTES} min.` : bad);
+  if (!row) { await A.dummyVerify(pw); return fail(401, bad); }
+  if (row.locked_until && row.locked_until > t) return fail(429, lockedMsg(row.locked_until, t));
+  const tried = await passwordTry(env, row.id, row.pass, pw, t);
+  if (tried === 'locked') return fail(429, lockedMsg(null, t));
+  if (tried !== 'ok') {
+    await env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, 'wrong password').run();
+    return fail(tried === 'lock' ? 429 : 401, tried === 'lock' ? lockedMsg(null, t) : bad);
   }
+  await Lim.giveBack(env.DB, ipKey(ip));
   // the right password with an older hash setting: stored again with today's (site audit R2)
   if (A.needsRehash(row.pass)) {
     try { await env.DB.prepare(A.SQL.rehash).bind(row.id, await A.hashPassword(pw), row.pass).run(); } catch (e) { console.log('rehash', e && e.message); }
@@ -295,10 +320,12 @@ async function login(request, env, ctx, url) {
 }
 // the admin's second step: a 6-digit code by email (10 minutes, 5 tries, 5 codes an hour)
 async function adminCode(env, row, request) {
-  const { ip, ua } = client(request), t = now();
-  if ((await env.DB.prepare(G.SQL.recent).bind(row.id, t - 3600).first('n')) >= G.CODES_PER_HOUR) return fail(429, 'Too many sign-in codes in the last hour. Try again later.');
+  const { ip, ua } = client(request), t = now(), busy = 'Too many sign-in codes in the last hour. Try again later.';
+  if ((await env.DB.prepare(G.SQL.recent).bind(row.id, t - 3600).first('n')) >= G.CODES_PER_HOUR) return fail(429, busy);
   const id = A.randomToken(16), code = G.newCode();
-  await env.DB.prepare(G.SQL.add).bind(id, row.id, await G.codeHash(id, code), t + G.CODE_MINUTES * 60, t, ip).run();
+  // (written only while the hour's count allows it: the count and the write are one statement)
+  const w = await env.DB.prepare(G.SQL.add).bind(id, row.id, await G.codeHash(id, code), t + G.CODE_MINUTES * 60, t, ip, t - 3600, G.CODES_PER_HOUR).run();
+  if (!(w.meta && w.meta.changes === 1)) return fail(429, busy);
   if (!(await notify(env, G.codeNotice(code, row.username, ip, ua, siteUrl(env))))) {
     await env.DB.prepare(G.SQL.remove).bind(id).run();
     return fail(503, 'The sign-in code could not be sent. Try again in a minute.');
@@ -311,17 +338,29 @@ async function loginCode(request, env, ctx, url) {
   const b = await readJson(request, 512), t = now(), { ip, ua } = client(request);
   const id = String(b.challenge || ''), code = String(b.code || '').replace(/\s/g, '');
   if (!/^[A-Za-z0-9_-]{22}$/.test(id) || !/^\d{6}$/.test(code)) return fail(400, 'Enter the 6-digit code from the email.');
+  const expired = () => fail(410, 'This code has expired. Sign in again to get a new one.', { again: true });
+  const used = () => fail(429, 'Too many wrong codes. Sign in again to get a new one.', { again: true });
   const c = await env.DB.prepare(G.SQL.get).bind(id).first();
-  if (!c || c.expires < t) return fail(410, 'This code has expired. Sign in again to get a new one.', { again: true });
-  if (c.tries >= G.CODE_TRIES) { await env.DB.prepare(G.SQL.remove).bind(id).run(); return fail(429, 'Too many wrong codes. Sign in again to get a new one.', { again: true }); }
+  if (!c || c.expires < t) return expired();
+  if (c.tries >= G.CODE_TRIES) return used();   // (kept, so it still counts toward the hour's codes)
+  if (!(await ipTake(env, ip, t))) return fail(429, IP_BUSY);
+  // one try is used up before the code is compared, in one statement: parallel guesses cannot share a try (security
+  // review 2026-12-08, #3)
+  if (!(await env.DB.prepare(G.SQL.spend).bind(id, G.CODE_TRIES, t).first())) return used();
   const enc = new TextEncoder();
   if (!A.sameBytes(enc.encode(await G.codeHash(id, code)), enc.encode(c.code_hash))) {
-    await env.DB.batch([env.DB.prepare(G.SQL.wrong).bind(id), env.DB.prepare(A.SQL.logLogin).bind(c.user_id, t, ip, ua, 0, 'wrong admin code')]);
+    await env.DB.prepare(A.SQL.logLogin).bind(c.user_id, t, ip, ua, 0, 'wrong admin code').run();
     return fail(401, 'Wrong code. Check the newest email and try again.');
   }
-  await env.DB.prepare(G.SQL.remove).bind(id).run();
+  // a code signs in once
+  const d = await env.DB.prepare(G.SQL.remove).bind(id).run();
+  if (!(d.meta && d.meta.changes === 1)) return expired();
+  await Lim.giveBack(env.DB, ipKey(ip));
+  // the account as it is now: still an admin, not disabled, not expired
   const row = await env.DB.prepare(A.SQL.byId).bind(c.user_id).first();
   if (!row || row.disabled) return fail(403, A.REASONS.disabled, { reason: 'disabled' });
+  if (row.expires != null && row.expires <= t) return fail(403, A.REASONS.expired, { reason: 'expired' });
+  if (row.role !== 'admin') return fail(403, 'This account is no longer an admin. Sign in again.', { again: true });
   return json({ ok: true, account: account(row) }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, 'admin code') });
 }
 // a new session for the account: its hash replaces the old one (one device at a time), the sign-in is recorded, and
@@ -447,12 +486,21 @@ async function trialStart(request, env, ctx, url) {
   // the account and the trial record together; the note shows the admin how to reach the visitor. A visitor who came
   // by a partner's link (or sent a partner's code) becomes that partner's customer (referral.mjs)
   const exp = t + Tr.TRIAL_SECONDS, ref = await activeRef(env, b.ref) || await activeRef(env, Ref.fromCookie(request.headers.get('cookie')));
+  // (the trial row first, written only while the limits allow it, then the account only if that row was: parallel
+  // requests cannot get around the limits checked above, security review 2026-12-08, #6)
   try {
-    await env.DB.batch([env.DB.prepare(A.SQL.create).bind(name, await A.hashPassword(b.password), 'user', exp, ('free trial (self-serve) · ' + email).slice(0, 200), t, 1),
-      env.DB.prepare(Tr.SQL.add).bind(key, ip, name, t), ...(ref ? [env.DB.prepare(Ref.SQL.trialRef).bind(name, ref)] : [])]);
+    await env.DB.batch([env.DB.prepare(Tr.SQL.addIf).bind(key, ip, name, t, Tr.TRIALS_PER_IP_DAY, Tr.TRIALS_PER_DAY),
+      env.DB.prepare(Tr.SQL.user).bind(name, await A.hashPassword(b.password), exp, ('free trial (self-serve) · ' + email).slice(0, 200), t, key),
+      ...(ref ? [env.DB.prepare(Ref.SQL.trialRef).bind(name, ref)] : [])]);
   } catch (e) {
     if (/UNIQUE/i.test(String(e && e.message))) return fail(409, 'That username is taken. Choose another one.');
     throw e;
+  }
+  if (!(await env.DB.prepare(Tr.SQL.made).bind(name, t).first())) {
+    // a parallel request used the limit up meanwhile: the same answers as above
+    if (await env.DB.prepare(Tr.SQL.byEmail).bind(key).first()) return fail(409, 'This email already had its free trial. Choose a plan to keep using the terminal.' + mail, { used: true });
+    if ((await env.DB.prepare(Tr.SQL.byIp).bind(ip, t - 86400).first('n')) >= Tr.TRIALS_PER_IP_DAY) return fail(429, 'A free trial was already started from this network in the last 24 hours.' + mail);
+    return fail(503, 'Too many free trials today. Please try again tomorrow.' + mail);
   }
   // the account exists from here: a failure to sign it in says so, with the way to sign in (audit D09)
   try {
@@ -618,17 +666,18 @@ async function changePassword(request, env, url, me) {
   const b = await readJson(request, 1024), { ip, ua } = client(request), t = now();
   const row = await env.DB.prepare(A.SQL.passCheck).bind(me.id).first();
   if (!row) return fail(401, A.REASONS['logged-out'], { reason: 'logged-out' });
-  if (row.locked_until && row.locked_until > t) return fail(429, `Too many wrong passwords. Try again in ${Math.ceil((row.locked_until - t) / 60)} min.`);
+  if (row.locked_until && row.locked_until > t) return fail(429, lockedMsg(row.locked_until, t));
   const cur = typeof b.current === 'string' ? b.current : '';
-  if (!cur || cur.length > 128 || !(await A.verifyPassword(cur, row.pass))) {
-    const fails = (row.fails || 0) + 1, lock = fails >= A.MAX_FAILS;
-    await env.DB.batch([env.DB.prepare(A.SQL.failed).bind(me.id, lock ? 0 : fails, lock ? t + A.LOCK_MINUTES * 60 : null),
-      env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 0, 'wrong current password')]);
-    return fail(lock ? 429 : 403, lock ? `Too many wrong passwords. Try again in ${A.LOCK_MINUTES} min.` : 'Your current password is not right');
+  const tried = await passwordTry(env, me.id, row.pass, cur, t);
+  if (tried === 'locked') return fail(429, lockedMsg(null, t));
+  if (tried !== 'ok') {
+    await env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 0, 'wrong current password').run();
+    return fail(tried === 'lock' ? 429 : 403, tried === 'lock' ? lockedMsg(null, t) : 'Your current password is not right');
   }
   const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
   if (b.password === cur) return fail(400, 'Choose a password different from the current one');
-  await env.DB.batch([env.DB.prepare(A.SQL.setPassword).bind(me.id, await A.hashPassword(b.password)),
+  // (an admin sign-in code sent for the old password stops working)
+  await env.DB.batch([env.DB.prepare(A.SQL.setPassword).bind(me.id, await A.hashPassword(b.password)), env.DB.prepare(G.SQL.forget).bind(me.id),
     env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 1, 'changed the password')]);
   return json({ ok: true });
 }
@@ -760,7 +809,10 @@ async function admin(request, env, ctx, url, me) {
     const ex = A.cleanExpiry(b.expires, t); if (!ex.ok) return fail(400, 'Bad expiry date');
     if (self && ex.value != null && ex.value <= t) return fail(400, 'You cannot expire your own account');
     set.push('expires'); vals.push(ex.value);
-    if (ex.value != null && ex.value <= t) reason = 'expired';
+    // ended by the admin (not by time running out): the session goes too, so extending the account later does not
+    // bring a lost device's cookie back (security review 2026-12-08, #10). A customer whose time simply ran out keeps
+    // theirs for renewing.
+    if (ex.value != null && ex.value <= t) { reason = 'expired'; signOut = true; }
   }
   if ('disabled' in b) {
     const d = b.disabled === true ? 1 : 0;
@@ -784,7 +836,9 @@ async function admin(request, env, ctx, url, me) {
   }
   if (!set.length) return fail(400, 'Nothing to change');
   if (signOut) { set.push('sid'); vals.push(null); }
-  await env.DB.prepare(`UPDATE users SET ${set.map((k, i) => `${k} = ?${i + 2}`).join(', ')} WHERE id = ?1`).bind(id, ...vals).run();
+  // (a new password also ends any admin sign-in code sent for the old one)
+  await env.DB.batch([env.DB.prepare(`UPDATE users SET ${set.map((k, i) => `${k} = ?${i + 2}`).join(', ')} WHERE id = ?1`).bind(id, ...vals),
+    ...('password' in b ? [env.DB.prepare(G.SQL.forget).bind(id)] : [])]);
   if (reason) await kick(env, id, null, reason);
   return json({ ok: true });
 }
@@ -892,6 +946,21 @@ async function turnstileOk(env, token, ip, host, action) {
   } catch { return false; }
 }
 const ORDERS_PER_HOUR = 10, OPEN_PER_IP = 3, OPEN_MAX = 300;
+const ORDER_BUSY = {
+  open: 'You already have open orders. Pay one of them, or wait until they close (60 minutes).',
+  hour: 'Too many orders from this network. Try again in an hour.',
+  all: 'Too many open orders right now. Try again in a few minutes.',
+  first: 'This account already has an open order. Pay it (this page links to it on the device that made it), or wait until it closes (60 minutes).'
+};
+// which limit stops a new order (the same limits are checked again by the order's write itself: Pay.SQL.create)
+async function orderStop(env, ip, t, name, first) {
+  const mine = await env.DB.prepare(Pay.SQL.byIp).bind(ip, t - 3600).first();
+  if (mine && mine.open >= OPEN_PER_IP) return fail(429, ORDER_BUSY.open);
+  if (mine && mine.n >= ORDERS_PER_HOUR) return fail(429, ORDER_BUSY.hour);
+  if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, ORDER_BUSY.all);
+  if (first && await env.DB.prepare(Pay.SQL.firstOpen).bind(name, t - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).first()) return fail(409, ORDER_BUSY.first);
+  return null;
+}
 // an active partner ({ code, pct, discount }), or null; activeRef: just the code, or '' (referral.mjs)
 async function activePartner(env, c) {
   const code = Ref.cleanCode(c);
@@ -903,8 +972,8 @@ async function payCreate(request, env, url) {
   const b = await readJson(request, 6144), { ip } = client(request), t = now();
   // per address, counted in the database: 10 orders an hour, 3 open at a time
   const mine = await env.DB.prepare(Pay.SQL.byIp).bind(ip, t - 3600).first();
-  if (mine && mine.open >= OPEN_PER_IP) return fail(429, 'You already have open orders. Pay one of them, or wait until they close (60 minutes).');
-  if (mine && mine.n >= ORDERS_PER_HOUR) return fail(429, 'Too many orders from this network. Try again in an hour.');
+  if (mine && mine.open >= OPEN_PER_IP) return fail(429, ORDER_BUSY.open);
+  if (mine && mine.n >= ORDERS_PER_HOUR) return fail(429, ORDER_BUSY.hour);
   const site = await siteSettings(env, true), pub = publicSite(site);
   if (!pub.pay.enabled) return fail(404, 'Payments are not available right now');
   const plan = site.plans[Number.isInteger(b.plan) ? b.plan : -1];
@@ -920,7 +989,7 @@ async function payCreate(request, env, url) {
   const hc = await humanCheck(env, b.turnstile, ip, url.hostname, 'order');
   if (hc) return hc;
   // the checks that cost nothing come before the password's hashing
-  if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
+  if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, ORDER_BUSY.all);
   let pass = null;
   const user = await env.DB.prepare('SELECT id, expires, disabled, ref, trial FROM users WHERE username = ?1').bind(name).first();
   if (kind === 'new') {
@@ -934,6 +1003,9 @@ async function payCreate(request, env, url) {
   // the plan's, less the partner's discount on an account's first payment (referral.mjs)
   const ref = await Ref.forOrder(env.DB, user, refCode);
   if (ref.error) return fail(400, ref.error, { field: 'ref' });
+  // a trial account's first payment is one order at a time (its discount and partner go to one order only)
+  const first = kind === 'renew' && !!user.trial, cut = t - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60;
+  if (first && await env.DB.prepare(Pay.SQL.firstOpen).bind(name, cut).first()) return fail(409, ORDER_BUSY.first);
   const price = Ref.price(plan.usd, ref.disc), ready = t - RE.HOLD_HOURS * 3600;
   // a signed-in member renewing their own account can pay from their Refer & Earn balance: all of the price when it
   // covers it (applied at once, no USDT), or part of it (the rest in USDT). It is taken when the order is written.
@@ -974,9 +1046,13 @@ async function payCreate(request, env, url) {
     const amount = Pay.pickAmount(usd, taken);
     if (!amount) break;
     const w = await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, usd, plan.days, net,
-      site.pay[net], amount, block, t, ip, since, ref.ref, ref.pct, ref.disc || null, credit || null, uid, ready).run();
+      site.pay[net], amount, block, t, ip, since, ref.ref, ref.pct, ref.disc || null, credit || null, uid, ready,
+      OPEN_PER_IP, ORDERS_PER_HOUR, OPEN_MAX, first ? 1 : 0, cut).run();
     if (w.meta && w.meta.changes === 1) return json({ ok: true, id });
-    // not written: the amount was just taken (try another), or the balance no longer covers its part
+    // not written: a limit was reached meanwhile (a parallel checkout), the balance no longer covers its part, or the
+    // amount was just taken (try another)
+    const stop = await orderStop(env, ip, t, name, first);
+    if (stop) return stop;
     if (credit) {
       const mem = await env.DB.prepare(RE.SQL.member).bind(uid).first(), left = await env.DB.prepare(RE.SQL.avail).bind(uid, ready).first('c');
       if (!(mem && mem.active) || left < Math.round(credit * 100)) return fail(409, 'Your balance just changed. Reload the page and try again.', { field: 'balance' });
@@ -1210,15 +1286,12 @@ async function referApi(request, env, ctx, url, me) {
 async function passwordAgain(env, request, me, pw, why) {
   const { ip, ua } = client(request), t = now(), row = await env.DB.prepare(A.SQL.passCheck).bind(me.id).first();
   if (!row) return fail(401, A.REASONS['logged-out'], { reason: 'logged-out' });
-  if (row.locked_until && row.locked_until > t) return fail(429, `Too many wrong passwords. Try again in ${Math.ceil((row.locked_until - t) / 60)} min.`, { field: 'password' });
-  if (typeof pw === 'string' && pw && pw.length <= 128 && await A.verifyPassword(pw, row.pass)) {
-    if (row.fails) await env.DB.prepare(A.SQL.passOk).bind(me.id).run();
-    return null;
-  }
-  const fails = (row.fails || 0) + 1, lock = fails >= A.MAX_FAILS;
-  await env.DB.batch([env.DB.prepare(A.SQL.failed).bind(me.id, lock ? 0 : fails, lock ? t + A.LOCK_MINUTES * 60 : null),
-    env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 0, why)]);
-  return fail(lock ? 429 : 403, lock ? `Too many wrong passwords. Try again in ${A.LOCK_MINUTES} min.` : 'Your password is not right.', { field: 'password' });
+  if (row.locked_until && row.locked_until > t) return fail(429, lockedMsg(row.locked_until, t), { field: 'password' });
+  const tried = await passwordTry(env, me.id, row.pass, pw, t);
+  if (tried === 'ok') return null;
+  if (tried === 'locked') return fail(429, lockedMsg(null, t), { field: 'password' });
+  await env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 0, why).run();
+  return fail(tried === 'lock' ? 429 : 403, tried === 'lock' ? lockedMsg(null, t) : 'Your password is not right.', { field: 'password' });
 }
 // GET /api/admin/refer: the settings, every member with their numbers, and the withdrawal requests (waiting first).
 // POST /api/admin/refer { on, pct, min }: the settings (a new bonus rate counts from the next order).
@@ -1270,6 +1343,12 @@ async function adminRefer(request, env, url) {
 // ---------------------------------------------------------------- router -----------------------------------
 async function route(request, env, ctx) {
   const url = new URL(request.url), path = url.pathname, m = request.method, get = m === 'GET' || m === 'HEAD';
+  // plain http is never served (security review 2026-12-08, #5): a page visit moves to https, anything else is refused,
+  // so no password or session cookie travels in the clear. Local development (wrangler dev) stays on http.
+  if (url.protocol === 'http:' && !LOCAL_HOST.test(url.hostname)) {
+    if (get) return new Response(null, { status: 301, headers: { location: 'https://' + url.host + url.pathname + url.search, 'cache-control': 'public, max-age=86400' } });
+    return fail(400, 'Use https');
+  }
   const main = canonicalRedirect(url, m, env.CANONICAL_HOST);
   if (main) return new Response(null, { status: 301, headers: { location: main, 'cache-control': 'public, max-age=86400' } });
   await ensureSchema(env);
@@ -1423,9 +1502,19 @@ async function sitePage(request, env, url, path, m) {
   return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
 }
 
+// local development addresses (wrangler dev): the only ones served over plain http
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+// browsers keep to https for a year once they have seen the site over it (security review 2026-12-08, #5)
+const HSTS = 'max-age=31536000; includeSubDomains';
+function withHsts(res, request) {
+  if (res.status === 101 || res.webSocket || !request.url.startsWith('https:')) return res;
+  try { res.headers.set('Strict-Transport-Security', HSTS); return res; }
+  catch { const h = new Headers(res.headers); h.set('Strict-Transport-Security', HSTS); return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h }); }
+}
+
 export default {
   async fetch(request, env, ctx) {
-    try { return await route(request, env, ctx); }
+    try { return withHsts(await route(request, env, ctx), request); }
     catch (e) {
       if (e instanceof HttpError) return fail(e.status, e.message);
       console.log('error', e && e.stack || e);
@@ -1451,7 +1540,7 @@ export default {
       // a required check that is not set up refuses its forms (site audit R1): say so in every run's log
       const gaps = G.missingChecks(env); if (gaps.length) report.config = 'missing: ' + gaps.join('; ');
       if (daily) await env.DB.batch([env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400), env.DB.prepare(A.SQL.trimLastSeen).bind(now() - LOGIN_DAYS * 86400),
-        env.DB.prepare(G.SQL.trim).bind(now() - 86400)]);
+        env.DB.prepare(G.SQL.trim).bind(now() - 86400), env.DB.prepare(Lim.SQL.trim).bind(now())]);
       // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
       for (const net of ['trc20', 'bep20']) {
         try { report['pay-' + net] = await Pay.scan(env.DB, A, Pay.chainConfig(env), net, now(), onPayment(env, ctx)); }

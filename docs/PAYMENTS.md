@@ -93,6 +93,10 @@ mein payment pakki nazar aa rahi ho.
       checks the token with Cloudflare before anything else costly.
     - Per address, counted in D1 so every Worker instance agrees: 3 open orders at a time and 10 orders an hour.
     - 300 open orders in all.
+    - The counts are part of the order's own write (`Pay.SQL.create`), so checkouts sent at the same moment cannot all
+      pass them (security review 2026-12-08, #8).
+    - A trial account's first payment (the one that gets a partner's discount) has one open order at a time
+      (security review #4).
     - The free amount is picked from the free ones (never by chance), and the password is hashed only after every
       cheap check passed.
   - A renewal answers "cannot be renewed online" alike for a missing, disabled or no-expiry account, so the checkout

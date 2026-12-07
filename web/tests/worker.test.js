@@ -2,6 +2,9 @@
 // shape the page reads back, and query limits.
 const { ok, done } = require('./lib/check.js');
 const fs = require('node:fs'), path = require('node:path'), env = require('./lib/env.js');
+// orders as payCreate writes them, with the checkout limits out of the way (Pay.SQL.create's ?22–?26: open orders per
+// address, orders per hour, all open orders, the first-payment rule); the limits have their own checks (security review)
+const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(null), 1e6, 1e6, 1e6, 0, 0];
 (async () => {
   const H = await import(path.resolve(__dirname, '../../worker/history.mjs'));
   const snap = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
@@ -382,11 +385,20 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       nn.subject === 'New admin account: eve' && /made an admin by boss/.test(nn.text), { cn, an, nn });
     if (sqlite) {
       const gdb = new sqlite.DatabaseSync(':memory:'); G.SQL.schema.forEach(q => gdb.exec(q));
-      gdb.prepare(G.SQL.add).run('c1', 1, h1, 2000, 1000, '1.2.3.4'); gdb.prepare(G.SQL.add).run('c2', 1, h2, 2000, 1500, '1.2.3.4');
-      gdb.prepare(G.SQL.wrong).run('c1');
-      ok('sign-in codes in the database: counted per admin and hour, wrong tries counted, removed when used and trimmed after a day',
-        gdb.prepare(G.SQL.recent).get(1, 1200).n === 1 && gdb.prepare(G.SQL.get).get('c1').tries === 1 && Number(gdb.prepare(G.SQL.remove).run('c1').changes) === 1 &&
+      const addCode = (d, id, user, h, at) => Number(d.prepare(G.SQL.add).run(id, user, h, at + G.CODE_MINUTES * 60, at, '1.2.3.4', at - 3600, G.CODES_PER_HOUR).changes);
+      addCode(gdb, 'c1', 1, h1, 1000); addCode(gdb, 'c2', 1, h2, 1500);
+      const s1 = gdb.prepare(G.SQL.spend).get('c1', G.CODE_TRIES, 1100);
+      ok('sign-in codes in the database: counted per admin and hour, a try used up before the code is compared, removed when used and trimmed after a day',
+        gdb.prepare(G.SQL.recent).get(1, 1200).n === 1 && !!s1 && s1.tries === 1 && gdb.prepare(G.SQL.get).get('c1').tries === 1 && Number(gdb.prepare(G.SQL.remove).run('c1').changes) === 1 &&
         Number(gdb.prepare(G.SQL.trim).run(1600).changes) === 1 && !gdb.prepare(G.SQL.get).get('c2'));
+      // security review 2026-12-08 #3: the hour's count is part of the write, and a try is used up before the comparison
+      const g2 = new sqlite.DatabaseSync(':memory:'); G.SQL.schema.forEach(q => g2.exec(q));
+      const made = [1, 2, 3, 4, 5, 6].map(i => addCode(g2, 'k' + i, 7, h1, 5000 + i));
+      const tries = Array.from({ length: G.CODE_TRIES + 2 }, () => g2.prepare(G.SQL.spend).get('k1', G.CODE_TRIES, 5100));
+      ok('security review #3: the 6th code in an hour is not written; a code gives exactly 5 tries, none once expired; a used-up code still counts for the hour; a new password forgets them',
+        made.join() === '1,1,1,1,1,0' && tries.filter(Boolean).length === G.CODE_TRIES && tries[G.CODE_TRIES - 1].tries === G.CODE_TRIES && !tries[G.CODE_TRIES] &&
+        !g2.prepare(G.SQL.spend).get('k2', G.CODE_TRIES, 5002 + G.CODE_MINUTES * 60 + 1) && addCode(g2, 'k7', 7, h1, 5100) === 0 && addCode(g2, 'k8', 7, h1, 5005 + 3601) === 1 &&
+        Number(g2.prepare(G.SQL.forget).run(7).changes) === 6, { made, tries });
     }
   }
 
@@ -426,7 +438,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('sales months: the last 6 months up to now, oldest first, across a year', Sales.lastMonths(Date.UTC(2027, 1, 10) / 1000, 6).join() === '2026-09,2026-10,2026-11,2026-12,2027-01,2027-02');
     if (sqlite) {
       const sdb = new sqlite.DatabaseSync(':memory:'); [...Pay2.SQL.schema, ...Au4.SQL.schema, ...Tr2.SQL.schema, ...Ref2.SQL.schema, ...RE2.SQL.schema].forEach(q => sdb.exec(q));
-      const ord = (id, kind, user, amount, received, status, paid) => { sdb.prepare(Pay2.SQL.create).run(id, kind, user, null, '', 'Monthly', 10, 30, 'trc20', 'T', amount, null, paid || now, '1.1.1.1');
+      const ord = (id, kind, user, amount, received, status, paid) => { sdb.prepare(Pay2.SQL.create).run(...orderArgs(id, kind, user, null, '', 'Monthly', 10, 30, 'trc20', 'T', amount, null, paid || now, '1.1.1.1'));
         sdb.prepare('UPDATE orders SET status = ?2, received = ?3, paid_at = ?4 WHERE id = ?1').run(id, status, received, paid); };
       ord('a', 'new', 'ann', '10.0101', '10.0101', 'paid', now - 86400);              // this month
       ord('b', 'renew', 'ann', '27.0202', '27.0202', 'paid', now - 3 * 86400);       // this month
@@ -574,7 +586,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       [...Au2.SQL.schema, ...Pay.SQL.schema, ...RefP.SQL.schema, ...REP.SQL.schema].forEach(q => db.exec(q));
       const now = 1800000000, hash = await Au2.hashPassword('customer-pass-1');
       // (the fixtures here reuse amounts on purpose: ?15, the start of the reserved window, is set past every order)
-      const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, extra.contact || '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1', now + 1e9);
+      const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(...orderArgs(id, kind, user, kind === 'new' ? hash : null, extra.contact || '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1', now + 1e9));
         if (extra.status) db.prepare('UPDATE orders SET status = ?2 WHERE id = ?1').run(id, extra.status); return db.prepare(Pay.SQL.get).get(id); };
       const units = a => Pay.toUnits(a, 6);
       // a new account
@@ -709,7 +721,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       }
       // ---- site audit F2: the amount is reserved by the write itself ----
       {
-        const mk = (id, net, amount, created) => db.prepare(Pay.SQL.create).run(id, 'new', 'race-' + id, hash, '', 'Pro', 10, 30, net, net === 'trc20' ? TRON : BEP, amount, null, created, '2.2.2.2', now - 25 * 3600).changes;
+        const mk = (id, net, amount, created) => db.prepare(Pay.SQL.create).run(...orderArgs(id, 'new', 'race-' + id, hash, '', 'Pro', 10, 30, net, net === 'trc20' ? TRON : BEP, amount, null, created, '2.2.2.2', now - 25 * 3600)).changes;
         const a = mk('rc1', 'trc20', '10.0013', now), b = mk('rc2', 'trc20', '10.0013', now), c = mk('rc3', 'bep20', '10.0013', now);
         db.prepare("UPDATE orders SET created = ?1 WHERE id = 'rc1'").run(now - 26 * 3600);
         const d = mk('rc4', 'trc20', '10.0013', now);
@@ -871,8 +883,8 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         cases.renewOwn.disc === 0 && cases.renewOwn.pct === 30 && cases.keeps.disc === 0 && cases.trialInactive.disc === 0 && cases.none.disc === 0, cases);
 
       // as payCreate makes it: the price is the plan's (10) less the discount
-      const order = (id, kind, user, amount, ref) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', Ref.price(10, ref && ref.disc), 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1', now + 1e9,
-        ref ? ref.ref : null, ref ? ref.pct : null, ref && ref.disc ? ref.disc : null);
+      const order = (id, kind, user, amount, ref) => { db.prepare(Pay.SQL.create).run(...orderArgs(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', Ref.price(10, ref && ref.disc), 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1', now + 1e9,
+        ref ? ref.ref : null, ref ? ref.pct : null, ref && ref.disc ? ref.disc : null));
         return db.prepare(Pay.SQL.get).get(id); };
       const userOf = n => db.prepare('SELECT * FROM users WHERE username = ?1').get(n);
       // a new account bought with the partner's code
@@ -993,8 +1005,8 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         own.error === Ref.OWN_CODE && ownTrial.error === Ref.OWN_CODE && fresh.ref === 'ALICE' && fresh.pct === 20 && fresh.disc === 0 && other.ref === null && !other.error, { own, ownTrial, fresh, other });
 
       // orders as payCreate makes them (?15 past every order: amounts may repeat here)
-      const mk = (id, kind, user, usd, amount, ref, credit, at) => Number(db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', usd, 30, 'trc20', TRON, amount, null, at, '1.1.1.1', at + 1e9,
-        ref ? ref.ref : null, ref ? ref.pct : null, ref && ref.disc ? ref.disc : null, credit ? credit.usd : null, credit ? credit.user : null, credit ? ready(at) : null).changes);
+      const mk = (id, kind, user, usd, amount, ref, credit, at) => Number(db.prepare(Pay.SQL.create).run(...orderArgs(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', usd, 30, 'trc20', TRON, amount, null, at, '1.1.1.1', at + 1e9,
+        ref ? ref.ref : null, ref ? ref.pct : null, ref && ref.disc ? ref.disc : null, credit ? credit.usd : null, credit ? credit.user : null, credit ? ready(at) : null)).changes);
       const pay = async (id, at, amount) => Pay.fulfil(D1, Au, db.prepare(Pay.SQL.get).get(id), { txid: 'tx-' + id, units: units(amount || db.prepare(Pay.SQL.get).get(id).amount) }, at);
       const me = t => RE.summary(db.prepare(RE.SQL.me).get(A, ready(t)), { min: 20 }, t);
       const avail = t => db.prepare(RE.SQL.avail).get(A, ready(t)).c;
@@ -1389,6 +1401,86 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       S.longShare === 80.9 && S.comm === 12000 + 25000 - 14000 - 190000 && S.dComm === 0 && S.small === 20000 && S.weeks.length === 2 && S.weeks[1].join() === '2026-12-01,120824,28530', S);
     ok('cot: where the funds stand in their 1- and 3-year ranges (0 = least long, 100 = most long)', S3.index3y === 100 && S3.index1y === 100 && S3.years === 3 &&
       S3.high3y.d === many[169].d && S3.low3y.d === many[14].d && S3.weeks.length === 52 && C.summary({ weeks: many.slice(0, 1) }) === null, { i: [S3.index1y, S3.index3y], hi: S3.high3y, lo: S3.low3y });
+  }
+  // ---- security review 2026-12-08: checks that parallel requests cannot get around ----
+  if (sqlite) {
+    const Au = await import(path.resolve(__dirname, '../../worker/auth.mjs')), Lim = await import(path.resolve(__dirname, '../../worker/limits.mjs'));
+    const Tr = await import(path.resolve(__dirname, '../../worker/trial.mjs')), Pay = await import(path.resolve(__dirname, '../../worker/pay.mjs'));
+    const RefP = await import(path.resolve(__dirname, '../../worker/referral.mjs')), REP = await import(path.resolve(__dirname, '../../worker/refer.mjs'));
+    const db = new sqlite.DatabaseSync(':memory:');
+    [...Au.SQL.schema, ...Lim.SQL.schema, ...Tr.SQL.schema, ...Pay.SQL.schema, ...RefP.SQL.schema, ...REP.SQL.schema].forEach(q => db.exec(q));
+    const D1 = { prepare: q => { const st = db.prepare(q); return { bind: (...a) => ({
+      first: async c => { const r = st.get(...a); return r ? (c ? r[c] : { ...r }) : null; },
+      run: async () => ({ meta: { changes: Number(st.run(...a).changes) } }) }) }; } };
+    const T = 1800000000, LOCK = Au.LOCK_MINUTES * 60;
+    const user = name => Number(db.prepare("INSERT INTO users (username, pass, role, created) VALUES (?1, 'h', 'user', 1)").run(name).lastInsertRowid);
+
+    // #2: each password try is counted by one statement before the password is checked
+    const ann = user('ann');
+    const attempt = t => db.prepare(Au.SQL.attempt).get(ann, t, Au.MAX_FAILS, LOCK);
+    const burst = Array.from({ length: 8 }, () => attempt(T)), still = attempt(T + LOCK - 1), after = attempt(T + LOCK);
+    const cleared = Number(db.prepare(Au.SQL.passOk).run(ann).changes), row = db.prepare('SELECT fails, locked_until FROM users WHERE id = ?1').get(ann);
+    ok('security review #2: password tries are counted before the check: of 8 tries only 5 are checked, the 5th locks the account for 15 minutes; then a right password clears the count',
+      burst.filter(Boolean).length === Au.MAX_FAILS && burst[Au.MAX_FAILS - 1].locked_until === T + LOCK && !burst[Au.MAX_FAILS] && !still &&
+      !!after && after.fails === 1 && cleared === 1 && row.fails === 0 && row.locked_until === null && Number(db.prepare(Au.SQL.passOk).run(ann).changes) === 0, { burst, still, after, row });
+
+    // #2/#3: the tries per network address (an unknown username has no account to count on)
+    const takes = []; for (let i = 0; i < Lim.IP_FAILS + 2; i++) takes.push(await Lim.take(D1, 'login:9.9.9.9', T, Lim.IP_WINDOW, Lim.IP_FAILS));
+    await Lim.giveBack(D1, 'login:9.9.9.9');
+    const n9 = db.prepare('SELECT n FROM limits WHERE k = ?1').get('login:9.9.9.9').n;
+    const fresh = await Lim.take(D1, 'login:9.9.9.9', T + Lim.IP_WINDOW, Lim.IP_WINDOW, Lim.IP_FAILS), other = await Lim.take(D1, 'login:8.8.8.8', T, Lim.IP_WINDOW, Lim.IP_FAILS);
+    ok('security review #2: a network address gets 20 tries in 15 minutes, each counted in one statement; a right password gives its try back; the next window starts afresh; old counters are trimmed',
+      takes.filter(Boolean).length === Lim.IP_FAILS && !takes[Lim.IP_FAILS] && n9 === Lim.IP_FAILS + 1 && fresh && other &&
+      Number(db.prepare(Lim.SQL.trim).run(T + 2 * Lim.IP_WINDOW).changes) === 2, { takes, n9 });
+
+    // #6: the trial's checks and its writes: the account is made only with its own trial row
+    const trial = (email, ip, name, t, perIp = Tr.TRIALS_PER_IP_DAY, perDay = Tr.TRIALS_PER_DAY) => {
+      const a = Number(db.prepare(Tr.SQL.addIf).run(email, ip, name, t, perIp, perDay).changes), b = Number(db.prepare(Tr.SQL.user).run(name, 'h', t + 86400, 'trial', t, email).changes);
+      return a + ':' + b + ':' + (db.prepare(Tr.SQL.made).get(name, t) ? 1 : 0);
+    };
+    const tr = [trial('a@x.com', '1.1.1.1', 'tr1', T), trial('a@x.com', '2.2.2.2', 'tr2', T), trial('b@x.com', '1.1.1.1', 'tr3', T + 5),
+      trial('c@x.com', '3.3.3.3', 'tr4', T + 6, 1, 1), trial('d@x.com', '4.4.4.4', 'tr5', T + 7)];
+    ok('security review #6: two trial starts with one email at once make one account; a second trial from the same address or past the day total makes none',
+      tr.join() === '1:1:1,0:0:0,0:0:0,0:0:0,1:1:1' && db.prepare('SELECT COUNT(*) AS n FROM users WHERE trial = 1').get().n === 2, tr);
+
+    // #8 and #4: the checkout limits and the first payment, in the order's own write
+    const order = (id, ip, at, o = {}) => Number(db.prepare(Pay.SQL.create).run(id, o.kind || 'new', o.user || 'u-' + id, o.kind === 'renew' ? null : 'h', '', 'Pro', 10, 30, 'trc20', 'TADDR',
+      '10.0001', null, at, ip, at + 1e9, null, null, null, null, null, null, 3, o.hour || 10, o.max || 300, o.first ? 1 : 0,
+      at - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).changes);
+    const setStatus = (id, s) => db.prepare('UPDATE orders SET status = ?2 WHERE id = ?1').run(id, s);
+    const ipOpen = ['p1', 'p2', 'p3', 'p4'].map(id => order(id, '5.5.5.5', T));
+    ['p1', 'p2', 'p3'].forEach(id => setStatus(id, 'expired'));
+    // (p1–p3 closed: the address has no open order, but 3 orders this hour)
+    const hour = [order('p5', '5.5.5.5', T + 10, { hour: 3 }), order('p6', '5.5.5.5', T + 3700, { hour: 3 })];
+    // (one order open in all: p6)
+    const all = [order('p7', '6.6.6.6', T + 20, { max: 1 }), order('p8', '6.6.6.6', T + 20, { max: 3 })];
+    const first = [order('r1', '7.7.7.7', T, { kind: 'renew', user: 'tri', first: true }), order('r2', '8.8.8.8', T, { kind: 'renew', user: 'tri', first: true }),
+      order('r3', '8.8.8.8', T, { kind: 'renew', user: 'tri' })];
+    setStatus('r1', 'expired'); setStatus('r3', 'expired');
+    first.push(order('r4', '8.8.8.8', T + 30, { kind: 'renew', user: 'tri', first: true }));
+    ok('security review #8: 3 open orders per address, 10 orders an hour, a cap on all open orders, checked by the write itself',
+      ipOpen.join() === '1,1,1,0' && hour.join() === '0,1' && all.join() === '0,1', { ipOpen, hour, all });
+    ok('security review #4: a trial account\'s first payment has one open order at a time (its discount and partner go to one order); other renewals are not limited',
+      first.join() === '1,0,1,1', first);
+
+    // #4: a partner's paid order does not take over a customer who has paid before
+    const paid = (id, uid, ref) => db.prepare("INSERT INTO orders (id, kind, username, plan, usd, days, net, address, amount, status, created, user_id, ref) VALUES (?1, 'renew', 'x', 'Pro', 10, 30, 'trc20', 'T', ?1, 'paid', 1, ?2, ?3)").run(id, uid, ref);
+    const old = user('old-customer'), fresh2 = user('new-customer');
+    paid('q1', old, null); paid('q2', old, 'GOLD'); paid('q3', fresh2, 'GOLD');
+    const took = [Number(db.prepare(Pay.SQL.userRef).run('q2').changes), Number(db.prepare(Pay.SQL.userRef).run('q3').changes)];
+    ok('security review #4: a partner\'s code counts on an account\'s first paid order only', took.join() === '0,1' &&
+      db.prepare('SELECT ref FROM users WHERE id = ?1').get(old).ref === null && db.prepare('SELECT ref FROM users WHERE id = ?1').get(fresh2).ref === 'GOLD', took);
+  }
+
+  // ---- security review 2026-12-08 #11: Google Fonts only on the pages that link them ----
+  {
+    const Sec = await import(path.resolve(__dirname, '../../worker/security.mjs'));
+    const read = f => fs.readFileSync(path.resolve(__dirname, '../' + f), 'utf8');
+    const pol = async f => (await Sec.pageHeaders(read(f), 'wss://x'))['Content-Security-Policy'];
+    const admin = await pol('admin.html'), login = await pol('login.html');
+    ok('security review #11: the admin page links no fonts and its policy allows nothing from Google; pages that link Google Fonts allow just that',
+      !/fonts\.googleapis|fonts\.gstatic/.test(read('admin.html')) && !/googleapis|gstatic/.test(admin) && /font-src 'self'/.test(admin) &&
+      /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/.test(login) && /font-src https:\/\/fonts\.gstatic\.com/.test(login), { admin, login });
   }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

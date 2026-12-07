@@ -5416,8 +5416,13 @@ details.sa-more summary:hover { color: var(--fg); }
       try { if (ws) ws.close(); } catch (e) {}
       try { if (hub && hub.ws) { hub.retry = function () {}; hub.ws.close(); } } catch (e) {}
       // (the server's own "logged-out" while this page asked to sign out confirms it: the message is shown)
-      location.replace('/login' + (reason && /^[a-z-]{2,20}$/.test(reason) && (reason !== 'logged-out' || outBusy) ? '?r=' + reason : ''));
+      // a saved copy opened from a file has no site of its own: it goes to the site's sign-in page
+      var base = /^https?:$/.test(location.protocol) ? '' : LIVE_URL.replace(/\/$/, '');
+      location.replace(base + '/login' + (reason && /^[a-z-]{2,20}$/.test(reason) && (reason !== 'logged-out' || outBusy) ? '?r=' + reason : ''));
     }
+    // the signed-in chart works only on the site, where every visit checks the session: a copy saved to a file
+    // (File > Save page) is closed at once (security review 2026-12-08, #1)
+    if (location.protocol === 'file:') { end('saved-copy'); return; }
     // Sign out is done only when the server says so (audit C7): until then the page and its session stay as they are,
     // and a failure (an error answer or no answer) says so and leaves the button ready to try again
     var outBusy = false;
@@ -5471,10 +5476,13 @@ details.sa-more summary:hover { color: var(--fg); }
     // the access period: at its end the page asks the server, whose clock decides (this device's clock may run ahead):
     // - refused (expired, or anything else): the page signs out with the server's reason;
     // - still valid (e.g. renewed meanwhile in another tab): the new end date applies, timed by the server's clock;
-    // - no answer: asked again in 30 s (the server refuses an expired session's data meanwhile anyway)
+    // - no answer: asked again in 30 s (the server refuses an expired session's data meanwhile anyway); once this
+    //   device's clock is 10 minutes past the end date with still no answer, the page signs out (a copy kept open
+    //   away from the site does not keep working after the access ends; security review 2026-12-08, #1)
     var armT = null;
     if (ACCOUNT.exp) (function arm(wait) {
       clearTimeout(armT);
+      function noAnswer() { if (Date.now() / 1000 > ACCOUNT.exp + 600) end('expired'); else arm(30000); }
       var ms = wait != null ? wait : ACCOUNT.exp * 1000 - Date.now();
       if (ms > 0) { armT = setTimeout(function () { arm(); }, Math.min(ms, 2e9)); return; }
       fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
@@ -5482,12 +5490,12 @@ details.sa-more summary:hover { color: var(--fg); }
       }).then(function (x) {
         var j = x.j, a = j && j.ok && j.account;
         if (x.status === 401) { end((j && j.reason) || 'expired'); return; }
-        if (!a) { arm(30000); return; }
+        if (!a) { noAnswer(); return; }
         ACCOUNT.exp = a.exp; ACCOUNT.trial = !!a.trial; showExp(); renewCheck();
         if (a.exp == null) { $('acctExp').textContent = ''; $('renewWrap').hidden = true; return; }
         var left = typeof j.now === 'number' ? a.exp - j.now : a.exp - Date.now() / 1000;
         arm(Math.max(5000, left * 1000));
-      }, function () { arm(30000); });
+      }, noAnswer);
     })();
     // back from sleep or a hidden tab: a socket that died meanwhile is noticed at once (one that looks open is pinged now,
     // so a half-open link closes within 15 s instead of waiting for the next 30 s ping)

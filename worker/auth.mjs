@@ -159,8 +159,15 @@ export const SQL = {
   byId: 'SELECT id, username, role, expires, disabled, sid, sid_at, trial FROM users WHERE id = ?1',
   // the signed-in customer changes their own password (after checking the current one, with the same lock as sign-in)
   passCheck: 'SELECT pass, fails, locked_until FROM users WHERE id = ?1',
-  // the password typed right again (a withdrawal): earlier wrong tries no longer count toward the lock
-  passOk: 'UPDATE users SET fails = 0 WHERE id = ?1 AND fails > 0',
+  // one password attempt (sign-in, password change, a withdrawal), counted before the password is checked: one
+  // statement, so parallel attempts cannot all read the same count (security review 2026-12-08, #2). The MAX_FAILS-th
+  // attempt locks the account for LOCK_MINUTES (?3 MAX_FAILS, ?4 the lock in seconds); a locked account gets no row
+  // back, so the attempt is refused before its password is checked
+  attempt: `UPDATE users SET fails = CASE WHEN fails + 1 >= ?3 THEN 0 ELSE fails + 1 END,
+      locked_until = CASE WHEN fails + 1 >= ?3 THEN ?2 + ?4 ELSE locked_until END
+    WHERE id = ?1 AND (locked_until IS NULL OR locked_until <= ?2) RETURNING fails, locked_until`,
+  // the password was right: the attempts before it no longer count (nor a lock this very attempt set)
+  passOk: 'UPDATE users SET fails = 0, locked_until = NULL WHERE id = ?1 AND (fails > 0 OR locked_until IS NOT NULL)',
   setPassword: 'UPDATE users SET pass = ?2, fails = 0, locked_until = NULL WHERE id = ?1',
   // the same password, hashed again with today's settings; only if nobody changed it in the meantime
   rehash: 'UPDATE users SET pass = ?2 WHERE id = ?1 AND pass = ?3',
@@ -168,7 +175,6 @@ export const SQL = {
   admins: "SELECT COUNT(*) AS n FROM users WHERE role = 'admin'",
   create: 'INSERT INTO users (username, pass, role, expires, note, created, trial) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',
   signIn: 'UPDATE users SET sid = ?2, sid_at = ?3, last_login = ?3, last_ip = ?4, last_ua = ?5, fails = 0, locked_until = NULL WHERE id = ?1',
-  failed: 'UPDATE users SET fails = ?2, locked_until = ?3 WHERE id = ?1',
   signOut: 'UPDATE users SET sid = NULL WHERE id = ?1',
   signOutIf: 'UPDATE users SET sid = NULL WHERE id = ?1 AND sid = ?2',
   logLogin: 'INSERT INTO logins (user_id, t, ip, ua, ok, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',

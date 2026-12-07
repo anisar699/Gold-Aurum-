@@ -210,10 +210,20 @@ export const SQL = {
   // or less with a partner's discount); ?16, ?17, ?18: the partner the order counts for, their share and the
   // discount (referral.mjs), or null. ?19, ?20: the part of the price paid from member ?20's referral balance (null for
   // none; ?7 is then the rest), written only when the balance covers it (bonuses ready when paid at or before ?21).
+  // The limits are part of the same statement, so parallel checkouts cannot all pass them (security review 2026-12-08,
+  // #8 and #4): this address's open orders (?22) and orders in the last hour (?23), all open orders (?24), and for an
+  // account's first payment (?25 = 1: a trial renewing) no other open order of that account (pending since ?26, or
+  // being applied), so the first-payment discount and partner go to one order only.
   create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip, ref, ref_pct, ref_disc,
       credit, credit_user)
     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14, ?16, ?17, ?18, ?19, ?20
-    WHERE NOT EXISTS (SELECT 1 FROM orders WHERE net = ?9 AND amount = ?11 AND created > ?15) AND ${CREDIT_OK('?19', '?20', '?21')}`,
+    WHERE NOT EXISTS (SELECT 1 FROM orders WHERE net = ?9 AND amount = ?11 AND created > ?15) AND ${CREDIT_OK('?19', '?20', '?21')}
+      AND (SELECT COUNT(*) FROM orders WHERE ip = ?14 AND status = 'pending') < ?22
+      AND (SELECT COUNT(*) FROM orders WHERE ip = ?14 AND created > ?13 - 3600) < ?23
+      AND (SELECT COUNT(*) FROM orders WHERE status = 'pending') < ?24
+      AND (?25 = 0 OR NOT EXISTS (SELECT 1 FROM orders WHERE username = ?3 AND kind = 'renew' AND (status = 'paying' OR (status = 'pending' AND created > ?26))))`,
+  // an account's open order (for its first payment: see create)
+  firstOpen: "SELECT 1 FROM orders WHERE username = ?1 AND kind = 'renew' AND (status = 'paying' OR (status = 'pending' AND created > ?2)) LIMIT 1",
   get: 'SELECT * FROM orders WHERE id = ?1',
   // amounts still in use on a network (open orders and the last day's: a late payment must not match a new order)
   amounts: 'SELECT amount FROM orders WHERE net = ?1 AND created > ?2',
@@ -250,10 +260,12 @@ export const SQL = {
   donePaidRenew: `UPDATE orders SET status = 'paid', user_id = ?2, access_to = (SELECT expires FROM users WHERE id = ?2), note = '', pass = NULL
     WHERE id = ?1 AND status = 'paying' AND EXISTS (SELECT 1 FROM users WHERE id = ?2 AND disabled = 0 AND expires IS NOT NULL)`,
   // the last step of the same transaction: a paid order with a partner makes the account that partner's, unless it has
-  // one already (the first partner keeps the customer; referral.mjs)
+  // one already (the first partner keeps the customer; referral.mjs), and only on the account's first paid order: a
+  // partner's order paid after another one does not take the customer over (security review 2026-12-08, #4)
   userRef: `UPDATE users SET ref = (SELECT ref FROM orders WHERE id = ?1)
     WHERE id = (SELECT user_id FROM orders WHERE id = ?1) AND ref IS NULL
-      AND EXISTS (SELECT 1 FROM orders WHERE id = ?1 AND status = 'paid' AND ref IS NOT NULL)`,
+      AND EXISTS (SELECT 1 FROM orders WHERE id = ?1 AND status = 'paid' AND ref IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM orders p WHERE p.user_id = users.id AND p.status = 'paid' AND p.id != ?1)`,
   expire: "UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created <= ?1",
   // an order left half-applied (the database failed in between) goes to the admin's check instead of staying stuck
   unstick: "UPDATE orders SET status = 'review', note = 'interrupted while applying the payment: check the account before approving' WHERE id = ?1 AND status = 'paying' AND (paid_at IS NULL OR paid_at < ?2)",

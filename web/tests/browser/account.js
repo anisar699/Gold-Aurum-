@@ -80,7 +80,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
       await p.route('**/api/admin/brief', r => { calls.push('brief:' + r.request().method()); return r.fulfill({ json: { ok: true, ran: 'ai', brief: opts.rewritten } }); });
     }
     if (opts.cot !== undefined) await p.route('**/api/cot', r => { calls.push('cot'); return r.fulfill({ json: { ok: true, cot: opts.cot } }); });
-    await p.goto(base + '/');
+    if (opts.routes) await opts.routes(p);
+    await p.goto(opts.url || base + '/');
     return { p, ctx, sockets, calls };
   }
   const later = Math.floor(Date.now() / 1000) + 40 * 86400;
@@ -168,6 +169,21 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('a device clock running ahead, or no answer from the server, does not sign the page out early',
     new URL(SK.p.url()).pathname === '/' && SK.calls.includes('session') && new URL(NF.p.url()).pathname === '/' && NF.calls.includes('session'), { sk: SK.p.url(), nf: NF.p.url() });
   await SK.ctx.close(); await NF.ctx.close();
+  // security review 2026-12-08 #1: still no answer 10 minutes after the end date (a copy kept open away from the site,
+  // or offline): the page signs out
+  const NF2 = await open({ u: 'sara', role: 'user', exp: cnow - 700 }, { sessionAbort: true });
+  await NF2.p.waitForURL(/\/login\?r=expired$/, { timeout: 8000 }).catch(() => {});
+  ok('security review #1: with no answer from the server 10 minutes past the end date, the page signs out', /\/login\?r=expired$/.test(NF2.p.url()) && NF2.calls.includes('session'), NF2.p.url());
+  await NF2.ctx.close();
+  // ...and a copy of the signed-in chart saved to a file (File > Save page) closes at once, to the site's sign-in page
+  const savedFile = require('node:path').join(__dirname, '../out/saved-copy.html');
+  fs.mkdirSync(require('node:path').dirname(savedFile), { recursive: true });
+  fs.writeFileSync(savedFile, src.replace('<head>', '<head>\n<meta name="aurum-account" content="' + JSON.stringify({ u: 'sara', role: 'user', exp: cnow + 86400 }).replace(/"/g, '&quot;') + '">'));
+  const SC = await open(null, { url: 'file://' + savedFile, routes: p => p.route('https://xauusdterminal.com/**', r => r.fulfill({ contentType: 'text/html', body: '<title>login</title>' })) });
+  await SC.p.waitForURL(/xauusdterminal\.com\/login/, { timeout: 15000 }).catch(() => {});
+  ok('security review #1: a saved copy of the signed-in chart, opened from a file, goes to the site\'s sign-in page and says why',
+    SC.p.url() === 'https://xauusdterminal.com/login?r=saved-copy' && SC.sockets.length === 0, SC.p.url());
+  await SC.ctx.close();
   // ...unless the account was renewed meanwhile (paid in another tab): the page keeps running with the new date
   const renewed = Math.floor(Date.now() / 1000) + 30 * 86400;
   const RN = await open({ u: 'sara', role: 'user', exp: Math.floor(Date.now() / 1000) - 60 }, { session: { ok: true, account: { u: 'sara', role: 'user', exp: renewed } } });

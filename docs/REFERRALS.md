@@ -77,8 +77,8 @@ us partner ka share kam rakhein, ya us order ko hisab mein khud kaat lein.
 - `orders.ref`, `orders.ref_pct`, `orders.ref_disc`: the partner an order counts for, their share at the time of the
   order and the discount it got (null when none). `orders.usd` is the price asked, after the discount.
 - `users.ref`: the partner an account belongs to. Indexes `orders_ref (ref, status)` and `users_ref (ref)`.
-- `SCHEMA_VERSION` is 9. Fresh databases get the columns in their `CREATE TABLE`; older ones by `ALTER TABLE`
-  ("duplicate column" means already there).
+- These columns came with `SCHEMA_VERSION` 9 (it is 11 now). Fresh databases get the columns in their `CREATE TABLE`;
+  older ones by `ALTER TABLE` ("duplicate column" means already there).
 
 **The link:** `GET /r/<CODE>` checks that the code names an active partner. It then redirects to `/` with
 `Set-Cookie: aurum_ref=<CODE>; Max-Age=2592000; Path=/; SameSite=Lax; Secure`. Any page opened with `?ref=<CODE>` adds the same cookie.
@@ -96,7 +96,8 @@ written on the new account in the same batch as the account (`trialRef`, only wh
   - otherwise the active partner whose code was given;
   - an unknown or inactive code is refused with 400 and `field: "ref"`.
 - The discount (`disc`) is the partner's, and only when all of these hold:
-  - it is the account's first payment (a new account, or a trial account);
+  - it is the account's first payment (a new account, or a trial account), and the account has no other open order
+    for it (one discounted order at a time: security review 2026-12-08, #4);
   - the code in the box is that partner's;
   - the partner is active.
 
@@ -110,8 +111,9 @@ written on the new account in the same batch as the account (`trialRef`, only wh
 - The order's page shows `discount` and `code` when the order got one.
 
 **The payment:** both apply batches (new account and renewal) end with `userRef`. When the order is paid and has a
-partner, it makes the account that partner's, unless the account already has one. It runs in the same transaction as
-the payment, so a paid order and its attribution cannot part.
+partner, it makes the account that partner's, unless the account already has one or has paid an order before (a
+partner's order paid after a first one does not take the customer over: security review 2026-12-08, #4). It runs in
+the same transaction as the payment, so a paid order and its attribution cannot part.
 
 **The admin API** (admin only; posts same-origin):
 - `GET /api/admin/partners`: every partner with accounts, trials, paid orders, revenue, earned, paid and owed (to the

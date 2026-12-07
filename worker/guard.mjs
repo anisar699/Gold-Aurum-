@@ -25,11 +25,18 @@ export const SQL = {
       expires INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, ip TEXT)`,
     'CREATE INDEX IF NOT EXISTS login_codes_user ON login_codes (user_id, created)'
   ],
-  add: 'INSERT INTO login_codes (id, user_id, code_hash, expires, created, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+  // a new code, written only while the admin has had fewer than ?8 codes since ?7: the count and the write are one
+  // statement, so parallel sign-ins cannot get more codes (security review 2026-12-08, #3). Codes used up by wrong
+  // tries stay counted until the daily trim
+  add: `INSERT INTO login_codes (id, user_id, code_hash, expires, created, ip) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+    WHERE (SELECT COUNT(*) FROM login_codes WHERE user_id = ?2 AND created > ?7) < ?8`,
   get: 'SELECT * FROM login_codes WHERE id = ?1',
   recent: 'SELECT COUNT(*) AS n FROM login_codes WHERE user_id = ?1 AND created > ?2',
-  wrong: 'UPDATE login_codes SET tries = tries + 1 WHERE id = ?1',
+  // one try used up before the code is compared (?2 tries allowed, ?3 now): no row back, no try left
+  spend: 'UPDATE login_codes SET tries = tries + 1 WHERE id = ?1 AND tries < ?2 AND expires >= ?3 RETURNING tries',
   remove: 'DELETE FROM login_codes WHERE id = ?1',
+  // the admin's password changed: a code sent for the old one no longer works
+  forget: 'DELETE FROM login_codes WHERE user_id = ?1',
   trim: 'DELETE FROM login_codes WHERE created < ?1'
 };
 

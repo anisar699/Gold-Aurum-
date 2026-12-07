@@ -94,8 +94,11 @@ for (const f of FILES) cpSync(join(root, 'web', f), join(out, f));
 for (const d of DIRS) { rmSync(join(out, d), { recursive: true, force: true }); cpSync(join(root, 'web', d), join(out, d), { recursive: true }); }
 // the public files are served straight from the assets (wrangler.jsonc: the "!" patterns of run_worker_first),
 // so these headers are the ones they get
-rules.push('/img/*', '  Cache-Control: public, max-age=86400', '  X-Content-Type-Options: nosniff', '',
-  '/icons/*', '  Cache-Control: public, max-age=604800', '  X-Content-Type-Options: nosniff', '',
-  '/manifest.webmanifest', '  Content-Type: application/manifest+json', '  Cache-Control: no-cache', '',
-  '/sw.js', '  Cache-Control: no-cache', '  X-Content-Type-Options: nosniff', '');
+// (HSTS as well: browsers keep to https, security review 2026-12-08 #5; the Worker adds it to everything it serves)
+const HSTS = '  Strict-Transport-Security: max-age=31536000; includeSubDomains';
+rules.push('/img/*', '  Cache-Control: public, max-age=86400', '  X-Content-Type-Options: nosniff', HSTS, '',
+  '/icons/*', '  Cache-Control: public, max-age=604800', '  X-Content-Type-Options: nosniff', HSTS, '',
+  '/manifest.webmanifest', '  Content-Type: application/manifest+json', '  Cache-Control: no-cache', HSTS, '',
+  '/sw.js', '  Cache-Control: no-cache', '  X-Content-Type-Options: nosniff', HSTS, '',
+  '/offline.html', '  X-Content-Type-Options: nosniff', HSTS, '');
 writeFileSync(join(out, '_headers'), rules.join('\n'));

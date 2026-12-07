@@ -273,11 +273,26 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       (await get('/api/session', S2)).status === 200 && (await get('/', S1)).headers.get('location') === '/login?r=other-device');
     ok('a socket from another site is refused', (await new Promise(r => { const w = new WebSocket(base.replace('http', 'ws') + '/api/session/ws', { headers: { cookie: S2, origin: 'https://evil.example' } }); w.onopen = () => { w.close(); r(false); }; w.onerror = () => r(true); })));
     ok('a sign-in posted from another site is refused', (await post('/api/login', { username: 'sara', password: 'sara-password' }, null, { origin: 'https://evil.example' })).status === 403);
+    const big = await post('/api/login', { username: 'sara', password: 'p'.repeat(5000) });
+    ok('security review #9: a request body over its limit is refused (413) before it is read', big.status === 413, big.status);
+    ok('security review #5: local http (wrangler dev) is served as it is, without the HTTPS-only header', !(await get('/login')).headers.get('strict-transport-security'));
     for (let i = 0; i < 5; i++) await post('/api/login', { username: 'sara', password: 'wrong-password' });
     const locked = await post('/api/login', { username: 'sara', password: 'sara-password' });
     ok('five wrong passwords lock the account for a while, even with the right one', locked.status === 429, locked.json);
+    // security review 2026-12-08 #2: wrong passwords sent all at once are counted one by one, before the check
+    const bu = (await post('/api/admin/users', { username: 'burst', password: 'burst-password', expires: exp }, A)).json;
+    const burst = await Promise.all(Array.from({ length: 7 }, () => post('/api/login', { username: 'burst', password: 'wrong-password' })));
+    const buLog = (await get('/api/admin/users/' + bu.id + '/logins', A)).json.logins;
+    ok('security review #2: of 7 wrong passwords sent at once, only 5 are checked; the 5th locks the account and the rest are refused unchecked',
+      burst.filter(r => r.status === 401).length === 4 && burst.filter(r => r.status === 429).length === 3 && buLog.filter(l => l.why === 'wrong password').length === 5,
+      { st: burst.map(r => r.status), n: buLog.length });
     ok('the admin sets a new password: the lock is lifted and every session ends', (await post('/api/admin/users/' + id, { password: 'sara-new-pass' }, A)).json.ok &&
       (await get('/api/session', S2)).status === 401 && (await post('/api/login', { username: 'sara', password: 'sara-new-pass' })).status === 200);
+    // security review #10: an account the admin ends is signed out, so extending it again does not bring its old cookie back
+    const S3 = (await post('/api/login', { username: 'sara', password: 'sara-new-pass' })).cookie, s3Before = (await get('/api/session', S3)).status;
+    await post('/api/admin/users/' + id, { expires: now() - 5 }, A);
+    await post('/api/admin/users/' + id, { expires: exp }, A);
+    ok('security review #10: an account the admin set to expired stays signed out when extended again', s3Before === 200 && (await get('/api/session', S3)).status === 401, s3Before);
     await post('/api/admin/users/' + id, { expires: now() - 5 }, A);
     const ex = await post('/api/login', { username: 'sara', password: 'sara-new-pass' });
     ok('an expired account cannot sign in, and is told why', ex.status === 403 && ex.json.reason === 'expired', ex.json);
@@ -432,7 +447,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       { bom, u: exU.text.slice(0, 300), o: exO.text.slice(0, 300) });
     ok('a user or a visitor cannot download the backup', (await get('/api/admin/export/users.csv', T1)).status === 403 && (await get('/api/admin/export/orders.csv')).status === 401);
     const stats = (await get('/api/admin/stats', A)).json.stats;
-    ok('admin stats count the accounts (the four bought with USDT included)', stats.total === 7 && stats.active === 7, stats);
+    ok('admin stats count the accounts (the four bought with USDT included, and the one from the burst check)', stats.total === 8 && stats.active === 8, stats);
     ok('the admin cannot delete, disable or demote their own account', (await get('/api/admin/users/1', A, { method: 'DELETE' })).status === 400 &&
       (await post('/api/admin/users/1', { disabled: true }, A)).status === 400 && (await post('/api/admin/users/1', { role: 'user' }, A)).status === 400);
 

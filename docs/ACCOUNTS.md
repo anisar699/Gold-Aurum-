@@ -43,6 +43,8 @@ to khuli hui site band nahi hoti, nayi date dikha deti hai.
 **Admin sign-in code (2 Dec 2026 se):** admin account ka password sahi hone ke baad site aap ki Gmail par 6 hindson
 ka code bhejti hai (subject "Admin sign-in code: 123456"). Wo code sign-in page par likhein, tab admin khulta hai.
 - Code 10 minute chalta hai, 5 ghalat koshishon ke baad band ho jata hai, aur ghante mein 5 codes tak bheje jate hain.
+  Ye ginti database mein ek hi qadam mein hoti hai, is liye ek saath bheji gayi bohat si koshishein bhi had se aage nahi
+  ja saktin. Password badalne par purane codes khatam ho jate hain.
 - Code ke baghair, sirf password se, admin account nahi khulta. Is liye password chori bhi ho jaye to koi wallet
   address nahi badal sakta.
 - Agar aisi code wali email aaye jab aap ne sign in na kiya ho, to koi aap ka password jaanta hai: foran password
@@ -96,10 +98,16 @@ ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
 - **Passwords** are stored as PBKDF2-SHA256 with a random 16-byte salt and 20,000 iterations (about 3 ms, inside the
   Free plan's 10 ms CPU per request). The admin page generates 12-character random passwords by default; long random
   passwords are what really protect a leaked table. An unknown username costs the same work as a wrong password.
-  Five wrong passwords lock the account for 15 minutes. Repeated failures from one address (20 within 15 minutes) are
-  slowed down per Worker instance.
+  Five wrong passwords lock the account for 15 minutes. Each try is counted in D1 by one statement before the
+  password is checked (`A.SQL.attempt`), so tries sent all at once cannot get past the five; a right password clears
+  the count. One network address gets 20 tries in 15 minutes (the `limits` table, `worker/limits.mjs`; a right
+  password gives its try back), for every Worker instance alike. The password change and the withdrawal's password
+  check use the same counted try (security review 2026-12-08, #2).
+- **HTTPS only.** The Worker sends a plain-http page visit to https (301) and refuses any other plain-http request
+  (400); every https answer carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`, and so do the
+  static files (`dist/_headers`). Local testing (localhost, 127.0.0.1) is left on http (security review #5).
 - **Sessions.** The cookie `aurum_session=<user id>.<random 256-bit token>` is HttpOnly, SameSite=Lax, Secure on
-  https, and lasts 30 days. The users table keeps only the token's SHA-256 (`sid`) and when it was issued. A new
+  https (which is every request on the site), and lasts 30 days. The users table keeps only the token's SHA-256 (`sid`) and when it was issued. A new
   login replaces `sid`, so the older device's cookie stops matching on its next request. Its open page is also told
   at once: the page keeps a WebSocket to `/api/session/ws`, which the Worker hands to the user's `SessionHub` after
   checking the cookie. On a login the hub sends `{type:"logout", reason:"other-device"}` to every socket of another
@@ -143,7 +151,7 @@ ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
   `worker/index.mjs` is higher): `users` (username unique, case-
   insensitive; role `user`/`admin`; `expires` as unix seconds or NULL; `disabled`; `note`; session hash; last login,
   address and browser; failure count and lock) and `logins` (every attempt with its result and reason, kept 90 days,
-  trimmed by the daily cron).
+  trimmed by the daily cron), and `limits` (the tries per network address; trimmed daily). `SCHEMA_VERSION` is 11.
 
 ## Free-plan budget
 
@@ -166,8 +174,11 @@ If the site outgrows the Free plan (well over 1,000 daily users opening the char
 - One device at a time is enforced, but sharing a password is not prevented: the account then works on one device
   at a time, and the sign-in history shows the addresses.
 - The chart's live prices come from biquote.io directly to the browser. Sign-in protects this site (the page, its
-  analysis code and the history store), not biquote's public feed. A signed-in user could save the page. A saved
-  copy has no session and no stored history, but would still draw biquote's live candles.
+  analysis code and the history store), not biquote's public feed. A signed-in user could save the page. Two cheap
+  checks close an unchanged copy (security review #1): opened from a file, it goes to the site's sign-in page at
+  once (`?r=saved-copy`); kept open with no answer from the site, it signs out 10 minutes after the access ends. A
+  copy someone edits to remove those checks has no session and no stored history, but would still draw biquote's live
+  candles: the feed is public, and proxying it through the Worker does not fit the Free plan's requests.
 - The Claude artifact copy of the chart (snapshot data, no live feed) is a separate public link and has no sign-in.
   Unpublish it if it should not be public.
 

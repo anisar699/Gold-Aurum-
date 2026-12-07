@@ -122,6 +122,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
     /another device/.test(lg.msg) && lg.focus === 'user' && sent && /application\/json/.test(sent.type) && JSON.parse(sent.body).username === 'sara' &&
     L.log.violations.length === 0 && L.log.errors.length === 0, { lg, sent, log: L.log });
   const noForgot = await (async () => { const p2 = await open('login'); await p2.p.waitForTimeout(300); const v = await p2.p.evaluate(() => document.getElementById('forgotWrap').hidden); await p2.p.close(); return v; })();
+  const savedMsg = await (async () => { const p2 = await open('login?r=saved-copy'); await p2.p.waitForTimeout(300); const v = await p2.p.evaluate(() => document.getElementById('msg').textContent); await p2.p.close(); return v; })();
+  ok('security review #1: a saved copy of the chart sent here is told to sign in on the site', /saved copy of the chart does not work on its own/.test(savedMsg), savedMsg);
   await L.p.close();
   // an admin's sign-in: after the password, the code emailed to the owner
   {

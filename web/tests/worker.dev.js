@@ -573,19 +573,25 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     {
       // another visitor's network (the trial and order limits above count per address)
       const IP = { 'cf-connecting-ip': '10.20.30.40' }, RC = 'aurum_ref=GOLDPRO';
-      const padd = await post('/api/admin/partners', { code: 'goldpro', name: 'Ali', pct: 30, note: 'tg @ali' }, A);
+      const padd = await post('/api/admin/partners', { code: 'goldpro', name: 'Ali', pct: 30, discount: 10, note: 'tg @ali' }, A);
       const pdup = await post('/api/admin/partners', { code: 'GOLDPRO', name: 'Other', pct: 10 }, A);
       const pbad = await post('/api/admin/partners', { code: 'a b', name: 'X', pct: 30 }, A), ppct = await post('/api/admin/partners', { code: 'HIGHPCT', name: 'X', pct: 300 }, A);
+      const pdisc = await post('/api/admin/partners', { code: 'HIGHDISC', name: 'X', pct: 30, discount: 95 }, A);
       const puser = await post('/api/admin/partners', { code: 'USERS', name: 'X', pct: 30 }, trOk.cookie), pevil = await post('/api/admin/partners', { code: 'EVIL1', name: 'X', pct: 30 }, A, { origin: 'https://evil.example' });
-      ok('the admin adds a partner (the code kept in upper case); a taken code, a bad code or share, a customer and another site are refused',
-        padd.json.ok && padd.json.code === 'GOLDPRO' && pdup.status === 409 && pbad.status === 400 && ppct.status === 400 && puser.status === 403 && pevil.status === 403,
-        { padd: padd.json, pdup: pdup.status, pbad: pbad.status, ppct: ppct.status, puser: puser.status, pevil: pevil.status });
+      ok('the admin adds a partner with a customer discount (the code kept in upper case); a taken code, a bad code, share or discount, a customer and another site are refused',
+        padd.json.ok && padd.json.code === 'GOLDPRO' && pdup.status === 409 && pbad.status === 400 && ppct.status === 400 && pdisc.status === 400 && puser.status === 403 && pevil.status === 403,
+        { padd: padd.json, pdup: pdup.status, pbad: pbad.status, ppct: ppct.status, pdisc: pdisc.status, puser: puser.status, pevil: pevil.status });
+      const rk = await get('/api/pay/ref/goldpro'), rkBad = await get('/api/pay/ref/NOPE1');
+      ok('the checkout can ask what a code gives: the discount on a first payment (not the partner\'s share); an unknown code is not recognised',
+        rk.status === 200 && rk.json.ok && rk.json.code === 'GOLDPRO' && rk.json.discount === 10 && !('pct' in rk.json) && rkBad.status === 404 && /not recognised/.test(rkBad.json.error),
+        { rk: rk.json, rkBad: rkBad.json });
       const rl = await get('/r/goldpro'), rlBad = await get('/r/NOPE1'), rq = await get('/help?ref=goldpro'), rqBad = await get('/help?ref=NOPE1');
       ok('a partner\'s link keeps the code in a cookie for 30 days and opens the home page; any page with ?ref= does the same; an unknown code sets nothing',
         rl.status === 302 && rl.headers.get('location') === '/' && /^aurum_ref=GOLDPRO; Max-Age=2592000; Path=\/; SameSite=Lax/.test(rl.headers.get('set-cookie') || '') &&
         rlBad.status === 302 && rlBad.headers.get('location') === '/' && !rlBad.headers.get('set-cookie') && rq.status === 200 && /^aurum_ref=GOLDPRO;/.test(rq.headers.get('set-cookie') || '') &&
         rqBad.status === 200 && !rqBad.headers.get('set-cookie'), { rl: rl.headers.get('set-cookie'), rq: rq.headers.get('set-cookie') });
-      ok('the checkout fills in the code kept in the cookie (an unknown one is not filled in)', /<meta name="aurum-ref" content="&quot;GOLDPRO&quot;">/.test((await get('/pay', RC)).text) &&
+      ok('the checkout fills in the code kept in the cookie, with its discount (an unknown one is not filled in)',
+        /<meta name="aurum-ref" content="\{&quot;code&quot;:&quot;GOLDPRO&quot;,&quot;discount&quot;:10\}">/.test((await get('/pay', RC)).text) &&
         !/<meta name="aurum-ref"/.test((await get('/pay')).text) && !/<meta name="aurum-ref"/.test((await get('/pay', 'aurum_ref=NOPE1')).text));
       // a trial started after following the link is the partner's
       const rt = await post('/api/trial', { username: 'reftrial', password: 'reftrial-pass-1', email: 'ref.trial@example.com', turnstile: 'good-token' }, RC, IP);
@@ -594,24 +600,33 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       const rUnknown = await order({ username: 'refbuyer', ref: 'NOPE1' }), rFmt = await order({ username: 'refbuyer', ref: 'a b' });
       const ro = await order({ username: 'refbuyer', ref: 'goldpro' });
       const rpo = (await get('/api/admin/orders?status=pending', A)).json.orders.find(o => o.username === 'refbuyer');
-      ok('an order with the partner\'s code counts for that partner; an unknown or malformed code is refused with the reason (and no order)',
+      const ros = ro.json.ok ? (await get('/api/pay/order/' + ro.json.id)).json.order : null;
+      ok('an order with the partner\'s code counts for that partner, at the price less their discount (9 USDT, not 10); an unknown or malformed code is refused with the reason (and no order)',
         rt.status === 200 && rUnknown.status === 400 && rUnknown.json.field === 'ref' && /not recognised/.test(rUnknown.json.error) && rFmt.status === 400 && rFmt.json.field === 'ref' &&
-        ro.json.ok && rpo && rpo.ref === 'GOLDPRO', { rt: rt.json, rUnknown: rUnknown.json, rFmt: rFmt.json, ro: ro.json, rpo });
+        ro.json.ok && ros && /^9\.0\d{3}$/.test(ros.amount) && ros.usd === 9 && ros.discount === 10 && ros.code === 'GOLDPRO' &&
+        rpo && rpo.ref === 'GOLDPRO' && rpo.usd === 9 && rpo.ref_disc === 10, { rt: rt.json, rUnknown: rUnknown.json, rFmt: rFmt.json, ro: ro.json, ros, rpo });
       payTron(tronUnits(rpo.amount), '9a'.repeat(32));
       const rpaid = await post('/api/pay/order/' + ro.json.id + '/txid', { txid: '9a'.repeat(32) }, null, IP);
       const plist = (await get('/api/admin/partners', A)).json, gp = plist.partners && plist.partners.find(x => x.code === 'GOLDPRO');
-      ok('once paid, the partners list shows the customers (the trial and the buyer), the paid order, the sales and 30% of them earned and owed; the link to share',
-        rpaid.json.ok && rpaid.json.order.status === 'paid' && gp && gp.accounts === 2 && gp.trials === 1 && gp.orders === 1 && gp.revenue === 10 && gp.earned === 3 && gp.owed === 3 &&
+      ok('once paid, the partners list shows the customers (the trial and the buyer), the paid order, the sales (what was paid) and 30% of them earned and owed; the link to share',
+        rpaid.json.ok && rpaid.json.order.status === 'paid' && gp && gp.accounts === 2 && gp.trials === 1 && gp.orders === 1 && gp.revenue === 9 && gp.earned === 2.7 && gp.owed === 2.7 && gp.discount === 10 &&
         /\/r\/$/.test(plist.link), { rpaid: rpaid.json, gp, link: plist.link });
       const pout = await post('/api/admin/partners/GOLDPRO', { action: 'payout', usd: 1.5, note: 'TRC20 tx 1' }, A), pzero = await post('/api/admin/partners/GOLDPRO', { action: 'payout', usd: 0 }, A);
       const pdet = (await get('/api/admin/partners/goldpro', A)).json, gp2 = (await get('/api/admin/partners', A)).json.partners.find(x => x.code === 'GOLDPRO');
       ok('the admin records a payout (a zero one is refused): paid and owed follow; the partner\'s page lists the paid order and the payout; a customer cannot read partners',
-        pout.json.ok && pzero.status === 400 && gp2.paid === 1.5 && gp2.owed === 1.5 && pdet.orders.length === 1 && pdet.orders[0].username === 'refbuyer' && pdet.orders[0].ref_pct === 30 &&
+        pout.json.ok && pzero.status === 400 && gp2.paid === 1.5 && gp2.owed === 1.2 && pdet.orders.length === 1 && pdet.orders[0].username === 'refbuyer' && pdet.orders[0].ref_pct === 30 &&
+        pdet.orders[0].ref_disc === 10 && pdet.partner.discount === 10 &&
         pdet.payouts.length === 1 && pdet.payouts[0].note === 'TRC20 tx 1' && (await get('/api/admin/partners', trOk.cookie)).status === 403 && (await get('/api/admin/partners/NOPE1', A)).status === 404,
         { pout: pout.json, gp2, pdet });
       const byRef = (await get('/api/admin/users?q=goldpro', A)).json.users;
       ok('the admin finds a partner\'s customers by the partner code; each account names its partner', byRef.map(u => u.username).sort().join() === 'refbuyer,reftrial' &&
         byRef.every(u => u.ref === 'GOLDPRO'), byRef.map(u => [u.username, u.ref]));
+      // the buyer renews with the code typed again: full price, still the partner's (the discount was for the first payment)
+      const rr = await post('/api/pay/order', { plan: 0, turnstile: 'good-token', net: 'trc20', kind: 'renew', username: 'refbuyer', ref: 'GOLDPRO' }, null, IP);
+      const rro = (await get('/api/admin/orders?status=pending', A)).json.orders.find(o => o.id === rr.json.id), rrs = rr.json.ok ? (await get('/api/pay/order/' + rr.json.id)).json.order : null;
+      ok('a renewal is at the full price (10 USDT) even with the code typed again, and still counts for the partner',
+        rr.json.ok && rrs && /^10\.0\d{3}$/.test(rrs.amount) && rrs.usd === 10 && !('discount' in rrs) && rro && rro.ref === 'GOLDPRO' && !rro.ref_disc,
+        { rr: rr.json, rrs, rro });
       // the partner stops: the link and the code no longer work
       const pedit = await post('/api/admin/partners/GOLDPRO', { action: 'edit', name: 'Ali', pct: 30, active: false, note: 'stopped' }, A);
       const rOff = await get('/r/GOLDPRO'), oOff = await order({ username: 'refbuyer2', ref: 'GOLDPRO' });

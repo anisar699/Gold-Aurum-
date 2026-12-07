@@ -61,6 +61,9 @@ h1 { font: 700 clamp(30px, 6vw, 42px)/1.05 var(--font-display); letter-spacing: 
 .choice b { display: block; }
 .choice small { color: var(--muted); }
 .choice .p { font: 700 22px/1 var(--font-display); white-space: nowrap; }
+.choice .p s { color: var(--muted); font-size: 15px; font-weight: 500; margin-right: 6px; }
+#refNote { margin: 8px 0 0; }
+#refNote.bad { color: var(--warn, var(--muted)); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
 label.f { display: block; margin: 0 0 14px; }
 label.f > span { display: block; margin: 0 0 6px; color: var(--sub); font-size: 13px; font-weight: 500; }
@@ -132,6 +135,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       </div>
       <label class="f"><span>Your email (optional, so we can reach you if anything goes wrong)</span><input type="email" id="contact" maxlength="100" autocomplete="email" spellcheck="false"></label>
       <label class="f" style="margin:0"><span>Referral code (optional: from the group or person who sent you)</span><input type="text" id="ref" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. GOLDPRO"></label>
+      <p class="note" id="refNote" role="status" hidden></p>
     </div>
     <div class="card">
       <span class="lbl">Network</span>
@@ -229,7 +233,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
   plans.forEach(function (x, n) {
     var id = 'plan' + x.i, inp = el('input', { type: 'radio', name: 'plan', id: id, value: String(x.i) });
     if ((q.get('plan') != null ? +q.get('plan') === x.i : n === 0)) inp.checked = true;
-    $('plans').appendChild(el('label', { class: 'choice', for: id }, [inp, el('span', { class: 't' }, [el('b', { text: x.p.name }), el('small', { text: daysText(x.p.days) + ' of access' })]), el('span', { class: 'p', text: x.p.usd + ' USDT' })]));
+    x.price = el('span', { class: 'p', text: x.p.usd + ' USDT' });
+    $('plans').appendChild(el('label', { class: 'choice', for: id }, [inp, el('span', { class: 't' }, [el('b', { text: x.p.name }), el('small', { text: daysText(x.p.days) + ' of access' })]), x.price]));
   });
   if (plans.length && !document.querySelector('input[name=plan]:checked')) document.querySelector('input[name=plan]').checked = true;
   (site.pay && site.pay.nets || []).forEach(function (net, n) {
@@ -245,7 +250,42 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     $('userLbl').textContent = k === 'new' ? 'Choose a username' : 'Your username';
     $('go').textContent = k === 'new' ? 'Continue to payment' : 'Continue to renewal payment';
     if (k === 'renew' && acct) { $('user').value = acct.u; $('user').readOnly = true; } else { $('user').readOnly = false; if (k === 'new' && acct && $('user').value === acct.u) $('user').value = ''; }
+    showRef();
   }
+
+  // a partner's code: what it gives. The discount is for an account's first payment only (a new account, or a free
+  // trial turning paid); every renewal after that is at the full price. The server decides the amount in the end.
+  var refInfo = null, refBad = false, refT = null;
+  function showRef() {
+    var d = refInfo && refInfo.discount > 0 ? refInfo.discount : 0, first = kind === 'new' || !!(acct && acct.trial), unknown = kind === 'renew' && !acct;
+    plans.forEach(function (x) {
+      if (!x.price) return;
+      if (d && first) x.price.replaceChildren(el('s', { text: String(x.p.usd) }), (Math.round(x.p.usd * (100 - d)) / 100) + ' USDT');
+      else x.price.textContent = x.p.usd + ' USDT';
+    });
+    var t = '';
+    if (refBad) t = 'That referral code is not recognised. Check it, or leave the box empty.';
+    else if (refInfo && !d) t = 'Code ' + refInfo.code + ' applied.';
+    else if (refInfo && first) t = 'Code ' + refInfo.code + ': ' + d + '% off this first payment. Renewals are at the full price.';
+    else if (refInfo && unknown) t = 'Code ' + refInfo.code + ' gives ' + d + '% off an account\'s first payment (a free trial becoming paid). Renewals are at the full price.';
+    else if (refInfo) t = 'The ' + d + '% off with code ' + refInfo.code + ' is for a first payment only. This renewal is at the full price.';
+    $('refNote').textContent = t; $('refNote').hidden = !t; $('refNote').className = 'note' + (refBad ? ' bad' : '');
+  }
+  function checkRef() {
+    var c = $('ref').value.trim().toUpperCase();
+    clearTimeout(refT);
+    if (!c || !/^[A-Z0-9][A-Z0-9_-]{2,19}$/.test(c)) { refInfo = null; refBad = false; return showRef(); }
+    if (refInfo && refInfo.code === c) return showRef();
+    refT = setTimeout(function () {
+      api('GET', '/api/pay/ref/' + encodeURIComponent(c)).then(function (j) {
+        if ($('ref').value.trim().toUpperCase() !== c) return;   // typed on since
+        refInfo = j.ok ? { code: j.code, discount: +j.discount || 0 } : null;
+        refBad = !j.ok && j.httpStatus === 404;
+        showRef();
+      });
+    }, 350);
+  }
+  $('ref').addEventListener('input', checkRef);
   Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.addEventListener('click', function () { setKind(b.dataset.kind); }); });
 
   // Cloudflare Turnstile (when the site has it): a check that a person, not a script, makes the order
@@ -276,9 +316,9 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     document.head.appendChild(tss);
   }
   if (q.get('u')) $('user').value = q.get('u');
-  // the code of the partner whose link brought the visitor (the server checked it is an active partner's)
+  // the partner whose link brought the visitor (the server checked it is an active partner's) and their discount
   var ref0 = meta('aurum-ref');
-  if (typeof ref0 === 'string') $('ref').value = ref0;
+  if (ref0 && typeof ref0.code === 'string') { $('ref').value = ref0.code; refInfo = { code: ref0.code, discount: +ref0.discount || 0 }; }
   setKind(q.get('renew') || acct ? 'renew' : 'new');
 
   $('buy').addEventListener('submit', function (e) {
@@ -360,7 +400,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     if (qrFor !== o.address && window.qrcode) {
       try { var qr = window.qrcode(0, 'M'); qr.addData(o.address); qr.make(); $('oQr').replaceChildren(el('img', { src: qr.createDataURL(5, 1), alt: 'QR code of ' + o.address })); qrFor = o.address; } catch (e) {}
     }
-    $('oLead').textContent = (o.kind === 'new' ? 'New account ' : 'Renewal of ') + o.username + ' · ' + o.plan + ' · ' + daysText(o.days) + ' of access.';
+    $('oLead').textContent = (o.kind === 'new' ? 'New account ' : 'Renewal of ') + o.username + ' · ' + o.plan + ' · ' + daysText(o.days) + ' of access' +
+      (o.discount ? ' · ' + o.discount + '% off with code ' + o.code : '') + '.';
     var pending = o.status === 'pending', expired = o.status === 'expired';
     $('payBox').hidden = !(pending || expired);
     $('paidBox').hidden = !(o.status === 'paid' || o.status === 'review');

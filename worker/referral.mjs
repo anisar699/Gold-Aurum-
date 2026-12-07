@@ -8,12 +8,16 @@
 //   account (or turned its trial into a paid one). Every later renewal of that account counts for the same partner,
 //   whatever code is typed then. An account that was already a paying customer without a partner stays without one:
 //   a code typed at its renewal is not used (the partner did not bring that customer).
-// - Each order records its partner and the partner's share at the time of the order. The admin's Partners view adds up
-//   the paid orders and records what was paid out to each partner; the money itself is sent by the owner.
+// - A partner can have a discount for their customers (0% unless the owner sets one). It applies to an account's first
+//   payment only (a new account, or a free trial turning paid) when the partner's code is in the checkout's code box.
+//   Every renewal after that is at the plan's full price, whatever code is typed.
+// - Each order records its partner, the partner's share and the discount at the time of the order; its price (usd) is
+//   what the customer was asked to pay, and the share is worked out on it. The admin's Partners view adds up the paid
+//   orders and records what was paid out to each partner; the money itself is sent by the owner.
 
 export const COOKIE = 'aurum_ref';
 export const COOKIE_DAYS = 30;
-export const PCT_MAX = 90;   // a share above this is refused (a typo such as 300 instead of 30)
+export const PCT_MAX = 90;   // a share or discount above this is refused (a typo such as 300 instead of 30)
 
 // a code as stored: 3–20 letters, digits, dash or underscore, upper case; '' when it is not one
 export function cleanCode(c) {
@@ -34,6 +38,16 @@ export function cleanPct(p) {
   const n = Math.round(Number(p) * 100) / 100;
   return Number.isFinite(n) && n > 0 && n <= PCT_MAX ? n : null;
 }
+// a customer discount in percent (0 for none), or null when it is not a valid one
+export function cleanDisc(p) {
+  if (p == null || p === '') return 0;
+  const n = Math.round(Number(p) * 100) / 100;
+  return Number.isFinite(n) && n >= 0 && n <= PCT_MAX ? n : null;
+}
+// a plan's price after a discount, to the cent
+export function price(usd, disc) {
+  return Math.round(Number(usd) * (100 - (Number(disc) || 0))) / 100;
+}
 // a payout in USD, or null when it is not a valid amount
 export function cleanUsd(v) {
   const n = Math.round(Number(v) * 100) / 100;
@@ -45,22 +59,23 @@ export const SQL = {
   schema: [
     `CREATE TABLE IF NOT EXISTS partners (
       code TEXT PRIMARY KEY, name TEXT NOT NULL, pct REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-      note TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)`,
+      note TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, discount REAL NOT NULL DEFAULT 0)`,
     `CREATE TABLE IF NOT EXISTS payouts (
       id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, usd REAL NOT NULL, at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')`,
     'CREATE INDEX IF NOT EXISTS payouts_code ON payouts (code, at)'
   ],
   // the columns on older tables (a "duplicate column" error means they are there), then their indexes
-  migrate: ['ALTER TABLE orders ADD COLUMN ref TEXT', 'ALTER TABLE orders ADD COLUMN ref_pct REAL', 'ALTER TABLE users ADD COLUMN ref TEXT'],
+  migrate: ['ALTER TABLE orders ADD COLUMN ref TEXT', 'ALTER TABLE orders ADD COLUMN ref_pct REAL', 'ALTER TABLE users ADD COLUMN ref TEXT',
+    'ALTER TABLE orders ADD COLUMN ref_disc REAL', 'ALTER TABLE partners ADD COLUMN discount REAL NOT NULL DEFAULT 0'],
   indexes: ['CREATE INDEX IF NOT EXISTS orders_ref ON orders (ref, status)', 'CREATE INDEX IF NOT EXISTS users_ref ON users (ref)'],
-  active: 'SELECT code, pct FROM partners WHERE code = ?1 AND active = 1',
-  get: 'SELECT code, name, pct, active, note, created FROM partners WHERE code = ?1',
-  add: 'INSERT INTO partners (code, name, pct, active, note, created) VALUES (?1, ?2, ?3, 1, ?4, ?5)',
-  edit: 'UPDATE partners SET name = ?2, pct = ?3, active = ?4, note = ?5 WHERE code = ?1',
+  active: 'SELECT code, pct, discount FROM partners WHERE code = ?1 AND active = 1',
+  get: 'SELECT code, name, pct, active, note, created, discount FROM partners WHERE code = ?1',
+  add: 'INSERT INTO partners (code, name, pct, active, note, created, discount) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6)',
+  edit: 'UPDATE partners SET name = ?2, pct = ?3, active = ?4, note = ?5, discount = ?6 WHERE code = ?1',
   // a free trial started from a partner's link: the new account is the partner's (unless it has one already)
   trialRef: 'UPDATE users SET ref = ?2 WHERE username = ?1 AND ref IS NULL',
   // every partner with what they brought: accounts, paid orders, the revenue, the share earned and what was paid out
-  list: `SELECT p.code, p.name, p.pct, p.active, p.note, p.created,
+  list: `SELECT p.code, p.name, p.pct, p.active, p.note, p.created, p.discount,
       (SELECT COUNT(*) FROM users u WHERE u.ref = p.code) AS accounts,
       (SELECT COUNT(*) FROM users u WHERE u.ref = p.code AND u.trial = 1) AS trials,
       (SELECT COUNT(*) FROM orders o WHERE o.ref = p.code AND o.status = 'paid') AS orders,
@@ -69,7 +84,7 @@ export const SQL = {
       (SELECT COALESCE(SUM(y.usd), 0) FROM payouts y WHERE y.code = p.code) AS paid
     FROM partners p ORDER BY p.active DESC, p.created DESC`,
   // one partner's paid orders and payouts, newest first
-  orders: `SELECT id, kind, username, plan, usd, ref_pct, paid_at FROM orders WHERE ref = ?1 AND status = 'paid' ORDER BY paid_at DESC LIMIT 200`,
+  orders: `SELECT id, kind, username, plan, usd, ref_pct, ref_disc, paid_at FROM orders WHERE ref = ?1 AND status = 'paid' ORDER BY paid_at DESC LIMIT 200`,
   payouts: 'SELECT id, usd, at, note FROM payouts WHERE code = ?1 ORDER BY at DESC, id DESC LIMIT 200',
   payout: 'INSERT INTO payouts (code, usd, at, note) VALUES (?1, ?2, ?3, ?4)',
   // a payout recorded by mistake
@@ -79,20 +94,26 @@ export const SQL = {
 // a list row as the admin page shows it (amounts in USD to the cent, what is still owed)
 export function partnerRow(r) {
   const earned = money(r.earned), paid = money(r.paid);
-  return { code: r.code, name: r.name, pct: r.pct, active: !!r.active, note: r.note || '', created: r.created,
+  return { code: r.code, name: r.name, pct: r.pct, discount: r.discount || 0, active: !!r.active, note: r.note || '', created: r.created,
     accounts: r.accounts || 0, trials: r.trials || 0, orders: r.orders || 0, revenue: money(r.revenue), earned, paid, owed: money(earned - paid) };
 }
 
-// the partner an order counts for, and its share. user: the account renewed ({ ref, trial }), or null for a new one.
-// An account that has a partner keeps it (an inactive partner earns nothing more, but the order still shows as
-// theirs); a paying account without one stays without; otherwise the active partner whose code was typed or followed.
-// Returns { ref, pct } (both null for none) or { error } for a typed code that names no active partner.
+// the partner an order counts for, their share and the customer's discount. user: the account renewed ({ ref, trial }),
+// or null for a new one; typed: the code in the checkout's box ('' for none).
+// - An account that has a partner keeps it (an inactive partner earns nothing more, but the order still shows as
+//   theirs); a paying account without one stays without; otherwise the active partner whose code was typed.
+// - The discount: only on the account's first payment (a new account, or a trial turning paid), only when that
+//   partner's own code is in the box, and only while the partner is active. A renewal of a paying account is at the
+//   full price.
+// Returns { ref, pct, disc } (ref and pct null for none, disc 0 for none) or { error } for a typed code that names no
+// active partner.
 export async function forOrder(db, user, typed) {
+  const first = !user || !!user.trial;
   if (user && user.ref) {
-    const p = await db.prepare(SQL.get).bind(user.ref).first();
-    return { ref: user.ref, pct: p && p.active ? p.pct : 0 };
+    const p = await db.prepare(SQL.get).bind(user.ref).first(), on = !!(p && p.active);
+    return { ref: user.ref, pct: on ? p.pct : 0, disc: on && first && typed === user.ref ? p.discount || 0 : 0 };
   }
-  if (!typed || (user && !user.trial)) return { ref: null, pct: null };
+  if (!typed || !first) return { ref: null, pct: null, disc: 0 };
   const p = await db.prepare(SQL.active).bind(typed).first();
-  return p ? { ref: p.code, pct: p.pct } : { error: 'That referral code is not recognised. Check it, or leave the box empty.' };
+  return p ? { ref: p.code, pct: p.pct, disc: p.discount || 0 } : { error: 'That referral code is not recognised. Check it, or leave the box empty.' };
 }

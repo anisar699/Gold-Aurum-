@@ -18,7 +18,8 @@
 //           GET|POST|DELETE /api/admin/validation  the published backtest result (validation.mjs)
 //           GET|POST /api/admin/partners[/<CODE>]  partners: their codes, customers, earnings and payouts (referral.mjs)
 //   partner GET /r/<CODE> (or any page with ?ref=<CODE>): keeps an active partner's code in a cookie for the trial and
-//           the checkout, which record it on the account and the order (referral.mjs)
+//           the checkout, which record it on the account and the order (referral.mjs); GET /api/pay/ref/<CODE> tells
+//           the checkout the discount a code gives on a first payment
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   push    GET|POST|DELETE /api/push  the device's push alerts (alerts.mjs, webpush.mjs; docs/SETUP_PUSH.md)
@@ -75,7 +76,7 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
@@ -869,11 +870,12 @@ async function turnstileOk(env, token, ip, host, action) {
   } catch { return false; }
 }
 const ORDERS_PER_HOUR = 10, OPEN_PER_IP = 3, OPEN_MAX = 300;
-// an active partner's code, or '' (referral.mjs)
-async function activeRef(env, c) {
+// an active partner ({ code, pct, discount }), or null; activeRef: just the code, or '' (referral.mjs)
+async function activePartner(env, c) {
   const code = Ref.cleanCode(c);
-  return code && await env.DB.prepare(Ref.SQL.active).bind(code).first() ? code : '';
+  return code ? await env.DB.prepare(Ref.SQL.active).bind(code).first() : null;
 }
+async function activeRef(env, c) { const p = await activePartner(env, c); return p ? p.code : ''; }
 async function payCreate(request, env, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
   const b = await readJson(request, 6144), { ip } = client(request), t = now();
@@ -897,7 +899,6 @@ async function payCreate(request, env, url) {
   // the checks that cost nothing come before the password's hashing
   if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
   const since = t - 25 * 3600, taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, since).all()).results.map(r => r.amount));
-  if (!Pay.pickAmount(plan.usd, taken)) return fail(503, 'Try again in a few minutes');
   let pass = null;
   const user = await env.DB.prepare('SELECT id, expires, disabled, ref, trial FROM users WHERE username = ?1').bind(name).first();
   if (kind === 'new') {
@@ -907,9 +908,12 @@ async function payCreate(request, env, url) {
     // accounts exist or which are the admin's
     return fail(404, 'That account cannot be renewed online. Check the spelling of the username' + (site.support ? ', or email ' + site.support + '.' : '.'));
   }
-  // the partner the order counts for: the account's own, or the active partner whose code was given (referral.mjs)
+  // the partner the order counts for (the account's own, or the active partner whose code was given) and the price:
+  // the plan's, less the partner's discount on an account's first payment (referral.mjs)
   const ref = await Ref.forOrder(env.DB, user, refCode);
   if (ref.error) return fail(400, ref.error, { field: 'ref' });
+  const usd = Ref.price(plan.usd, ref.disc);
+  if (!Pay.pickAmount(usd, taken)) return fail(503, 'Try again in a few minutes');
   if (kind === 'new') pass = await A.hashPassword(b.password);
   let block = null;
   if (net === 'bep20') {
@@ -920,10 +924,10 @@ async function payCreate(request, env, url) {
   // the amount is reserved by the write itself (Pay.SQL.create writes nothing when another order took it a moment
   // ago): then another free amount is tried, up to five times (site audit F2)
   for (let k = 0; k < 5; k++) {
-    const amount = Pay.pickAmount(plan.usd, taken);
+    const amount = Pay.pickAmount(usd, taken);
     if (!amount) break;
-    const w = await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, plan.usd, plan.days, net,
-      site.pay[net], amount, block, t, ip, since, ref.ref, ref.pct).run();
+    const w = await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, usd, plan.days, net,
+      site.pay[net], amount, block, t, ip, since, ref.ref, ref.pct, ref.disc || null).run();
     if (w.meta && w.meta.changes === 1) return json({ ok: true, id });
     taken.add(amount);
   }
@@ -1030,16 +1034,18 @@ async function adminOrders(request, env, url) {
 // ---------------------------------------------------------------- partners (referral.mjs) ----------------
 // GET /api/admin/partners: every partner with what they brought and are owed, and the start of their link.
 // GET /api/admin/partners/CODE: that partner's paid orders and payouts. POST /api/admin/partners { code, name, pct,
-// note } adds one; POST /api/admin/partners/CODE { action: 'edit', name, pct, active, note } changes one (a new share
-// counts from the next order: each order keeps the share it was made with), { action: 'payout', usd, note } records
+// discount, note } adds one; POST /api/admin/partners/CODE { action: 'edit', name, pct, discount, active, note } changes
+// one (a new share or discount counts from the next order: each order keeps what it was made with), { action: 'payout', usd, note } records
 // money sent to them, { action: 'unpay', id } removes a payout recorded by mistake.
 async function adminPartners(request, env, url) {
   const t = now(), m = request.method, path = url.pathname;
   const fields = b => {
     const name = String(b.name == null ? '' : b.name).trim().slice(0, 80), pct = Ref.cleanPct(b.pct), note = String(b.note == null ? '' : b.note).trim().slice(0, 300);
+    const discount = Ref.cleanDisc(b.discount);
     if (!name) return { error: 'Enter the partner\'s name' };
     if (pct == null) return { error: 'Share: a percent above 0 and up to ' + Ref.PCT_MAX };
-    return { name, pct, note };
+    if (discount == null) return { error: 'Customer discount: a percent from 0 to ' + Ref.PCT_MAX };
+    return { name, pct, note, discount };
   };
   if (path === '/api/admin/partners') {
     if (m === 'GET') return json({ ok: true, link: siteUrl(env) + '/r/', partners: (await env.DB.prepare(Ref.SQL.list).all()).results.map(Ref.partnerRow) });
@@ -1047,7 +1053,7 @@ async function adminPartners(request, env, url) {
     const b = await readJson(request, 2048), code = Ref.cleanCode(b.code), f = fields(b);
     if (!code) return fail(400, 'Code: 3–20 letters, digits, dash or underscore, starting with a letter or digit');
     if (f.error) return fail(400, f.error);
-    try { await env.DB.prepare(Ref.SQL.add).bind(code, f.name, f.pct, f.note, t).run(); }
+    try { await env.DB.prepare(Ref.SQL.add).bind(code, f.name, f.pct, f.note, t, f.discount).run(); }
     catch (e) { if (/UNIQUE|PRIMARY KEY|constraint/i.test(String(e && e.message))) return fail(409, 'The code ' + code + ' is taken. Choose another one.'); throw e; }
     return json({ ok: true, code });
   }
@@ -1064,7 +1070,7 @@ async function adminPartners(request, env, url) {
   if (b.action === 'edit') {
     const f = fields(b);
     if (f.error) return fail(400, f.error);
-    await env.DB.prepare(Ref.SQL.edit).bind(code, f.name, f.pct, b.active === false ? 0 : 1, f.note).run();
+    await env.DB.prepare(Ref.SQL.edit).bind(code, f.name, f.pct, b.active === false ? 0 : 1, f.note, f.discount).run();
     return json({ ok: true });
   }
   if (b.action === 'payout') {
@@ -1097,6 +1103,12 @@ async function route(request, env, ctx) {
     if (path === '/api/support' && m === 'POST') return supportMessage(request, env, ctx, url);
     if (path === '/api/public/status' && m === 'GET') return json(await publicStatus(env), 200, { 'cache-control': 'public, max-age=60' });
     if (path === '/api/public/demo' && m === 'GET') return json(await demoData(env), 200, { 'cache-control': 'public, max-age=1800' });
+    // the checkout asks what a typed code gives: the discount on a first payment (the partner's share is not shown)
+    const pr = /^\/api\/pay\/ref\/([A-Za-z0-9_-]{1,40})$/.exec(path);
+    if (pr && m === 'GET') {
+      const p = await activePartner(env, pr[1]);
+      return p ? json({ ok: true, code: p.code, discount: p.discount || 0 }) : fail(404, 'That referral code is not recognised. Check it, or leave the box empty.');
+    }
     const po = /^\/api\/pay\/order\/([A-Za-z0-9_-]{22})(\/txid)?$/.exec(path);
     if (po && !po[2] && m === 'GET') return payStatus(env, ctx, po[1]);
     if (po && po[2] && m === 'POST') return payTxid(request, env, ctx, url, po[1]);
@@ -1158,9 +1170,10 @@ async function sitePage(request, env, url, path, m) {
   if (path === '/pay' || /^\/pay\/[A-Za-z0-9_-]{22}$/.test(path)) {
     const w = await who(request, env), metas = { 'aurum-site': { ...publicSite(await siteSettings(env)), turnstile: turnstileKey(env) } };
     if (w.user) metas['aurum-account'] = account(w.user);
-    // the code of the partner whose link the visitor followed, filled in on the form (they can change or clear it)
-    const ref = await activeRef(env, url.searchParams.get('ref')) || await activeRef(env, Ref.fromCookie(request.headers.get('cookie')));
-    if (ref) metas['aurum-ref'] = ref;
+    // the partner whose link the visitor followed: the code filled in on the form (they can change or clear it) and
+    // the discount it gives on a first payment
+    const ref = await activePartner(env, url.searchParams.get('ref')) || await activePartner(env, Ref.fromCookie(request.headers.get('cookie')));
+    if (ref) metas['aurum-ref'] = { code: ref.code, discount: ref.discount || 0 };
     return page(env, request, url, 'pay.html', metas);
   }
   // the visitor's own free trial (a signed-in visitor goes to the chart)

@@ -195,16 +195,17 @@ export const SQL = {
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, username TEXT NOT NULL COLLATE NOCASE, pass TEXT, contact TEXT NOT NULL DEFAULT '',
       plan TEXT NOT NULL, usd REAL NOT NULL, days INTEGER NOT NULL, net TEXT NOT NULL, address TEXT NOT NULL, amount TEXT NOT NULL,
       block INTEGER, status TEXT NOT NULL, created INTEGER NOT NULL, txid TEXT UNIQUE, received TEXT, paid_at INTEGER,
-      user_id INTEGER, access_to INTEGER, note TEXT NOT NULL DEFAULT '', ip TEXT, ref TEXT, ref_pct REAL)`,
+      user_id INTEGER, access_to INTEGER, note TEXT NOT NULL DEFAULT '', ip TEXT, ref TEXT, ref_pct REAL, ref_disc REAL)`,
     'CREATE INDEX IF NOT EXISTS orders_status ON orders (status, net, created)',
     'CREATE INDEX IF NOT EXISTS orders_ip ON orders (ip, created)'
   ],
   // a new order, written only if its amount is still free on the network (?15: the start of the 25 hours amounts stay
   // reserved): the check and the write are one statement, so two checkouts at the same moment can never get the same
-  // amount (site audit F2). No row written: the amount was just taken; pick another. ?16, ?17: the partner the order
-  // counts for and their share (referral.mjs), or null.
-  create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip, ref, ref_pct)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14, ?16, ?17
+  // amount (site audit F2). No row written: the amount was just taken; pick another. ?7: the price asked (the plan's,
+  // or less with a partner's discount); ?16, ?17, ?18: the partner the order counts for, their share and the
+  // discount (referral.mjs), or null.
+  create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip, ref, ref_pct, ref_disc)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14, ?16, ?17, ?18
     WHERE NOT EXISTS (SELECT 1 FROM orders WHERE net = ?9 AND amount = ?11 AND created > ?15)`,
   get: 'SELECT * FROM orders WHERE id = ?1',
   // amounts still in use on a network (open orders and the last day's: a late payment must not match a new order)
@@ -249,7 +250,7 @@ export const SQL = {
   // one address's orders in the last hour, and how many of them are still open (counted in the database, so the limit
   // holds across every Worker instance)
   byIp: "SELECT COUNT(*) AS n, COALESCE(SUM(status = 'pending'), 0) AS open FROM orders WHERE ip = ?1 AND created > ?2",
-  list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note, ref
+  list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note, ref, ref_disc
     FROM orders WHERE (?1 = 'all' OR status = ?1) ORDER BY created DESC LIMIT ?2 OFFSET ?3`
 };
 
@@ -259,7 +260,7 @@ export function publicOrder(o, now) {
   return { id: o.id, kind: o.kind, username: o.username, plan: o.plan, usd: o.usd, days: o.days, net: o.net, netLabel: n.label, address: o.address,
     amount: o.amount, status: o.status === 'paying' ? 'pending' : o.status, created: o.created, closes: o.created + ORDER_MINUTES * 60, now,
     txid: o.txid || null, explorer: o.txid ? n.explorer + o.txid : null, received: o.received || null, accessTo: o.access_to || null,
-    txidUntil: o.created + TXID_HOURS * 3600 };
+    txidUntil: o.created + TXID_HOURS * 3600, ...(o.ref_disc > 0 ? { discount: o.ref_disc, code: o.ref } : {}) };
 }
 
 // apply a payment to its order: a new account (with the password the customer chose) or a renewal. Returns the

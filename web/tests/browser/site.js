@@ -59,9 +59,10 @@ const frame = m => JSON.stringify(m) + '\x1e';
     // the checkout with payments on and Turnstile (here: when asked with ?ts=1)
     if (pg === 'pay.html' && /[?&]ts=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
       pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key', support: 'help@example.com' }).replace(/"/g, '&quot;') + '">');
-    // the checkout opened after a partner's link: payments on, the partner's code filled in (here: when asked with ?ref=1)
+    // the checkout opened after a partner's link: payments on, the partner's code and its 10% discount filled in (here:
+    // when asked with ?ref=1)
     if (pg === 'pay.html' && /[?&]ref=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
-      pay: { enabled: true, nets: ['trc20'] } }).replace(/"/g, '&quot;') + '">\n<meta name="aurum-ref" content="&quot;GOLDPRO&quot;">');
+      pay: { enabled: true, nets: ['trc20'] } }).replace(/"/g, '&quot;') + '">\n<meta name="aurum-ref" content="' + JSON.stringify({ code: 'GOLDPRO', discount: 10 }).replace(/"/g, '&quot;') + '">');
     r.end(body);
   });
   await new Promise(r => app.listen(0, '127.0.0.1', r));
@@ -383,8 +384,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
     /could not confirm this browser \(code 600010\)/.test(tsPc.before) && /help@example\.com/.test(tsPc.before) && /did not pass/.test(tsPc.submit) &&
     tsPc.after.hidden && tsPc.after.calls.join() === 'render:test-site-key,reset' && tsPc.log.violations.length === 0 && tsPc.log.errors.length === 0, tsPc);
   ok('a phone in "Desktop site" mode (a computer\'s user agent with a touch screen) is told to turn that mode off', /"Desktop site" mode: turn it off/.test(tsPhoneDesktop.before), tsPhoneDesktop.before);
-  // the checkout after a partner's link: the code is filled in, checked before sending, sent in upper case; a code the
-  // server refuses is pointed out
+  // the checkout after a partner's link: the code is filled in with its discount on the first payment (not a renewal),
+  // checked as typed and before sending, sent in upper case; a code the server refuses is pointed out
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), p = await ctx.newPage(), log = { violations: [], errors: [] }, sent = [];
     p.on('pageerror', e => log.errors.push(e.message));
@@ -392,10 +393,24 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
     await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
     await p.route(/qrcode-generator|challenges\.cloudflare\.com/, r => r.abort());
+    const asked = [];
+    await p.route('**/api/pay/ref/*', r => { const c = decodeURIComponent(r.request().url().split('/').pop()); asked.push(c);
+      return c === 'GOLDPRO' ? r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, code: 'GOLDPRO', discount: 10 }) })
+        : r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'That referral code is not recognised. Check it, or leave the box empty.' }) }); });
     await p.route('**/api/pay/order', r => { sent.push(r.request().postDataJSON());
       return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'That referral code is not recognised. Check it, or leave the box empty.', field: 'ref' }) }); });
     await p.goto(url + 'pay?ref=1');
     const filled = await p.inputValue('#ref'), shown = await p.evaluate(() => getComputedStyle(document.getElementById('ref')).textTransform);
+    const look = () => p.evaluate(() => { const pr = document.querySelector('#plans .choice .p'), n = document.getElementById('refNote');
+      return { price: pr.textContent, struck: (pr.querySelector('s') || {}).textContent || '', note: n.hidden ? '' : n.textContent, bad: n.classList.contains('bad') }; });
+    const first = await look();
+    await p.click('.tabs button[data-kind="renew"]'); const renew = await look();
+    await p.click('.tabs button[data-kind="new"]');
+    await p.fill('#ref', ''); const cleared = await look();
+    await p.fill('#ref', 'goldpro2'); await p.waitForFunction(() => /not recognised/.test(document.getElementById('refNote').textContent), null, { timeout: 5000 }).catch(() => {});
+    const unknown = await look();
+    await p.fill('#ref', 'goldpro'); await p.waitForFunction(() => !!document.querySelector('#plans .choice .p s'), null, { timeout: 5000 }).catch(() => {});
+    const typed = await look(), askedThen = asked.join();
     await p.fill('#user', 'buyer.two'); await p.fill('#pass', 'buyer-pass-2'); await p.fill('#pass2', 'buyer-pass-2');
     await p.fill('#ref', 'gold pro'); await p.click('#go');
     const local = { msg: await p.textContent('#msg'), sent: sent.length, focus: await p.evaluate(() => document.activeElement.id) };
@@ -403,6 +418,12 @@ const frame = m => JSON.stringify(m) + '\x1e';
     await p.waitForFunction(() => /not recognised/.test(document.getElementById('msg').textContent), null, { timeout: 5000 }).catch(() => {});
     const server = { msg: await p.textContent('#msg'), focus: await p.evaluate(() => document.activeElement.id), body: sent[0] };
     await ctx.close();
+    ok('the checkout after a partner\'s link shows the plan at its first-payment price (10 struck, 9 USDT) and says renewals are at the full price; a renewal shows the full price',
+      first.struck === '10' && first.price === '109 USDT' && /10% off this first payment\. Renewals are at the full price/.test(first.note) &&
+      renew.struck === '' && renew.price === '10 USDT' && /10% off an account's first payment/.test(renew.note), { first, renew });
+    ok('the checkout checks a typed code: none or an unknown one gives the full price (an unknown one is pointed out); the partner\'s code brings the discount back',
+      cleared.price === '10 USDT' && cleared.note === '' && unknown.price === '10 USDT' && unknown.bad && /not recognised/.test(unknown.note) &&
+      typed.struck === '10' && typed.price === '109 USDT' && askedThen === 'GOLDPRO2,GOLDPRO', { cleared, unknown, typed, askedThen });
     ok('the checkout after a partner\'s link has the code filled in; a malformed code is caught before sending; the code goes in upper case, and one the server refuses is pointed out',
       filled === 'GOLDPRO' && shown === 'uppercase' && /3–20 letters/.test(local.msg) && local.sent === 0 && local.focus === 'ref' &&
       sent.length === 1 && server.body.ref === 'GOLDPRO2' && server.body.username === 'buyer.two' && /not recognised/.test(server.msg) && server.focus === 'ref' &&

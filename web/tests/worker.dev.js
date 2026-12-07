@@ -307,8 +307,10 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const bars = await get('/api/admin/bars?tf=5m', A);
     ok('the stored candle archive is the admin\'s only, newest first, closed candles only', bars.status === 200 && Array.isArray(bars.json.rows) && (await get('/api/admin/bars?tf=5m', T1)).status === 403 &&
       (await get('/api/admin/bars?tf=7m', A)).status === 400 && bars.json.rows.every((r, i, a) => r.length === 5 && (!i || a[i - 1][0] > r[0])), { n: bars.json.rows && bars.json.rows.length });
-    const vt = Math.floor(Date.now() / 1000), vbody = { source: 'stored', label: 'Stored candles', from: vt - 400 * 86400, to: vt - 3600, split: vt - 120 * 86400, candles: 90000,
+    const vt = Math.floor(Date.now() / 1000), vbody = { source: 'stored', label: 'Stored candles', from: vt - 400 * 86400, to: vt - 3600, split: vt - 120 * 86400, candles: 90000, data: '0a1b2c3d', rules: '2026-12-07',
       rows: [{ type: 'A', mode: 'scalp', n20: 240, n30: 230, exp20: 0.2, exp30: 0.1, pass: false }, { type: 'B', mode: 'scalp', n20: 50, n30: 50, exp20: 0.5, exp30: 0.4, pass: true }] };
+    const vodd = await post('/api/admin/validation', { ...vbody, candles: 1 }, A);
+    ok('an impossible summary (230 trades from one candle) is refused (chart audit TA8)', vodd.status === 400 && /candle count/.test(vodd.json.error), vodd.json);
     const vbad = await post('/api/admin/validation', { ...vbody, rows: [] }, A), vuser = await post('/api/admin/validation', vbody, T1);
     const vok = await post('/api/admin/validation', vbody, A);
     ok('the admin publishes a backtest result; the Worker decides pass (A: 230 trades, +0.1R) and fail (B: 50 trades); a bad one and a customer are refused',

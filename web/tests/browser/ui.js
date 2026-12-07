@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
 const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
 (async () => {
-  const app = await serve('S,chart,hits:function(){return lineHits}'), url = app.url;
+  const app = await serve('S,chart,candle,hits:function(){return lineHits}'), url = app.url;
   const browser = await chromium.launch(), errors = [];
   async function page(w, h, touch) {
     const p = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch });
@@ -45,14 +45,17 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     dt.menus && dt.draw && !dt.layersBtn && !dt.drawBtn && dt.view === 'Smart' && dt.tools < 60, dt);
   const onNowD = () => d.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), name: document.getElementById('viewName').textContent, view: review.S.view }));
   const s15 = await onNowD();
-  ok('desktop: a first visit starts on the Smart view, with the layers it picks for 15m', s15.view === 'smart' && s15.name === 'Smart' && s15.on === 'ema,ms,piv,rsi,sess,setups,sr,swp,vwap', s15);
-  // the Smart view follows the timeframe: fewer, slower layers on 4H, back again on 15m
+  ok('desktop: a first visit starts on the Smart view, with the layers it picks for 15m', s15.view === 'smart' && s15.name === 'Smart' && s15.on === 'conf,eq,fvg,ms,ob,piv,rsi,sess,setups,sr,swp,vwap', s15);
+  // the Smart view follows the timeframe: no blocks, gaps or equal highs and lows on 1m, fewer layers on 4H, back on 15m
+  await d.keyboard.press('1'); await d.waitForTimeout(300);
+  const s1 = await onNowD();
   await d.keyboard.press('6'); await d.waitForTimeout(300);
   const s4h = await onNowD();
   await d.keyboard.press('3'); await d.waitForTimeout(300);
   const s15b = await onNowD();
-  ok('Smart view: switching to 4H changes the layers to suit it, and back on 15m they come back',
-    s4h.name === 'Smart' && s4h.on === 'conf,ema,ms,piv,rsi,setups,sr' && s15b.on === s15.on && s15b.name === 'Smart' && (await d.evaluate(() => localStorage.getItem('aurum.view'))) === '"smart"', { s4h, s15b });
+  ok('Smart view: 1m leaves out order blocks, gaps and equal highs and lows; 4H drops the intraday layers; back on 15m they come back; never the EMAs',
+    s1.name === 'Smart' && s1.on === 'conf,ms,piv,rsi,sess,setups,sr,swp,vwap' && ![s1, s4h, s15].some(x => /ema/.test(x.on)) &&
+    s4h.name === 'Smart' && s4h.on === 'conf,eq,fvg,ms,ob,piv,rsi,setups,sr' && s15b.on === s15.on && s15b.name === 'Smart' && (await d.evaluate(() => localStorage.getItem('aurum.view'))) === '"smart"', { s1, s4h, s15b });
   // the View menu: the main views with a tick on the one in use, More views for the rest; arrow keys and Enter choose one
   await d.click('#viewBtn');
   const vm = await d.evaluate(() => ({ rows: [...document.querySelectorAll('#pop [data-view]')].map(b => b.dataset.view + (b.getAttribute('aria-current') ? '*' : '') + (b.disabled ? '-' : '')).join(),
@@ -158,10 +161,10 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const onNow = () => pd.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), pressed: document.getElementById('viewName').textContent,
     toast: !document.getElementById('toast').hidden && document.getElementById('toast').textContent }));
   const c0 = await onNow();
-  ok('phone: a first visit starts on the Smart view, with fewer layers than a computer', c0.on === 'ema,piv,rsi,setups,sr,swp' && c0.pressed === 'Smart', c0);
+  ok('phone: a first visit starts on the Smart view, with fewer layers than a computer', c0.on === 'conf,eq,fvg,ob,piv,rsi,setups,sr,swp' && c0.pressed === 'Smart', c0);
   await pd.tap('#tfs button[data-tf="4H"]'); await pd.waitForTimeout(300);
   const c4 = await onNow();
-  ok('phone: on 4H the Smart view swaps sweeps for structure', c4.on === 'ema,ms,piv,rsi,setups,sr' && c4.pressed === 'Smart', c4);
+  ok('phone: on 4H the Smart view swaps sweeps for structure', c4.on === 'conf,eq,fvg,ms,ob,piv,rsi,setups,sr' && c4.pressed === 'Smart', c4);
   await pd.tap('#tfs button[data-tf="15m"]'); await pd.waitForTimeout(300);
   await pd.tap('#viewBtn'); await pd.tap('#pop [data-more]'); await pd.tap('#pop [data-view="all"]'); await pd.waitForTimeout(200);
   const c1 = await onNow();
@@ -249,6 +252,27 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const right = seen.every(x => x.shown && x.explain && x.text.length > x.head.length + 30) && seen.length >= 2 &&
       /zone|level/.test(seen[0].text) && (!seen[1] || !/^sweep:/.test(seen[1].key) || /A sweep: price went/.test(seen[1].text));
     ok((touch ? 'phone' : 'desktop') + ': a ' + (touch ? 'tap' : 'click') + ' on a level, a sweep or a structure label shows what it means; the guide stays away under automation', right && guideHidden, { seen, guideHidden, n: boxes.length });
+    await e.close();
+  }
+  // order blocks and fair value gaps carry their prices, low to high, inside the box; a tap gives the exact prices
+  for (const [w, h, touch] of [[1280, 720, false], [390, 844, true]]) {
+    const e = await page(w, h, touch);
+    await e.waitForTimeout(800);
+    const lb = await e.evaluate(() => review.hits().boxes.filter(b => /^(ob|fvg):/.test(b.key)).map(b => {
+      const m = /([\d,]+\.\d\d)–([\d,]+\.\d\d)$/.exec(b.full || ''), lo = m && +m[1].replace(/,/g, ''), hi = m && +m[2].replace(/,/g, '');
+      const yHi = m && review.candle.priceToCoordinate(hi), yLo = m && review.candle.priceToCoordinate(lo), cy = b.y + b.h / 2;
+      return { key: b.key, shown: b.text, full: b.full, lo, hi, tall: m && yLo - yHi >= 13 && yHi >= 0, at: review.candle.coordinateToPrice(cy), x: b.x + b.w / 2, y: cy };
+    }));
+    const okFull = lb.length >= 3 && lb.every(l => /^(Bull OB|Bear OB|OB|FVG) [\d,]+\.\d\d–[\d,]+\.\d\d$/.test(l.full) && l.lo < l.hi);
+    const okShown = lb.every(l => l.shown === l.full || l.full.endsWith(l.shown) || /^(Bull OB|Bear OB|OB|FVG)( [\d,]+–[\d,]+)?$/.test(l.shown) || /^[\d,]+–[\d,]+$/.test(l.shown)) &&
+      lb.filter(l => l.shown === l.full).length >= 2 && lb.some(l => /^(ob)/.test(l.key)) && lb.some(l => /^fvg/.test(l.key));
+    const okInside = lb.filter(l => l.tall).every(l => l.at >= l.lo - 0.01 && l.at <= l.hi + 0.01) && lb.some(l => l.tall);
+    const cb = await e.locator('#chart').boundingBox(), t = lb.find(l => l.shown !== l.full) || lb[0];
+    if (touch) await e.touchscreen.tap(cb.x + t.x, cb.y + t.y); else await e.mouse.click(cb.x + t.x, cb.y + t.y);
+    await e.waitForTimeout(300);
+    const head = await e.evaluate(() => { const b = document.querySelector('#toast b'); return !document.getElementById('toast').hidden && b && b.textContent; });
+    ok((touch ? 'phone' : 'desktop') + ': every order block and fair value gap in view shows its low–high prices inside its box (shortened only where labels crowd), and a tap gives the exact prices',
+      okFull && okShown && okInside && head === t.full, { okFull, okShown, okInside, head, lb: lb.map(l => [l.shown, l.full, l.tall, l.at && +l.at.toFixed(2)]) });
     await e.close();
   }
   // the first-visit guide: four steps beside what they point at, Escape or Skip ends it for good, Quick guide brings it back

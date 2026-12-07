@@ -1031,17 +1031,25 @@ details.sa-more summary:hover { color: var(--fg); }
   ];
   // the Clean view: support and resistance, EMAs, VWAP, volume and RSI
   var CLEAN_LAYERS = ['sr', 'ema', 'vwap', 'vol', 'rsi', 'setups'];
-  // the Smart view, where a first visit starts: what most traders read first, chosen for the timeframe (sessions,
-  // sweeps and VWAP while trading the day; zones from other timeframes from the hour up) and fewer on a phone, where a
-  // full chart is hard to read. While it is the chosen view it follows each change of timeframe.
+  // the Smart view, where a first visit starts: what most traders read first, chosen for the timeframe and fewer on
+  // a phone, where a full chart is hard to read. Zones, confluence across timeframes, pivots and RSI everywhere;
+  // sessions, sweeps and VWAP while trading the day; order blocks, fair value gaps and equal highs and lows from 5m up
+  // (on 1m they form and fill every few minutes). No moving averages: their lines cut through the drawings.
+  // While it is the chosen view it follows each change of timeframe.
   var SMART = {
-    low: ['sr', 'piv', 'sess', 'swp', 'ms', 'ema', 'vwap', 'rsi', 'setups'],
-    mid: ['sr', 'conf', 'piv', 'swp', 'ms', 'ema', 'rsi', 'setups'],
-    high: ['sr', 'conf', 'piv', 'ms', 'ema', 'rsi', 'setups']
+    m1: ['sr', 'conf', 'piv', 'sess', 'swp', 'ms', 'vwap', 'rsi', 'setups'],
+    low: ['sr', 'conf', 'piv', 'sess', 'swp', 'eq', 'ms', 'ob', 'fvg', 'vwap', 'rsi', 'setups'],
+    mid: ['sr', 'conf', 'piv', 'swp', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups'],
+    high: ['sr', 'conf', 'piv', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups']
   };
-  var SMART_PHONE = { low: ['sr', 'piv', 'swp', 'ema', 'rsi', 'setups'], mid: ['sr', 'piv', 'ms', 'ema', 'rsi', 'setups'], high: ['sr', 'piv', 'ms', 'ema', 'rsi', 'setups'] };
+  var SMART_PHONE = {
+    m1: ['sr', 'conf', 'piv', 'swp', 'rsi', 'setups'],
+    low: ['sr', 'conf', 'piv', 'swp', 'eq', 'ob', 'fvg', 'rsi', 'setups'],
+    mid: ['sr', 'conf', 'piv', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups'],
+    high: ['sr', 'conf', 'piv', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups']
+  };
   function smartIds(tf) {
-    var g = tf === '30m' || tf === '1H' ? 'mid' : tf === '4H' || tf === '1D' ? 'high' : 'low';
+    var g = tf === '1m' ? 'm1' : tf === '30m' || tf === '1H' ? 'mid' : tf === '4H' || tf === '1D' ? 'high' : 'low';
     return (narrowScreen() ? SMART_PHONE : SMART)[g];
   }
   // a narrow chart (a phone held upright): fewer labels, lighter zones, a note when every layer is turned on
@@ -2568,13 +2576,30 @@ details.sa-more summary:hover { color: var(--fg); }
         word(s.lab, x, y + (s.type === 'H' ? -4 : 4), col, 'center', s.type === 'H' ? 'bottom' : 'top', '600 9px ' + MONO, 'sw:' + s.lab);
       });
     }
+    // order blocks and gaps say where they are, low to high: inside the box when it is tall enough for a line of
+    // text, else just outside its edge (below a bullish block, above a bearish one; a thin gap on its middle). Where
+    // other labels leave no room, it tries the box's top and bottom lines, then the prices alone, then whole dollars,
+    // and last the short name.
+    function zoneWord(name, short, lo, hi, i, col, key, edge) {
+      var yT = Y(hi), yB = Y(lo), x = X(i); if (yT == null || yB == null || x == null || yB < 0 || yT > H) return;
+      yT = Math.max(yT, 0); yB = Math.min(yB, H);   // a box running off the pane is labelled on the part in view
+      var f = '600 9.5px ' + MONO, inside = yB - yT >= 13, mid = inside || !edge;
+      var full = fmt(lo) + '–' + fmt(hi), whole = fmt(lo, 0) + '–' + fmt(hi, 0);
+      var x0 = Math.max(3, x + (mid ? 4 : 0)), spots = [[mid ? (yT + yB) / 2 : edge > 0 ? yB + 2 : yT - 2, mid ? 'middle' : edge > 0 ? 'top' : 'bottom']];
+      if (inside && yB - yT >= 26) spots.push([yT + 2, 'top'], [yB - 2, 'bottom']);
+      var texts = [name + ' ' + full, full, name + ' ' + whole, whole, short];
+      for (var a = 0; a < texts.length; a++) for (var b = 0; b < spots.length; b++) if (word(texts[a], x0, spots[b][0], col, 'left', spots[b][1], f, key)) {
+        lineHits.boxes[lineHits.boxes.length - 1].full = name + ' ' + full;   // a tap on a shortened label still gives the prices
+        return;
+      }
+    }
+    var narrowLbl = W < 520;
     if (S.on.ob) A.ob.forEach(function (o) {
-      var y = Y(o.dir === 1 ? o.bot : o.top), x = X(o.i); if (y == null || x == null) return;
-      word(o.dir === 1 ? 'Bull OB' : 'Bear OB', Math.max(3, x), y + (o.dir === 1 ? 2 : -2), o.dir === 1 ? C.up : C.down, 'left', o.dir === 1 ? 'top' : 'bottom', '600 9.5px ' + MONO, 'ob:' + o.dir);
+      var nm = narrowLbl ? 'OB' : o.dir === 1 ? 'Bull OB' : 'Bear OB';
+      zoneWord(nm, o.dir === 1 ? 'Bull OB' : 'Bear OB', o.bot, o.top, o.i, o.dir === 1 ? C.up : C.down, 'ob:' + o.dir, o.dir === 1 ? 1 : -1);
     });
     if (S.on.fvg) A.fvg.forEach(function (g) {
-      var y = Y((g.top + g.bot) / 2), x = X(g.i); if (y == null || x == null) return;
-      word('FVG', Math.max(3, x + 4), y, g.dir === 1 ? C.info : C.violet, 'left', 'middle', '600 9.5px ' + MONO, 'fvg:' + g.dir);
+      zoneWord('FVG', 'FVG', g.bot, g.top, g.i, g.dir === 1 ? C.info : C.violet, 'fvg:' + g.dir, 0);
     });
     if (S.on.fib) A.fib.lv.forEach(function (l) {
       var y = hline(l.p, A.fib.from, rgba(C.violet, l.r === 0.618 || l.r === 0.5 ? 0.7 : 0.4), [4, 3]);
@@ -3726,7 +3751,7 @@ details.sa-more summary:hover { color: var(--fg); }
     lineHits.boxes.forEach(function (h) { if (!hit && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) hit = h; });
     if (!hit) lineHits.lines.forEach(function (l) { var d = Math.abs(l.y - y); if (d < best) { best = d; hit = l; } });
     var m = hit && meaning(hit.key); if (!m) return false;
-    toast('<b>' + esc(hit.text) + '</b><br>' + esc(m), 7000);
+    toast('<b>' + esc(hit.full || hit.text) + '</b><br>' + esc(m), 7000);
     $('toast').classList.add('explain');
     return true;
   }
@@ -4584,7 +4609,7 @@ details.sa-more summary:hover { color: var(--fg); }
   // views: each is a set of layers. A view changes what the chart shows, never what it says; none is a trade signal.
   // The first five are the menu's main choices; the rest sit under "More views". Smart's layers depend on the timeframe.
   var VIEWS = [
-    ['smart', 'Smart', null, 'Recommended · changes with the timeframe: key zones, pivots, structure, EMAs, RSI'],
+    ['smart', 'Smart', null, 'Recommended · changes with the timeframe: zones, confluence, pivots, structure, order blocks, FVGs, RSI'],
     ['clean', 'Clean', CLEAN_LAYERS, 'Support and resistance, EMAs, VWAP, volume, RSI'],
     ['scalp', 'Scalping', ['vwap', 'sess', 'piv', 'swp', 'vol', 'rsi', 'setups'], '1m to 15m: VWAP, sessions, pivots, sweeps, RSI'],
     ['liq', 'Sweeps', ['lmap', 'eq', 'swp', 'sess', 'sr', 'setups'], 'Sweeps and where stops rest: pools, equal highs and lows'],

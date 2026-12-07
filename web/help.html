@@ -18,7 +18,7 @@
    (support email, trial, payments, Turnstile key) and, when signed in, <meta name="aurum-account">. */
 :root {
   --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
-  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --fg: #efebe2; --sub: #aaa497; --muted: #918a7b; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
   --up: #26a69a; --down: #ef5350; --warn: #ffa726;
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -161,7 +161,7 @@ footer a { color: var(--sub); }
     <details><summary>Can I pay by card?</summary><div class="a"><p>Not yet: USDT only for now. If you need another way to pay, <a href="#contact" data-topic="payment">tell us</a>.</p></div></details>
 
     <h3>Your account</h3>
-    <details><summary>I forgot my password</summary><div class="a"><p>Use <b>Forgot your password?</b> on the <a href="/login">sign-in page</a>, or <a href="#contact" data-topic="account">contact us</a>. Give your username and something that shows the account is yours (the email you gave, or your payment's transaction ID). We reply with a new password.</p></div></details>
+    <details><summary>I forgot my password</summary><div class="a"><p>Use <b>Forgot your password?</b> on the <a href="/login">sign-in page</a>, or <a href="#contact" data-topic="account">contact us</a>. Write from the email or contact you gave when buying (or starting your trial), with your username. We send the new password to that contact only, and signing in with it ends the old session. A transaction ID alone is not enough: anyone can see it on the blockchain.</p></div></details>
     <details><summary>How do I change my password?</summary><div class="a"><p>Sign in, then tap <b>Password</b> in the bar at the bottom of the terminal. Enter your current password and the new one twice.</p></div></details>
     <details><summary>Why was I signed out ("signed in on another device")?</summary><div class="a"><p>One account works on one device at a time. Signing in somewhere else signs the other device out. If that was not you, change your password.</p></div></details>
     <details><summary>How do I renew, and when does my access end?</summary><div class="a"><p>The end date is shown at the bottom of the terminal ("access until"). Three days before it, the terminal reminds you. Tap <b>Renew</b> (or open <a href="/pay?renew=1">Pay with USDT → Renew my account</a>): the days are added on top of your current end date, so nothing is lost by renewing early.</p></div></details>

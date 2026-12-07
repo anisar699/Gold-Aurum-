@@ -140,8 +140,8 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.05, ask: mid + 
   await A.p.close();
   const O = await page({ ctx: A.ctx, noSnapshot: true, rest: r => r.abort() });
   await O.p.locator('#loading').waitFor({ state: 'hidden' });
-  const off = await O.p.evaluate(() => ({ src: review.S.src, status: document.getElementById('statusText').textContent, banner: !document.getElementById('banner').hidden && document.getElementById('banner').textContent }));
-  ok('offline visit shows the saved candles, clearly labelled', off.src === 'cache' && off.status === 'Offline · saved candles' && /saved/.test(off.banner), off);
+  const off = await O.p.evaluate(() => ({ src: review.S.src, status: document.getElementById('statusText').textContent, age: document.getElementById('age').textContent, banner: !document.getElementById('banner').hidden && document.getElementById('banner').textContent }));
+  ok('offline visit shows the saved candles, clearly labelled', off.src === 'cache' && off.status === 'Offline' && /^saved candles · /.test(off.age) && /saved/.test(off.banner), off);
   await O.ctx.close();
 
   // ---- stored history (Cloudflare /api/history) extends biquote's window ----

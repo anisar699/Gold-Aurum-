@@ -102,6 +102,18 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     custom === 'Custom' && mine.name === 'My view' && JSON.parse(mine.saved).sort().join() === 'eq,lmap,rsi,sess,setups,sr,swp' && /Saved as My view/.test(mine.toast) &&
     back2.name === 'My view' && back2.on === 'eq,lmap,rsi,sess,setups,sr,swp', { custom, mine, back2 });
   await d.close();
+  // the analysis panel scrolls from the keyboard (site audit F7): Tab reaches the open tab's panel, Page Down scrolls it
+  {
+    const k = await page(1280, 600);
+    await k.click('#tab-levels'); await k.waitForTimeout(300);
+    const kb = await k.evaluate(() => { const ps = document.querySelector('.panes'); ps.scrollTop = 0; document.getElementById('tab-levels').focus(); return { tall: ps.scrollHeight > ps.clientHeight + 20, h: [ps.scrollHeight, ps.clientHeight] }; });
+    await k.keyboard.press('Tab');
+    const focused = await k.evaluate(() => document.activeElement && document.activeElement.getAttribute('role'));
+    await k.keyboard.press('PageDown'); await k.waitForTimeout(400);
+    const top = await k.evaluate(() => document.querySelector('.panes').scrollTop);
+    ok('keyboard: Tab from the selected tab reaches its panel, and Page Down scrolls the analysis panel', kb.tall && focused === 'tabpanel' && top > 0, { kb, focused, top });
+    await k.close();
+  }
   // phone: touch measuring
   const t = await page(390, 844, true);
   await t.tap('#drawBtn'); await t.tap('#pop [data-draw="measure"]');
@@ -133,6 +145,31 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     return { right: Math.round(s.right), hdrRight: Math.round(h.right), lines: Math.round(s.height / 18) };
   });
   ok('phone: a long status (the demo\'s "recorded up to") stays inside the quote bar', pill.right <= pill.hdrRight - 8, pill);
+  // the quote bar's worst case on purpose (site audit F6): the widest price, the largest day change gold makes, every
+  // status word with a long age (the demo's "recorded up to …"), on a tall and a short phone, with the page's fonts and
+  // with a wider fallback font (what a computer without Inter shows: GitHub's runner measured 179 px here). The price
+  // and the status share one row, the status word stays whole beside its dot, and the chart starts in time.
+  const WIDE = '*{font-family:"DejaVu Sans",Verdana,sans-serif !important} .price,.chg,.qstats dd,.status .age{font-family:"DejaVu Sans Mono","Courier New",monospace !important}';
+  const LONG_AGE = 'recorded up to 30 Dec, 23:59 UTC · history refresh failed';
+  const CASES = ['Live', 'Delayed', 'Waiting', 'Reconnecting', 'Connecting', 'Offline', 'Snapshot'].map(st => ['-9.99%', st, LONG_AGE]).concat([['', 'Market closed', LONG_AGE], ['', 'Recorded', LONG_AGE]]);
+  const worst = [];
+  for (const [w, h] of [[390, 844], [360, 640]]) for (const css of ['', WIDE]) {
+    const z = await page(w, h, true);
+    if (css) await z.addStyleTag({ content: css });
+    for (const [chg, st, age] of CASES) worst.push(await z.evaluate(([w, h, wide, chg, st, age]) => {
+      document.getElementById('price').textContent = '9,999.99'; document.getElementById('chg').textContent = chg;
+      document.getElementById('statusText').textContent = st; document.getElementById('age').textContent = age;
+      const r = s => document.querySelector(s).getBoundingClientRect(), q = r('.qline'), p = r('#status'), hd = r('.hdr'), t = document.getElementById('statusText');
+      const notes = [...document.querySelectorAll('.notices .notice')].filter(n => !n.hidden).reduce((a, n) => a + n.getBoundingClientRect().height, 0);
+      return { size: w + 'x' + h, wide, st, hdr: Math.round(hd.height), oneRow: p.top < q.bottom && p.bottom > q.top, pillIn: p.right <= hd.right - 8,
+        word: t.scrollWidth <= t.clientWidth + 1, dot: Math.abs(r('#status .dot').top + 3.5 - (r('#statusText').top + r('#statusText').height / 2)) < 3,
+        chartTop: Math.round(r('.chart-wrap').top - notes), sw: document.documentElement.scrollWidth };
+    }, [w, h, !!css, chg, st, age]));
+    await z.close();
+  }
+  const bad = worst.filter(x => !(x.oneRow && x.pillIn && x.word && x.dot && x.hdr <= 160 && x.chartTop <= 281 && x.sw <= +x.size.split('x')[0]));
+  ok('phone: the widest price, the largest day change and every status with a long age keep price and status on one row (the status word whole, its dot beside it), at 390 and 360 px, with the page\'s fonts and a wider fallback; the quote bar stays within 160 px and the chart starts within 281 px',
+    worst.length === 4 * CASES.length && bad.length === 0, bad.length ? bad : { cases: worst.length, hdr: Math.max(...worst.map(x => x.hdr)), chartTop: Math.max(...worst.map(x => x.chartTop)) });
   ok('phone: View, Layers, Draw, Full view and Reset view share one row inside the screen; the layer menus and drawing buttons give way to them', lay.oneRow && lay.hidden, lay);
   await q.tap('#layersBtn');
   const lm = await q.evaluate(() => { const p = document.getElementById('pop'), r = p.getBoundingClientRect();

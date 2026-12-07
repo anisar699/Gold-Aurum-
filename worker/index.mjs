@@ -48,6 +48,7 @@ import * as Tr from './trial.mjs';
 import * as Sup from './support.mjs';
 import * as Mail from './mail.mjs';
 import * as G from './guard.mjs';
+import * as Seo from './seo.mjs';
 import * as W from './watch.mjs';
 import * as Sales from './sales.mjs';
 import { cleanValidation, parseValidation } from './validation.mjs';
@@ -161,7 +162,8 @@ function sameOrigin(request, url) {
 
 // pages come from the static assets; their security headers are worked out from the page itself (cached per isolate)
 const pages = new Map();
-async function page(env, request, url, file, metas) {
+// canon: the page's path when it is meant to be found (its canonical link on the main host, site audit F10)
+async function page(env, request, url, file, metas, canon) {
   const key = file + '|' + url.host;
   let p = pages.get(key);
   if (!p) {
@@ -177,6 +179,7 @@ async function page(env, request, url, file, metas) {
   // script and its hash stay unchanged
   // (a function, so "$&" or "$'" in the data, e.g. a price "10$", is inserted literally, not as a replace pattern)
   if (metas) html = html.replace('<head>', () => '<head>' + Object.entries(metas).map(([k, v]) => '\n<meta name="' + k + '" content="' + attr(JSON.stringify(v)) + '">').join(''));
+  if (canon) html = Seo.withCanonical(html, Seo.origin(env.CANONICAL_HOST, url), canon);
   return new Response(request.method === 'HEAD' ? null : html,
     { headers: { 'content-type': 'text/html; charset=utf-8', ...NO_STORE, ...p.headers } });
 }
@@ -249,13 +252,26 @@ async function login(request, env, ctx, url) {
     noteIpFail(ip);
     return fail(lock ? 429 : 401, lock ? `Too many wrong passwords. Try again in ${A.LOCK_MINUTES} min.` : bad);
   }
+  // the right password with an older hash setting: stored again with today's (site audit R2)
+  if (A.needsRehash(row.pass)) {
+    try { await env.DB.prepare(A.SQL.rehash).bind(row.id, await A.hashPassword(pw), row.pass).run(); } catch (e) { console.log('rehash', e && e.message); }
+  }
   const why = row.disabled ? 'disabled' : row.expires != null && row.expires <= t ? 'expired' : null;
   if (why) {
     await env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, why).run();
     return fail(403, A.REASONS[why], { reason: why });
   }
-  // an admin needs the code emailed to the owner as well (where the email binding exists)
-  if (row.role === 'admin' && env.NOTIFY && env.NOTIFY_TO) return adminCode(env, row, request);
+  // an admin needs the code emailed to the owner as well; where it is required and the email is not set up, an admin
+  // cannot sign in at all (site audit R1), rather than with the password alone
+  if (row.role === 'admin') {
+    const mode = G.adminCodeMode(env);
+    if (mode === 'on') return adminCode(env, row, request);
+    if (mode === 'missing') {
+      console.log('config: admin code email missing, admin sign-in refused');
+      await env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, 'no-code-email').run();
+      return fail(503, 'Admin sign-in is paused: the sign-in code email is not set up (NOTIFY, NOTIFY_TO).');
+    }
+  }
   return json({ ok: true, account: account(row) }, 200, { 'set-cookie': await startSession(env, ctx, row.id, request, url, null) });
 }
 // the admin's second step: a 6-digit code by email (10 minutes, 5 tries, 5 codes an hour)
@@ -307,7 +323,8 @@ async function supportMessage(request, env, ctx, url) {
   if ((await env.DB.prepare(Sup.SQL.byIp).bind(ip, t - 3600).first('n')) >= Sup.PER_IP_HOUR) return fail(429, 'You sent several messages in the last hour. We will answer them; please wait for our reply.' + mail);
   if ((await env.DB.prepare(Sup.SQL.today).bind(t - 86400).first('n')) >= Sup.PER_DAY) return fail(503, 'Too many messages today. Please try again tomorrow.' + mail);
   const c = Sup.cleanTicket(b, validEmail, A.cleanUsername); if (c.error) return fail(400, c.error);
-  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname, 'support'))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+  const hc = await humanCheck(env, b.turnstile, ip, url.hostname, 'support');
+  if (hc) return hc;
   const w = await who(request, env), v = c.value;
   const r = await env.DB.prepare(Sup.SQL.add).bind(t, v.topic, v.email, w.user ? w.user.username : v.username, v.order, v.message, w.user ? w.user.id : null, ip, ua).run();
   const no = Sup.ticketNo(r.meta && r.meta.last_row_id);
@@ -402,7 +419,8 @@ async function trialStart(request, env, ctx, url) {
   const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
   const email = String(b.email || '').trim().toLowerCase();
   if (!validEmail(email)) return fail(400, 'Enter your email address (we send nothing but answers to your questions).');
-  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname, 'trial'))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+  const hc = await humanCheck(env, b.turnstile, ip, url.hostname, 'trial');
+  if (hc) return hc;
   const key = Tr.normEmail(email);
   if (await env.DB.prepare(Tr.SQL.byEmail).bind(key).first()) return fail(409, 'This email already had its free trial. Choose a plan to keep using the terminal.' + mail, { used: true });
   if (await env.DB.prepare('SELECT id FROM users WHERE username = ?1').bind(name).first() ||
@@ -827,8 +845,15 @@ const SCAN_MS = 15000;
 // Cloudflare Turnstile on the checkout (when TURNSTILE_SITEKEY and the TURNSTILE_SECRET secret are set): a token
 // from the widget on /pay is checked with Cloudflare before an order is made
 const turnstileKey = env => env.TURNSTILE_SITEKEY && env.TURNSTILE_SECRET ? env.TURNSTILE_SITEKEY : '';
+// null when the visitor passed the check (or it is off outside the live site); otherwise the answer to send. Required
+// but not set up (site audit R1): the form is refused with a maintenance message, never accepted unchecked.
+async function humanCheck(env, token, ip, host, action) {
+  const mode = G.turnstileMode(env);
+  if (mode === 'missing') { console.log('config: Turnstile keys missing, refused ' + action); return fail(503, 'This form is paused for maintenance. Try again later, or email us.'); }
+  if (mode === 'off' || await turnstileOk(env, token, ip, host, action)) return null;
+  return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+}
 async function turnstileOk(env, token, ip, host, action) {
-  if (!turnstileKey(env)) return true;
   if (typeof token !== 'string' || !token || token.length > 4096) return false;
   try {
     const r = await fetch(env.TURNSTILE_VERIFY || 'https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST',
@@ -854,12 +879,12 @@ async function payCreate(request, env, url) {
   const kind = b.kind === 'renew' ? 'renew' : 'new', name = A.cleanUsername(b.username);
   if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces)');
   if (kind === 'new') { const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp); }
-  if (!(await turnstileOk(env, b.turnstile, ip, url.hostname, 'order'))) return fail(403, 'The security check did not pass. Wait for it to finish (or reload the page) and try again.', { turnstile: true });
+  const hc = await humanCheck(env, b.turnstile, ip, url.hostname, 'order');
+  if (hc) return hc;
   // the checks that cost nothing come before the password's hashing
   if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
-  const taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, t - 25 * 3600).all()).results.map(r => r.amount));
-  const amount = Pay.pickAmount(plan.usd, taken);
-  if (!amount) return fail(503, 'Try again in a few minutes');
+  const since = t - 25 * 3600, taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, since).all()).results.map(r => r.amount));
+  if (!Pay.pickAmount(plan.usd, taken)) return fail(503, 'Try again in a few minutes');
   let pass = null;
   const user = await env.DB.prepare('SELECT id, expires, disabled FROM users WHERE username = ?1').bind(name).first();
   if (kind === 'new') {
@@ -876,9 +901,17 @@ async function payCreate(request, env, url) {
     catch { return fail(503, 'BNB Smart Chain cannot be reached right now. Try TRC20, or again in a few minutes.'); }
   }
   const id = A.randomToken(16);
-  await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, plan.usd, plan.days, net,
-    site.pay[net], amount, block, t, ip).run();
-  return json({ ok: true, id });
+  // the amount is reserved by the write itself (Pay.SQL.create writes nothing when another order took it a moment
+  // ago): then another free amount is tried, up to five times (site audit F2)
+  for (let k = 0; k < 5; k++) {
+    const amount = Pay.pickAmount(plan.usd, taken);
+    if (!amount) break;
+    const w = await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, plan.usd, plan.days, net,
+      site.pay[net], amount, block, t, ip, since).run();
+    if (w.meta && w.meta.changes === 1) return json({ ok: true, id });
+    taken.add(amount);
+  }
+  return fail(503, 'Too many orders at this moment. Try again in a minute.');
 }
 async function scanNet(env, ctx, net) {
   if (Date.now() - (lastScan.get(net) || 0) < SCAN_MS) return;
@@ -927,9 +960,10 @@ async function payTxid(request, env, ctx, url, id) {
   if (p.failed) return fail(400, 'That transaction failed on the network');
   if (!p.final) return json({ ok: false, wait: true, error: 'Found it: waiting for confirmations. Check again in a minute.' }, 202);
   if (o.net === 'bep20' ? p.block < (o.block || 0) - 5 : p.ts < o.created - 120) return fail(400, 'That payment was made before this order. Contact us with the transaction ID.');
+  const others = (await env.DB.prepare(Pay.SQL.others).bind(o.net, o.address, o.id, t - 25 * 3600).all()).results;
   // exactly another order's unique amount: that order's payment (seen on the chain by anyone), applied there
   if (p.units !== Pay.toUnits(o.amount, Pay.NETS[o.net].decimals)) {
-    const owner = Pay.exactOwner((await env.DB.prepare(Pay.SQL.others).bind(o.net, o.address, o.id, t - 25 * 3600).all()).results, p);
+    const owner = Pay.exactOwner(others, p);
     if (owner) {
       const r = await Pay.fulfil(env.DB, A, owner, { txid: norm, units: p.units }, t, { onResult: onPayment(env, ctx) });
       const mine = owner.username.toLowerCase() === o.username.toLowerCase() && r.status === 'paid';
@@ -937,8 +971,11 @@ async function payTxid(request, env, ctx, url, id) {
         : 'That payment matches another order\'s amount exactly, so it belongs to that order. Check the transaction ID.');
     }
   }
-  // the exact amount pays the order; any other amount goes to the admin's check (Pay.fulfil)
-  const r = await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t, { onResult: onPayment(env, ctx) });
+  // the exact amount pays the order; any other amount goes to the admin's check (Pay.fulfil). So does an amount another
+  // order on the address shares (from before amounts were reserved atomically): the transfer cannot tell them apart
+  const twins = others.filter(x => x.amount === o.amount).map(x => x.id);
+  const r = await Pay.fulfil(env.DB, A, o, { txid: norm, units: p.units }, t, { onResult: onPayment(env, ctx),
+    hold: twins.length ? `order ${twins.join(', ')} has the same amount (${o.amount} USDT): check which customer paid` : null });
   if (r.status === 'txid_used') return fail(409, 'That transaction was already used for an order');
   return json({ ok: true, order: await current() });
 }
@@ -1028,7 +1065,7 @@ async function route(request, env, ctx) {
     if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user), 'aurum-site': await chartSite(env) });
     // a session that just ended (another device, expiry…) is told why on the sign-in page; visitors get the landing page
     if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
-    return page(env, request, url, 'home.html', { 'aurum-site': publicSite(await siteSettings(env)) });
+    return page(env, request, url, 'home.html', { 'aurum-site': publicSite(await siteSettings(env)) }, '/');
   }
   // the old public performance page (removed): its links lead to the home page
   if (path === '/performance') return new Response(null, { status: 301, headers: { location: '/', 'cache-control': 'public, max-age=86400' } });
@@ -1046,16 +1083,16 @@ async function route(request, env, ctx) {
     return page(env, request, url, 'trial.html', { 'aurum-site': { trial: site.trial, support: site.support, turnstile: turnstileKey(env) } });
   }
   // the public demo: the real chart on recorded candles (no live feed, no account); the page fetches /api/public/demo
-  if (path === '/demo') return page(env, request, url, 'demo.html');
+  if (path === '/demo') return page(env, request, url, 'demo.html', null, '/demo');
   // Help & Support (public; a signed-in customer's username is filled in for them)
   if (path === '/help') {
     const w = await who(request, env), site = await siteSettings(env);
     const metas = { 'aurum-site': { support: site.support, trial: site.trial, pay: publicSite(site).pay, turnstile: turnstileKey(env) } };
     if (w.user) metas['aurum-account'] = account(w.user);
-    return page(env, request, url, 'help.html', metas);
+    return page(env, request, url, 'help.html', metas, '/help');
   }
   // terms, privacy, refunds and risk on one page
-  if (path === '/legal') return page(env, request, url, 'legal.html');
+  if (path === '/legal') return page(env, request, url, 'legal.html', null, '/legal');
   const lg = { '/terms': 'terms', '/privacy': 'privacy', '/refund': 'refunds', '/refunds': 'refunds', '/risk': 'risk' }[path];
   if (lg) return new Response(null, { status: 301, headers: { location: '/legal#' + lg, 'cache-control': 'public, max-age=86400' } });
   if (path === '/offline.html') return page(env, request, url, 'offline.html');
@@ -1076,6 +1113,9 @@ async function route(request, env, ctx) {
     if (!env.SETUP_TOKEN || (await env.DB.prepare(A.SQL.admins).first('n')) > 0) return redirect('/login');
     return page(env, request, url, 'login.html');
   }
+  // for search engines: the public pages, and where the sitemap is (site audit F10)
+  if (path === '/sitemap.xml') return new Response(m === 'HEAD' ? null : Seo.sitemap(Seo.origin(env.CANONICAL_HOST, url)), { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+  if (path === '/robots.txt') return new Response(m === 'HEAD' ? null : Seo.robots(Seo.origin(env.CANONICAL_HOST, url)), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   if (path === '/favicon.ico') return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
   return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
 }
@@ -1105,6 +1145,8 @@ export default {
     const d = new Date(event.scheduledTime), daily = d.getUTCHours() === 0 && d.getUTCMinutes() < 15;
     ctx.waitUntil((async () => {
       const report = await collect(env, null, daily);
+      // a required check that is not set up refuses its forms (site audit R1): say so in every run's log
+      const gaps = G.missingChecks(env); if (gaps.length) report.config = 'missing: ' + gaps.join('; ');
       if (daily) await env.DB.batch([env.DB.prepare(A.SQL.trimLogins).bind(now() - LOGIN_DAYS * 86400), env.DB.prepare(A.SQL.trimLastSeen).bind(now() - LOGIN_DAYS * 86400),
         env.DB.prepare(G.SQL.trim).bind(now() - 86400)]);
       // USDT orders: payments that arrived while nobody had the order page open; orders past their time close
@@ -1113,6 +1155,8 @@ export default {
         catch (e) { report['pay-' + net] = 'error: ' + (e && e.message); }
       }
       await env.DB.prepare(Pay.SQL.expire).bind(now() - (Pay.ORDER_MINUTES + Pay.GRACE_MINUTES) * 60).run();
+      // password hashes of orders that can no longer be applied are not kept (site audit F9)
+      await env.DB.prepare(Pay.SQL.forget).bind(now() - Pay.FORGET_DAYS * 86400).run();
       // the price data watchdog: told once when prices stop in market hours, once when they are back (the state is
       // saved only after the email went out, so a failed send is tried again on the next run)
       // (the provider's newest candle on this run is kept for the status page: null when it could not be read)

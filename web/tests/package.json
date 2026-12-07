@@ -25,6 +25,7 @@
     "account": "node browser/account.js"
   },
   "dependencies": {
+    "axe-core": "4.10.2",
     "lightweight-charts": "5.0.9",
     "playwright": "1.63.0",
     "technicalindicators": "3.1.0"

@@ -46,6 +46,12 @@ export async function verifyPassword(password, stored) {
   if (p.length !== 4 || p[0] !== 'pbkdf2' || !(+p[1] > 0 && +p[1] <= 1000000)) return false;
   try { return sameBytes(await derive(password, fromB64url(p[2]), +p[1]), fromB64url(p[3])); } catch { return false; }
 }
+// a stored hash made with another iteration count (or another scheme) is replaced at the next correct sign-in, so a
+// change of PBKDF2_ITERATIONS reaches every account without a reset (site audit R2)
+export function needsRehash(stored) {
+  const p = String(stored || '').split('$');
+  return p.length !== 4 || p[0] !== 'pbkdf2' || +p[1] !== PBKDF2_ITERATIONS;
+}
 // spends the same work as a real check, so an unknown username answers no faster than a wrong password
 export async function dummyVerify(password) { await derive(String(password || ''), new Uint8Array(16), PBKDF2_ITERATIONS); }
 
@@ -154,6 +160,8 @@ export const SQL = {
   // the signed-in customer changes their own password (after checking the current one, with the same lock as sign-in)
   passCheck: 'SELECT pass, fails, locked_until FROM users WHERE id = ?1',
   setPassword: 'UPDATE users SET pass = ?2, fails = 0, locked_until = NULL WHERE id = ?1',
+  // the same password, hashed again with today's settings; only if nobody changed it in the meantime
+  rehash: 'UPDATE users SET pass = ?2 WHERE id = ?1 AND pass = ?3',
   byName: 'SELECT id, username, pass, role, expires, disabled, fails, locked_until FROM users WHERE username = ?1',
   admins: "SELECT COUNT(*) AS n FROM users WHERE role = 'admin'",
   create: 'INSERT INTO users (username, pass, role, expires, note, created, trial) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',

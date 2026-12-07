@@ -3,6 +3,18 @@
 //   notification binding), so a stolen admin password alone opens nothing;
 // - the owner gets an email when the USDT receiving addresses change or an account becomes an admin.
 
+// Site audit R1: where the checks are required (REQUIRE_CHECKS = "1", set in wrangler.jsonc for the live site), a missing
+// binding refuses the request instead of quietly skipping its check: the trial, the contact form and the checkout need
+// both Turnstile keys, an admin's sign-in needs the code email (NOTIFY + NOTIFY_TO). Without REQUIRE_CHECKS (a fresh
+// copy being set up, a local test) a missing binding still means "no check".
+export const required = env => String(env.REQUIRE_CHECKS || '') === '1';
+// 'on' (the check runs), 'off' (not set up, not required) or 'missing' (required but not set up: refuse)
+export const turnstileMode = env => env.TURNSTILE_SITEKEY && env.TURNSTILE_SECRET ? 'on' : required(env) ? 'missing' : 'off';
+export const adminCodeMode = env => env.NOTIFY && env.NOTIFY_TO ? 'on' : required(env) ? 'missing' : 'off';
+// what is missing, for the daily check and the admin's status
+export const missingChecks = env => [turnstileMode(env) === 'missing' ? 'Turnstile keys (TURNSTILE_SITEKEY, TURNSTILE_SECRET)' : null,
+  adminCodeMode(env) === 'missing' ? 'the admin code email (NOTIFY binding, NOTIFY_TO)' : null].filter(Boolean);
+
 export const CODE_MINUTES = 10;     // a code works this long
 export const CODE_TRIES = 5;        // wrong codes before it stops working
 export const CODES_PER_HOUR = 5;    // codes sent per admin and hour

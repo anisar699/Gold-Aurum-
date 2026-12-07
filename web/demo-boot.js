@@ -28,8 +28,10 @@
   function demoBanner() {
     if (!demoInfo) return;
     var bn = $('banner'), d = demoInfo, z = tzShort(d.lastClose);
-    bn.innerHTML = '<span class="ic"></span><span><b>Demo · recorded candles, no sign-up.</b> ' + esc(demoRange(d.lo, d.hi)) + ' · recorded up to ' + esc(dayTime(d.lastClose)) + (z ? ' ' + esc(z) : '') +
-      '. Price-derived levels, structure and estimated liquidity zones; setups are unvalidated. Saved data, so it does not move. The live chart is separate.</span>' +
+    // a phone shows the short form (site audit F6): the same facts in two lines, so the chart starts higher
+    bn.innerHTML = '<span class="ic"></span><span><b>Demo<span class="long"> · recorded candles, no sign-up.</span></b><span class="short"> ·</span> <span class="long">' + esc(demoRange(d.lo, d.hi)) + ' · </span>recorded up to ' + esc(dayTime(d.lastClose)) + (z ? ' ' + esc(z) : '') +
+      '<span class="long">. Price-derived levels, structure and estimated liquidity zones; setups are unvalidated. Saved data, so it does not move. The live chart is separate.</span>' +
+      '<span class="short">. Liquidity zones are estimated; setups are unvalidated.</span></span>' +
       '<a class="go" href="/trial" target="_top">Start free trial ↗</a><a href="/#pricing" target="_top" style="color:var(--gold-soft);margin-left:4px;white-space:nowrap">See plans</a><button class="x" type="button" aria-label="Dismiss">×</button>';
     if (!d.closed) bn.hidden = false;
     bn.querySelector('.x').addEventListener('click', function () { bn.hidden = true; d.closed = true; });

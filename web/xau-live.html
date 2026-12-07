@@ -28,12 +28,17 @@
   --grid: #181612;
   --fg: #efebe2;
   --sub: #aaa497;
-  --muted: #736d60;
+  --muted: #918a7b;
   --gold: #d4af37;
   --gold-soft: #f2d27a;
   --gold-deep: #6e5718;
   --up: #26a69a;
   --down: #ef5350;
+  /* green and red as text (prices, buy/sell, wins/losses): at least 4.5:1 on every panel (site audit F7) */
+  --pos-text: #26a69a;
+  --neg-text: #ef5350;
+  --up-text: #52d3c4;
+  --down-text: #ff7d7a;
   --warn: #ffa726;
   --info: #4fc3f7;
   --violet: #b39ddb;
@@ -65,13 +70,17 @@
   --grid: #f0ede6;
   --fg: #1c1a15;
   --sub: #4b4539;
-  --muted: #7b7363;
+  --muted: #665f50;
   --gold: #b8901f;
   --gold-soft: #7a5c0c;
   --gold-deep: #d2bb72;
   --up: #089981;
   --down: #e0363c;
-  --warn: #c76a00;
+  --pos-text: #04695a;
+  --neg-text: #b3261e;
+  --up-text: #04695a;
+  --down-text: #b3261e;
+  --warn: #995200;
   --info: #0277bd;
   --violet: #6a4cbc;
   --bsl: #d9480f;
@@ -98,13 +107,17 @@
     --grid: #f0ede6;
     --fg: #1c1a15;
     --sub: #4b4539;
-    --muted: #7b7363;
+    --muted: #665f50;
     --gold: #b8901f;
     --gold-soft: #7a5c0c;
     --gold-deep: #d2bb72;
     --up: #089981;
     --down: #e0363c;
-    --warn: #c76a00;
+    --pos-text: #04695a;
+    --neg-text: #b3261e;
+    --up-text: #04695a;
+    --down-text: #b3261e;
+    --warn: #995200;
     --info: #0277bd;
     --violet: #6a4cbc;
     --bsl: #d9480f;
@@ -141,8 +154,8 @@ a { color: var(--gold-soft); }
   font-family: var(--font-display); font-weight: 600; font-size: 11.5px;
   letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
 }
-.pos { color: var(--up); }
-.neg { color: var(--down); }
+.pos { color: var(--pos-text); }
+.neg { color: var(--neg-text); }
 
 /* ---------- frame ---------- */
 .term {
@@ -178,6 +191,8 @@ a { color: var(--gold-soft); }
 .price.tick-up { color: var(--up); }
 .price.tick-down { color: var(--down); }
 .chg { font-family: var(--font-mono); font-size: 13px; font-weight: 500; }
+/* "today" is a word of the layout, not of the number: phones show the percent alone (site audit F6) */
+.chg:not(:empty)::after { content: " today"; }
 .status {
   display: inline-flex; align-items: center; gap: 7px; padding: 2px 9px 2px 8px; border-radius: 99px;
   border: 1px solid var(--line); background: var(--panel); font-size: 10.5px; font-weight: 600;
@@ -297,6 +312,7 @@ a { color: var(--gold-soft); }
 .notice .go { margin-left: auto; text-decoration: none; color: #17130a; background: var(--gold); padding: 4px 10px; border-radius: 5px; font-weight: 600; font-size: 12px; white-space: nowrap; }
 .notice .go:hover { background: var(--gold-soft); }
 .notice .x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+.notice .short { display: none; }
 /* the notices sit in one always-present box, so the frame's grid rows stay in place (the status bar keeps its row) */
 .notices { min-width: 0; }
 .notice.renew { border-bottom-color: rgba(212,175,55,.3); background: rgba(212,175,55,.07); }
@@ -338,6 +354,8 @@ a { color: var(--gold-soft); }
 .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--gold); }
 .panes { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .pane { display: flex; flex-direction: column; }
+/* each tab's panel takes the keyboard focus, so the arrow keys and Page Down scroll it (site audit F7) */
+.pane:focus-visible { outline-offset: -2px; }
 .sec { padding: 13px 14px 15px; min-width: 0; }
 .sec + .sec { border-top: 1px solid var(--line-soft); }
 .sec h2 { margin: 0 0 9px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -357,8 +375,8 @@ a { color: var(--gold-soft); }
 .sigs .nm { color: var(--sub); padding: 2px 0; }
 .sigs .val { font-family: var(--font-mono); color: var(--muted); text-align: right; font-size: 11.5px; }
 .pill { font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 3px; text-align: center; min-width: 54px; letter-spacing: .03em; white-space: nowrap; }
-.pill.b { background: rgba(38,166,154,.15); color: #52d3c4; }
-.pill.s { background: rgba(239,83,80,.15); color: #ff7d7a; }
+.pill.b { background: rgba(38,166,154,.15); color: var(--up-text); }
+.pill.s { background: rgba(239,83,80,.15); color: var(--down-text); }
 .pill.n { background: rgba(170,164,151,.1); color: var(--sub); }
 
 table { border-collapse: collapse; width: 100%; font-size: 12px; }
@@ -553,8 +571,8 @@ body.full.idle .handle { display: inline-flex; }
 .sa-card.sel { box-shadow: 0 0 0 1px var(--gold); }
 .sa-card.done { opacity: .78; }
 .sa-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; }
-.sa-card header .dir { font-family: var(--font-display); font-weight: 700; font-size: 14px; letter-spacing: .06em; color: #52d3c4; }
-.sa-card.short header .dir { color: #ff7d7a; }
+.sa-card header .dir { font-family: var(--font-display); font-weight: 700; font-size: 14px; letter-spacing: .06em; color: var(--up-text); }
+.sa-card.short header .dir { color: var(--down-text); }
 .sa-card header .ty { color: var(--fg); font-weight: 600; }
 .sa-tag { font-size: 10px; font-weight: 600; letter-spacing: .04em; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--sub); white-space: nowrap; }
 .sa-tag.g-A { color: #17130a; background: var(--gold); border-color: var(--gold); }
@@ -562,13 +580,13 @@ body.full.idle .handle { display: inline-flex; }
 .sa-tag.g-C { color: var(--muted); }
 .sa-tag.st { color: var(--fg); background: var(--raise); }
 .sa-tag.warn { color: var(--warn); border-color: rgba(255,167,38,.45); }
-.sa-tag.ok { color: #52d3c4; border-color: rgba(82,211,196,.5); }
+.sa-tag.ok { color: var(--up-text); border-color: rgba(82,211,196,.5); }
 .sa-bt { font-size: 12px; display: grid; gap: 8px; }
 .sa-bt h3 { margin: 6px 0 0; font-size: 12px; }
 .sa-bt .caption { margin: 0; }
 .sa-btf { display: grid; gap: 4px; color: var(--sub); font-size: 11.5px; }
 .sa-btf input, .sa-btf select { font: inherit; color: var(--fg); background: var(--raise); border: 1px solid var(--line); border-radius: 4px; padding: 5px 6px; }
-.sa-btt td.pass { color: #52d3c4; font-weight: 600; }
+.sa-btt td.pass { color: var(--up-text); font-weight: 600; }
 .sa-btt td.fail { color: var(--warn); }
 .sa-btt td.pass, .sa-btt td.fail { white-space: nowrap; }
 .sa-btt .sa-btd { color: var(--muted); font-size: 10.5px; }
@@ -577,8 +595,8 @@ body.full.idle .handle { display: inline-flex; }
 .sa-lv span:nth-child(3n+1) { color: var(--muted); font-family: var(--font-body); }
 .sa-lv span:nth-child(3n) { text-align: right; color: var(--sub); }
 .sa-lv .e { color: var(--gold-soft); }
-.sa-lv .sl { color: #ff7d7a; }
-.sa-lv .tp { color: #52d3c4; }
+.sa-lv .sl { color: var(--down-text); }
+.sa-lv .tp { color: var(--up-text); }
 .sa-lv .hit { text-decoration: line-through; text-decoration-color: rgba(82,211,196,.6); }
 .sa-size { margin-top: 7px; color: var(--sub); font-size: 11.5px; }
 .sa-size.warn { color: var(--warn); }
@@ -589,7 +607,7 @@ body.full.idle .handle { display: inline-flex; }
 .sa-why ul { margin: 0; padding-left: 16px; }
 .sa-why ul.sa-chk { padding: 0; }
 .sa-why .sa-tgt { list-style: none; padding: 0; font-family: var(--font-mono); font-size: 11px; }
-.sa-why .sa-tgt b { color: #52d3c4; font-weight: 600; }
+.sa-why .sa-tgt b { color: var(--up-text); font-weight: 600; }
 .sa-why .sa-note { color: var(--muted); font-size: 11px; }
 .sa-life { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); font-size: 11.5px; display: grid; gap: 3px; }
 .sa-life li { position: relative; display: flex; justify-content: space-between; gap: 8px; color: var(--sub); }
@@ -597,12 +615,12 @@ body.full.idle .handle { display: inline-flex; }
 .sa-life li b { font-weight: 600; }
 .sa-life li span { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .sa-life li.good::before { background: var(--up); }
-.sa-life li.good b { color: #52d3c4; }
+.sa-life li.good b { color: var(--up-text); }
 .sa-life li.bad::before { background: var(--down); }
-.sa-life li.bad b { color: #ff7d7a; }
+.sa-life li.bad b { color: var(--down-text); }
 .sa-life li.next { opacity: .6; }
 .sa-life li.next::before { background: transparent; border: 1px solid var(--sub); }
-.sa-life li.next.stop b { color: #ff7d7a; }
+.sa-life li.next.stop b { color: var(--down-text); }
 .sa-chk { list-style: none; margin: 8px 0 0; padding: 0; font-size: 11.5px; display: grid; gap: 2px; }
 .sa-chk li { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; color: var(--muted); }
 .sa-chk li.ok { color: var(--sub); }
@@ -625,17 +643,17 @@ body.full.idle .handle { display: inline-flex; }
 .srtf td { vertical-align: top; padding: 5px 0; }
 .srtf td.num { padding-top: 7px; }
 .srp { display: flex; justify-content: flex-end; align-items: baseline; gap: 3px; width: 100%; background: none; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; font: inherit; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
-.srp.S { color: #52d3c4; }
-.srp.R { color: #ff7d7a; }
+.srp.S { color: var(--up-text); }
+.srp.R { color: var(--down-text); }
 .srp sup { font-size: 9.5px; color: var(--gold-soft); min-width: 18px; text-align: left; }
 .srp small { font-size: 10.5px; color: var(--muted); min-width: 40px; text-align: right; }
 .srp:hover { border-color: var(--line); }
 .srp:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .srp[aria-pressed="true"] { border-color: var(--gold); background: rgba(212,175,55,.08); }
-.sa-out.win { color: #52d3c4; }
+.sa-out.win { color: var(--up-text); }
 .sa-sth { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
 .sa-allc { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); margin: 10px 0 4px; cursor: pointer; }
-.sa-out.loss { color: #ff7d7a; }
+.sa-out.loss { color: var(--down-text); }
 .sa-set { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 10px; font-size: 11.5px; }
 .sa-set label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
 .sa-set label.ck { flex-direction: row; align-items: center; gap: 6px; color: var(--sub); }
@@ -670,17 +688,32 @@ details.sa-more summary:hover { color: var(--fg); }
   body { padding-block: 8px; }
   /* a compact quote bar so the chart starts in the first screen: name, then price and status, then
      bid / ask / spread / ATR in one row and the day range under them */
-  .hdr { padding: 9px 12px 10px; gap: 7px 12px; }
+  .hdr { padding: 8px 12px 9px; gap: 6px 12px; }
   .inst { gap: 10px; }
   .au { width: 30px; height: 30px; }
   .au b { font-size: 15px; }
   .au span { font-size: 7px; top: 2px; left: 3px; }
   .inst .sym { font-size: 17px; }
   .inst .nm { font-size: 11px; }
-  .quote { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px 10px; width: 100%; }
+  /* the price and the status pill share one row whatever the fonts (site audit F6): the pill gives way, never the
+     row. A long status (the demo's "recorded up to …") or a wider fallback font moves its time to a second line
+     inside the pill, and a time still too long ends in "…" */
+  .quote { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 5px 10px; width: 100%; min-width: 0; }
+  .qline { flex: none; gap: 8px; }
   .price { font-size: 25px; }
-  /* a long status (the demo's "recorded up to …") moves its time to a second line inside the pill */
-  .status { flex-wrap: wrap; max-width: 100%; row-gap: 1px; border-radius: 11px; }
+  @media (max-width: 380px) { .price { font-size: 23px; } }
+  .chg:not(:empty)::after { content: none; }
+  /* the notices in their short form, tighter (site audit F6) */
+  .notice { padding: 6px 12px; gap: 4px 10px; font-size: 12px; line-height: 1.4; }
+  .notice .ic { display: none; }
+  .notice .go { padding: 3px 10px; }
+  .notice .long { display: none; }
+  .notice .short { display: inline; }
+  /* the dot sits in the pill's left padding, so it never parts from the status word; the pill keeps room for that word */
+  .status { position: relative; flex: 0 1 auto; min-width: min(100%, 96px); flex-wrap: wrap; max-width: 100%; row-gap: 0; column-gap: 6px; line-height: 1.3;
+    padding-left: 20px; border-radius: 11px; letter-spacing: .04em; }
+  .status .dot { position: absolute; left: 8px; top: 5px; }
+  .status #statusText { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .status .age { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .qstats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 7px 8px; }
   .qstats dt { font-size: 9.5px; letter-spacing: .1em; }
@@ -788,7 +821,7 @@ details.sa-more summary:hover { color: var(--fg); }
         <button class="tab" role="tab" id="tab-setups" data-pane="setups" type="button">Setups</button>
       </div>
       <div class="panes">
-        <div class="pane" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="pane" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
           <section class="sec mb" id="mbSec" aria-labelledby="mbTitle" hidden>
             <h2><span class="lbl" id="mbTitle">Market brief</span><span class="hint" id="mbWhen"></span></h2>
             <p class="mb-head" id="mbHead"></p>
@@ -832,7 +865,7 @@ details.sa-more summary:hover { color: var(--fg); }
             <p class="caption" id="cotCap">Managed money (hedge funds and other large speculators) in COMEX gold futures, from the CFTC's Commitments of Traders report. Hedgers are the producers and swap dealers, mostly on the other side. Positions are counted on Tuesday and published on Friday. One contract is 100 oz. Positions change slowly: a background view of who is long, not a timing signal.</p>
           </section>
         </div>
-        <div class="pane" id="pane-levels" role="tabpanel" aria-labelledby="tab-levels">
+        <div class="pane" id="pane-levels" role="tabpanel" aria-labelledby="tab-levels" tabindex="0">
           <section class="sec">
             <h2><span class="lbl">Key levels</span><span class="hint">distance from price</span></h2>
             <div class="ladder" id="ladder"></div>
@@ -857,7 +890,7 @@ details.sa-more summary:hover { color: var(--fg); }
             <p class="caption">Press the bell on a level above to be told when price reaches it. Structure and sweep alerts follow closed candles on the chart's timeframe. With Notifications on, level, BOS / CHoCH and sweep alerts also reach this device while the app is closed: the site checks them every minute (levels against each minute's high and low). Setup alerts and the sound need the page open.</p>
           </section>
         </div>
-        <div class="pane" id="pane-liquidity" role="tabpanel" aria-labelledby="tab-liquidity">
+        <div class="pane" id="pane-liquidity" role="tabpanel" aria-labelledby="tab-liquidity" tabindex="0">
           <section class="sec">
             <h2><span class="lbl">Hypothetical leverage levels</span><span class="hint">scenario, not data</span></h2>
             <div class="pockets" id="pockets"></div>
@@ -872,7 +905,7 @@ details.sa-more summary:hover { color: var(--fg); }
             <div id="sweeps"></div>
           </section>
         </div>
-        <div class="pane" id="pane-setups" role="tabpanel" aria-labelledby="tab-setups">
+        <div class="pane" id="pane-setups" role="tabpanel" aria-labelledby="tab-setups" tabindex="0">
           <section class="sec" aria-labelledby="saTitle">
             <div class="sa-head"><span class="lbl" id="saTitle">Setup analyzer</span>
               <span class="seg sm" id="saMode" role="group" aria-label="Analyzer mode"><button type="button" data-m="scalp" aria-pressed="false">Scalp</button><button type="button" data-m="intraday" aria-pressed="false">Intraday</button></span></div>
@@ -3039,7 +3072,7 @@ details.sa-more summary:hover { color: var(--fg); }
     }
     if (!t) return;
     var closed = S.market === 'closed';
-    var ce = put('chg', closed || !isFinite(t.pct) ? '' : (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '% today'), cc = 'chg num ' + (t.pct >= 0 ? 'pos' : 'neg');
+    var ce = put('chg', closed || !isFinite(t.pct) ? '' : (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '%'), cc = 'chg num ' + (t.pct >= 0 ? 'pos' : 'neg');
     if (ce.className !== cc) ce.className = cc;
     // a price worked out from recorded candles has no bid, ask or spread to show (audit C5)
     put('bid', t.est ? '—' : fmt(t.bid)); put('ask', t.est ? '—' : fmt(t.ask)); put('spr', t.est ? '—' : fmt(t.spread));
@@ -4260,14 +4293,15 @@ details.sa-more summary:hover { color: var(--fg); }
     if (S.demo) { setStatus(S.demo.state === 'error' ? 'offline' : S.demo.state === 'ready' ? 'snapshot' : 'connecting', S.demo.state === 'error' ? 'Demo unavailable' : S.demo.state === 'ready' ? 'Recorded' : 'Loading');
       put('age', S.demo.state === 'ready' && S.snapAt ? 'recorded up to ' + dayTime(S.snapAt) + ' ' + tzShort(S.snapAt) : ''); return; }
     if (S.src === 'snapshot') { setStatus('snapshot', 'Snapshot'); put('age', dayTime(S.snapAt)); return; }
-    if (S.src === 'cache') { setStatus('offline', 'Offline · saved candles'); put('age', 'saved ' + dayTime(S.cacheAt)); return; }
+    // short status words, so the phone's price row keeps them whole; the detail is in the age (site audit F6)
+    if (S.src === 'cache') { setStatus('offline', 'Offline'); put('age', 'saved candles · ' + dayTime(S.cacheAt)); return; }
     if (!S.src) return;
     if (navigator.onLine === false) { setStatus('offline', 'Offline'); put('age', S.tick ? 'last quote ' + dayTime(S.tick.ts) : ''); return; }
     var wait = Math.ceil((net.coolUntil - Date.now()) / 1000);
     var stale = (S.stale[S.tf] ? ' · history refresh failed' : '') + (wait > 0 ? ' · the feed asked us to wait, retry in ' + wait + 's' : ''), recv = S.tick ? 'quote ' + ago(mono() - S.tick.recv) : '';
     if (S.market === 'closed') { setStatus('closed', 'Market closed'); put('age', (S.tick ? 'last ' + dayTime(S.tick.ts) : '') + stale); return; }
     if (!S.hubUp) { if (S.hubEver) setStatus('offline', 'Reconnecting'); else setStatus('connecting', 'Connecting'); put('age', recv + stale); return; }
-    if (!liveNow()) { setStatus('delayed', 'Waiting for ticks'); put('age', recv + stale); return; }
+    if (!liveNow()) { setStatus('delayed', 'Waiting'); put('age', 'for ticks' + (recv ? ' · ' + recv : '') + stale); return; }
     // quotes arriving but carrying an old provider time: Delayed, with the quote's own time (a clock far ahead of the
     // quotes, when the server's time is unknown, could be either: said so)
     var lag = quoteLag();
@@ -5595,7 +5629,7 @@ details.sa-more summary:hover { color: var(--fg); }
   function briefDraw(cv, d) {
     // laid out for 1080×1350; a taller canvas (9:16 status) keeps the header and footer at the edges and centres the rest
     var W = cv.width, H = cv.height, x = cv.getContext('2d'), pad = 72, y, oy = Math.max(0, (H - 1350) / 2);
-    var col = { bg: '#090807', frame: '#100f0c', line: '#2a261f', fg: '#efebe2', sub: '#aaa497', muted: '#736d60', gold: '#d4af37', soft: '#f2d27a', up: '#26a69a', down: '#ef5350' };
+    var col = { bg: '#090807', frame: '#100f0c', line: '#2a261f', fg: '#efebe2', sub: '#aaa497', muted: '#918a7b', gold: '#d4af37', soft: '#f2d27a', up: '#26a69a', down: '#ef5350' };
     var g = x.createRadialGradient(W / 2, 0, 0, W / 2, 0, H * 0.8); g.addColorStop(0, 'rgba(212,175,55,0.16)'); g.addColorStop(1, 'rgba(212,175,55,0)');
     x.fillStyle = col.bg; x.fillRect(0, 0, W, H); x.fillStyle = g; x.fillRect(0, 0, W, H);
     function t(s, X, Y, font, c, align) { x.font = font; x.fillStyle = c; x.textAlign = align || 'left'; x.textBaseline = 'alphabetic'; x.fillText(s, X, Y); }

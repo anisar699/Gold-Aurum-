@@ -20,6 +20,7 @@ export const NETS = {
 export const ORDER_MINUTES = 60;        // an order is open this long
 export const GRACE_MINUTES = 15;        // and still scanned this much longer (confirmations, the next cron run)
 export const TXID_HOURS = 24;           // a transaction ID can be pasted this long after the order was made
+export const FORGET_DAYS = 7;           // an expired or cancelled order's password hash is kept this long at most
 // BNB Smart Chain: a payment counts once its block is final (the "finalized" block tag, a few seconds behind the head
 // with BSC's fast finality); an RPC without that tag falls back to this many blocks below the head (~30 s)
 export const BSC_CONFIRMATIONS = 60;
@@ -88,12 +89,23 @@ export function parseBscLogs(logs, addr) {
 }
 // orders waiting for a payment + transfers seen -> [{ order, tx }]; each transfer pays one order, only one made
 // before it arrived, never a transfer already used
+// Orders that share one amount on one address (possible only from before amounts were reserved atomically, site audit
+// F2) cannot be told apart by the transfer: they are left out, and returned as out.ambiguous ([{ orders, tx }]) for
+// the admin to decide.
 export function matchOrders(orders, transfers, used) {
-  const out = [], taken = new Set(used || []);
+  const out = [], taken = new Set(used || []), count = new Map();
+  out.ambiguous = [];
+  for (const o of orders) { const k = o.net + '|' + o.address + '|' + o.amount; count.set(k, (count.get(k) || 0) + 1); }
+  const seenAmb = new Set();
   for (const o of orders) {
-    const want = toUnits(o.amount, NETS[o.net].decimals);
+    const want = toUnits(o.amount, NETS[o.net].decimals), k = o.net + '|' + o.address + '|' + o.amount;
     const tx = transfers.find(t => !taken.has(t.txid) && t.units === want && (t.ts != null ? t.ts >= o.created - 120 : t.block >= (o.block || 0) - 5));
-    if (tx) { taken.add(tx.txid); out.push({ order: o, tx }); }
+    if (!tx) continue;
+    if (count.get(k) > 1) {
+      if (!seenAmb.has(k)) { seenAmb.add(k); out.ambiguous.push({ orders: orders.filter(x => x.net + '|' + x.address + '|' + x.amount === k), tx }); }
+      continue;
+    }
+    taken.add(tx.txid); out.push({ order: o, tx });
   }
   return out;
 }
@@ -101,8 +113,9 @@ export function matchOrders(orders, transfers, used) {
 // to that order, not to the one it was pasted into: anyone can see transfers to our address on the chain, and must not
 // claim someone else's payment for their own order
 export function exactOwner(orders, p) {
-  return orders.find(o => toUnits(o.amount, NETS[o.net].decimals) === p.units &&
-    (p.ts != null ? p.ts >= o.created - 120 : p.block != null && p.block >= (o.block || 0) - 5)) || null;
+  const all = orders.filter(o => toUnits(o.amount, NETS[o.net].decimals) === p.units &&
+    (p.ts != null ? p.ts >= o.created - 120 : p.block != null && p.block >= (o.block || 0) - 5));
+  return all.length === 1 ? all[0] : null;   // two orders with that amount: nobody's by itself (the admin decides)
 }
 
 const TIMEOUT = 8000;
@@ -186,8 +199,12 @@ export const SQL = {
     'CREATE INDEX IF NOT EXISTS orders_status ON orders (status, net, created)',
     'CREATE INDEX IF NOT EXISTS orders_ip ON orders (ip, created)'
   ],
+  // a new order, written only if its amount is still free on the network (?15: the start of the 25 hours amounts stay
+  // reserved): the check and the write are one statement, so two checkouts at the same moment can never get the same
+  // amount (site audit F2). No row written: the amount was just taken; pick another.
   create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14)`,
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14
+    WHERE NOT EXISTS (SELECT 1 FROM orders WHERE net = ?9 AND amount = ?11 AND created > ?15)`,
   get: 'SELECT * FROM orders WHERE id = ?1',
   // amounts still in use on a network (open orders and the last day's: a late payment must not match a new order)
   amounts: 'SELECT amount FROM orders WHERE net = ?1 AND created > ?2',
@@ -201,16 +218,22 @@ export const SQL = {
   claim: "UPDATE orders SET status = 'paying', txid = ?2, received = ?3, paid_at = ?4 WHERE id = ?1 AND status IN ('pending', 'expired', 'review')",
   // a second order claiming a transaction that another order already holds for the admin's check joins that check
   dispute: "UPDATE orders SET status = 'review', note = ?2 WHERE id = ?1 AND status IN ('pending', 'expired')",
-  cancel: "UPDATE orders SET status = 'cancelled' WHERE id = ?1 AND status IN ('pending', 'expired', 'review')",
-  // the password hash is needed until the account exists (an order the admin checks keeps it for the approval)
-  done: "UPDATE orders SET status = ?2, user_id = ?3, access_to = ?4, note = ?5, pass = CASE WHEN ?2 = 'paid' THEN NULL ELSE pass END WHERE id = ?1",
+  // a cancelled order can never be applied, so the password hash it held goes with it (site audit F9)
+  cancel: "UPDATE orders SET status = 'cancelled', pass = NULL WHERE id = ?1 AND status IN ('pending', 'expired', 'review')",
+  // an expired order keeps the hash while it can still be paid: a transaction ID pasted within TXID_HOURS, or the
+  // admin approving it after the customer writes in; after FORGET_DAYS it is dropped (approving then goes to review)
+  forget: "UPDATE orders SET pass = NULL WHERE pass IS NOT NULL AND status IN ('expired', 'cancelled') AND created < ?1",
+  // the password hash is needed until the account exists (an order the admin checks keeps it for the approval).
+  // Only an order being applied ('paying') is decided here: one already paid stays paid (site audit F1)
+  done: "UPDATE orders SET status = ?2, user_id = ?3, access_to = ?4, note = ?5, pass = CASE WHEN ?2 = 'paid' THEN NULL ELSE pass END WHERE id = ?1 AND status = 'paying'",
   // a new account's order is marked paid in the same transaction that creates the account
   donePaidNew: "UPDATE orders SET status = 'paid', user_id = (SELECT id FROM users WHERE username = ?2), access_to = ?3, note = '', pass = NULL WHERE id = ?1",
   // a renewal adds its days to the end date as it stands when the transaction runs (not as read before it), so two
-  // renewals applied at the same moment both count; the order then records the end date that resulted
+  // renewals applied at the same moment both count; the order then records the end date that resulted. The days are
+  // added only while the order (?5) is being applied: the same order can never extend the account twice (site audit F1)
   renewUser: `UPDATE users SET expires = MAX(?2, expires) + ?3, trial = 0,
     note = CASE WHEN ?4 = '' OR instr(COALESCE(note, ''), ?4) > 0 THEN note ELSE substr(CASE WHEN COALESCE(note, '') = '' THEN ?4 ELSE note || ' · ' || ?4 END, 1, 200) END
-    WHERE id = ?1 AND disabled = 0 AND expires IS NOT NULL`,
+    WHERE id = ?1 AND disabled = 0 AND expires IS NOT NULL AND EXISTS (SELECT 1 FROM orders WHERE id = ?5 AND status = 'paying')`,
   donePaidRenew: `UPDATE orders SET status = 'paid', user_id = ?2, access_to = (SELECT expires FROM users WHERE id = ?2), note = '', pass = NULL
     WHERE id = ?1 AND status = 'paying' AND EXISTS (SELECT 1 FROM users WHERE id = ?2 AND disabled = 0 AND expires IS NOT NULL)`,
   expire: "UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created <= ?1",
@@ -244,8 +267,19 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
   try { c = await db.prepare(SQL.claim).bind(o.id, tx.txid || null, received, now).run(); }
   catch (e) { if (/UNIQUE/i.test(String(e && e.message))) return { status: 'txid_used' }; throw e; }
   if (!(c.meta && c.meta.changes === 1)) return { status: 'taken' };   // someone else applied it already
-  const finish = (status, userId, accessTo, note) => db.prepare(SQL.done).bind(o.id, status, userId, accessTo, note).run().then(() => ({ status, userId, accessTo, note }));
-  // a failure half-way (e.g. the database briefly unreachable) leaves the order to the admin, never stuck as 'paying'
+  // the order as the database holds it: the answer when it was decided already (a batch that committed though its
+  // answer, or the read after it, was lost)
+  const stored = async () => {
+    const s = await db.prepare(SQL.get).bind(o.id).first();
+    return s ? { status: s.status, userId: s.user_id, accessTo: s.access_to, note: s.note || '' } : { status: 'review', note: 'order not found' };
+  };
+  // decides an order being applied; one that is no longer 'paying' (paid in the meantime) keeps what it has
+  const finish = async (status, userId, accessTo, note) => {
+    const r = await db.prepare(SQL.done).bind(o.id, status, userId, accessTo, note).run();
+    return r.meta && r.meta.changes === 1 ? { status, userId, accessTo, note } : stored();
+  };
+  // a failure half-way (e.g. the database briefly unreachable) leaves the order to the admin, never stuck as 'paying',
+  // and never undoes a payment that was committed (site audit F1)
   let res;
   try { res = await apply(db, A, o, tx, now, opts, n, received, finish); }
   catch (e) { res = await finish('review', null, null, 'interrupted: ' + String(e && e.message).slice(0, 80)); }
@@ -254,6 +288,8 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
   return res;
 }
 async function apply(db, A, o, tx, now, opts, n, received, finish) {
+  // a payment that could be another order's too (opts.hold: why) waits for the admin
+  if (opts.hold && !opts.approved) return finish('review', null, null, String(opts.hold).slice(0, 200));
   // only the order's exact amount pays it by itself; any other amount waits for the admin
   if (!opts.approved && tx.units !== toUnits(o.amount, n.decimals)) {
     return finish('review', null, null, `received ${received} USDT, expected ${o.amount}: check it is this customer's payment`);
@@ -277,7 +313,7 @@ async function apply(db, A, o, tx, now, opts, n, received, finish) {
   if (u.expires == null) return finish('review', u.id, null, 'the account has no expiry');
   // the new end date and the paid order in one transaction: a renewal is applied once, and its days are added to the
   // end date committed at that moment (a contact given with it joins the account's note, unless it is there already)
-  await db.batch([db.prepare(SQL.renewUser).bind(u.id, now, span, String(o.contact || '').slice(0, 100)), db.prepare(SQL.donePaidRenew).bind(o.id, u.id)]);
+  await db.batch([db.prepare(SQL.renewUser).bind(u.id, now, span, String(o.contact || '').slice(0, 100), o.id), db.prepare(SQL.donePaidRenew).bind(o.id, u.id)]);
   const after = await db.prepare('SELECT status, access_to FROM orders WHERE id = ?1').bind(o.id).first();
   // the account was disabled or lost its end date in the meantime: nothing was extended, the admin decides
   if (!after || after.status !== 'paid') return finish('review', u.id, null, 'the account changed while the payment was applied');
@@ -298,8 +334,17 @@ export async function scan(db, A, cfg, net, now, onResult) {
     const blocks = orders.map(o => o.block).filter(b => b > 0);
     const transfers = net === 'trc20' ? await tronTransfers(cfg, address, orders[0].created - 120)
       : (await bscTransfers(cfg, address, blocks.length === orders.length ? Math.min(...blocks) - 5 : -Infinity)).transfers;
+    const matched = matchOrders(orders, transfers, used);
+    // a transfer two orders could own (the same amount): both go to the admin's check, the transfer stays unclaimed
+    for (const { orders: twins, tx } of matched.ambiguous) {
+      for (const o of twins) {
+        const note = `the same amount (${o.amount} USDT) as order ${twins.filter(x => x.id !== o.id).map(x => x.id).join(', ')}; transfer ${tx.txid}: check which customer paid`;
+        try { const d = await db.prepare(SQL.dispute).bind(o.id, note.slice(0, 300)).run(); if (d.meta && d.meta.changes === 1 && onResult) onResult(o, { status: 'review', note, txid: tx.txid }); }
+        catch (e) { console.log('pay dispute', o.id, e && e.message); }
+      }
+    }
     // each order on its own: one that fails (e.g. its transaction was just claimed by a pasted ID) does not stop the rest
-    for (const { order, tx } of matchOrders(orders, transfers, used)) {
+    for (const { order, tx } of matched) {
       used.push(tx.txid);
       try { if ((await fulfil(db, A, order, tx, now, { onResult })).status === 'paid') paid++; }
       catch (e) { console.log('pay apply', order.id, e && e.message); }

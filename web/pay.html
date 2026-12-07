@@ -17,7 +17,7 @@
    shown. The page follows the order (/api/pay/order/<id>) until the payment confirms, then shows the account. */
 :root {
   --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
-  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --fg: #efebe2; --sub: #aaa497; --muted: #918a7b; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
   --up: #26a69a; --down: #ef5350; --warn: #ffa726; --trx: #ff4d4f; --bnb: #f0b90b;
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -309,23 +309,39 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
   } catch (e) {}
 
   // ---------------- step 2: the order ----------------
-  var cur = null, pollT = null, tickT = null, qrFor = null, skew = 0;
+  // curId: the order this page tracks, known from its link before the server has answered (site audit F4)
+  var cur = null, curId = null, pollT = null, tickT = null, qrFor = null, skew = 0, fails = 0;
   function openOrder(id) {
+    curId = id; cur = null;
     $('buy').hidden = true; $('order').hidden = false;
     $('keep').textContent = 'Keep this page open, or save its link: ' + location.origin + '/pay/' + id;
+    // nothing to pay or copy until the order's own details have come from the server
+    $('payBox').hidden = true; $('paidBox').hidden = true; $('txBox').hidden = true;
+    $('oTitle').textContent = 'Loading your order…';
     refresh(id); window.scrollTo(0, 0);
   }
+  // an order that can still change (waiting for its payment, or being checked by us) is asked again: every 15 s for
+  // its first 10 minutes, then every 30 s; under review every minute, so a finished check shows without a reload
+  function again(ms) { clearTimeout(pollT); pollT = setTimeout(function () { pollT = null; if (!document.hidden) refresh(curId); }, ms); }
+  function live() { return !cur || cur.status === 'pending' || cur.status === 'review'; }
+  // loads the order; resolves true when the server answered with it. An answer that did not come (the server or the
+  // connection down) is shown and asked again after 5 s, then 10, 20, 40, up to a minute; "no such order" is final
   function refresh(id) {
-    clearTimeout(pollT);
+    clearTimeout(pollT); pollT = null;
     return api('GET', '/api/pay/order/' + id).then(function (j) {
-      if (!j.ok) { say($('omsg'), j.error || 'Could not load the order.'); return; }
-      show(j.order);
-    }).then(function () {
-      // every 15 s for the first 10 minutes of the order, then every 30 s
-      if (cur && cur.status === 'pending') pollT = setTimeout(function () { if (!document.hidden) refresh(cur.id); else pollT = null; }, cur.now - cur.created < 600 ? 15000 : 30000);
+      if (!j.ok || !j.order) {
+        var gone = j.httpStatus === 404;
+        fails++;
+        say($('omsg'), (j.error || 'Could not load the order.') + (gone ? '' : ' Trying again automatically…'));
+        if (!gone && live()) again(Math.min(60000, 5000 * Math.pow(2, Math.min(fails - 1, 4))));
+        return false;
+      }
+      fails = 0; show(j.order);
+      if (live()) again(cur.status === 'review' ? 60000 : cur.now - cur.created < 600 ? 15000 : 30000);
+      return true;
     });
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && cur && cur.status === 'pending' && !pollT) refresh(cur.id); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && curId && live() && !pollT) refresh(curId); });
   function show(o) {
     cur = o; skew = o.now - Date.now() / 1000;
     var n = NET[o.net] || { name: o.net, color: 'var(--gold)' };
@@ -384,8 +400,13 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     $('oTimer').textContent = left ? Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : 'closing…';
   }
   $('check').addEventListener('click', function () {
-    if (!cur) return; $('check').disabled = true; $('oStatus').textContent = 'Checking the blockchain…';
-    refresh(cur.id).then(function () { if (cur && cur.status === 'pending') { $('check').disabled = false; $('oStatus').textContent = 'Not seen yet. Payments show up about a minute after you send them.'; } });
+    if (!curId) return; $('check').disabled = true; $('oStatus').textContent = 'Checking the blockchain…';
+    // "not seen yet" only after a check that worked; a failed one says so (the page keeps trying by itself)
+    refresh(curId).then(function (okd) {
+      $('check').disabled = false;
+      if (!okd) $('oStatus').textContent = 'Could not check just now: the payment status is unavailable. This page tries again by itself.';
+      else if (cur && cur.status === 'pending') $('oStatus').textContent = 'Not seen yet. Payments show up about a minute after you send them.';
+    });
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (b) {
     b.addEventListener('click', function () { if (cur) copy(b.dataset.copy === 'amount' ? cur.amount : cur.address, b.dataset.copy === 'amount' ? 'Amount' : 'Address'); });

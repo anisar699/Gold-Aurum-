@@ -452,6 +452,15 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       const seen = sdb.prepare('SELECT username, last_login, last_ip, last_ua FROM users WHERE id IN (?, ?) ORDER BY id').all(ann, bob).map(r => ({ ...r }));
       ok('the daily task clears the last sign-in IP and browser of an account last signed in over 90 days ago (its time stays); a recent one keeps them (audit R2)',
         seen[0].last_ip === null && seen[0].last_ua === null && seen[0].last_login === now - 91 * 86400 && seen[1].last_ip === '8.8.8.8' && seen[1].last_ua === 'New browser', seen);
+      // site audit R2: a hash made with an older iteration count is stored again at the next correct sign-in
+      const old = await Au4.hashPassword('old-pass-123', 1000), cur = await Au4.hashPassword('old-pass-123');
+      sdb.prepare('UPDATE users SET pass = ?2 WHERE id = ?1').run(ann, old);
+      const fresh = await Au4.hashPassword('old-pass-123'), rh = Number(sdb.prepare(Au4.SQL.rehash).run(ann, fresh, old).changes);
+      const stale = Number(sdb.prepare(Au4.SQL.rehash).run(ann, await Au4.hashPassword('old-pass-123'), old).changes);
+      const now2 = sdb.prepare('SELECT pass FROM users WHERE id = ?1').get(ann).pass;
+      ok('site audit R2: a password hash with another iteration count (or scheme) is marked for re-hashing; the new hash is stored once, only over the hash it replaces, and still verifies',
+        Au4.needsRehash(old) && !Au4.needsRehash(cur) && Au4.needsRehash('garbage') && Au4.needsRehash(null) && rh === 1 && stale === 0 && now2 === fresh &&
+        /^pbkdf2\$20000\$/.test(now2) && await Au4.verifyPassword('old-pass-123', now2), { rh, stale });
     }
   }
 
@@ -475,6 +484,39 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       /^\uFEFFcreated,order_id,kind,username,contact,plan,usd,days,network,amount,received,status,transaction,paid_at,access_until,note,ip$/.test(orders[0]) &&
       orders[1] === "2027-01-15 08:00 UTC,abc,new,cust1,'+1 555,Pro,10,30,TRC20,10.0347,10.0347,paid,ff,2027-01-15 08:01 UTC,2027-02-14 08:00 UTC,,5.6.7.8", orders);
     ok('the export queries leave out password hashes and sessions', !/\bpass\b|\bsid\b/.test(Ex.SQL.users + Ex.SQL.orders));
+  }
+
+  // ---- required checks (worker/guard.mjs, site audit R1) ----
+  {
+    const Gd = await import(path.resolve(__dirname, '../../worker/guard.mjs'));
+    const full = { TURNSTILE_SITEKEY: 'k', TURNSTILE_SECRET: 's', NOTIFY: {}, NOTIFY_TO: 'o@x.com' };
+    const modes = e => [Gd.turnstileMode(e), Gd.adminCodeMode(e), Gd.missingChecks(e).length].join();
+    ok('R1: with REQUIRE_CHECKS a missing Turnstile key or code email means "refuse" (and is reported); without it, "no check"; with everything set, both run',
+      modes({ ...full, REQUIRE_CHECKS: '1' }) === 'on,on,0' && modes({ ...full, TURNSTILE_SECRET: '', REQUIRE_CHECKS: '1' }) === 'missing,on,1' &&
+      modes({ ...full, NOTIFY: undefined, REQUIRE_CHECKS: '1' }) === 'on,missing,1' && modes({ REQUIRE_CHECKS: '1' }) === 'missing,missing,2' &&
+      modes({}) === 'off,off,0' && modes({ ...full, TURNSTILE_SITEKEY: '' }) === 'off,on,0' && /Turnstile/.test(Gd.missingChecks({ REQUIRE_CHECKS: '1' })[0]),
+      [modes({ REQUIRE_CHECKS: '1' }), modes({})]);
+    const wr = fs.readFileSync(path.resolve(__dirname, '../../wrangler.jsonc'), 'utf8');
+    ok('R1: the live site\'s configuration requires the checks', /"REQUIRE_CHECKS": "1"/.test(wr));
+  }
+
+  // ---- search engines and link previews (worker/seo.mjs, site audit F10) ----
+  {
+    const Seo = await import(path.resolve(__dirname, '../../worker/seo.mjs'));
+    const base = Seo.origin('xauusdterminal.com', new URL('https://www.xauusdterminal.com/help'));
+    const home = fs.readFileSync(path.resolve(__dirname, '../home.html'), 'utf8'), h = Seo.withCanonical(home, base, '/');
+    const scripts = x => (x.match(/<script>[\s\S]*?<\/script>/g) || []).join();
+    ok('F10: a public page names its address on the main host; the landing page\'s preview image and og:url are full URLs; the inline script is untouched',
+      base === 'https://xauusdterminal.com' && /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/">/.test(h) && /<meta property="og:url" content="https:\/\/xauusdterminal\.com\/">/.test(h) &&
+      /<meta property="og:image" content="https:\/\/xauusdterminal\.com\/img\/chart-desktop\.jpg">/.test(h) && !/content="\/img\//.test(h) && scripts(h) === scripts(home) &&
+      Seo.origin('', new URL('http://127.0.0.1:8787/')) === 'https://127.0.0.1:8787', h.slice(0, 1200));
+    const help = Seo.withCanonical('<!doctype html><html><head><title>x</title></head></html>', base, '/help');
+    ok('F10: a page without preview tags gets only its canonical link', /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/help">/.test(help) && !/og:url/.test(help), help);
+    const sm = Seo.sitemap(base), locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map(x => x[1]);
+    ok('F10: the sitemap lists the home page, the demo, Help and the legal page on the main host; not sign-in, trial, checkout or admin',
+      /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(sm) &&
+      locs.join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/demo,https://xauusdterminal.com/help,https://xauusdterminal.com/legal', locs);
+    ok('F10: robots.txt keeps crawlers out of the API only and names the sitemap', Seo.robots(base) === 'User-agent: *\nDisallow: /api/\n\nSitemap: https://xauusdterminal.com/sitemap.xml\n', Seo.robots(base));
   }
 
   // ---- USDT payments (worker/pay.mjs) ----
@@ -512,7 +554,9 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
     ok('matching: the transfer of exactly the amount pays its order; others wait; a used transfer or a transfer older than the order never matches',
       mt.length === 1 && mt[0].order.id === 'o1' && Pay.matchOrders([o1], tr, ['aa'.repeat(32)]).length === 0 && Pay.matchOrders([late], tr, []).length === 0 &&
       Pay.matchOrders([{ id: 'b', net: 'bep20', amount: '10.0347', block: 99 }], bl, []).length === 1 && Pay.matchOrders([{ id: 'b', net: 'bep20', amount: '10.0347', block: 120 }], bl, []).length === 0);
-    ok('matching: one transfer pays one order', Pay.matchOrders([o1, { ...o1, id: 'o1b' }], tr, []).length === 1);
+    const amb = Pay.matchOrders([o1, { ...o1, id: 'o1b' }, o2], tr, []);
+    ok('matching (site audit F2): two orders with the same amount cannot be told apart by the transfer: neither is paid, both go to the admin with it',
+      amb.length === 0 && amb.ambiguous.length === 1 && amb.ambiguous[0].orders.map(o => o.id).join() === 'o1,o1b' && amb.ambiguous[0].tx.txid === 'aa'.repeat(32), amb.ambiguous.map(a => ({ orders: a.orders.map(o => o.id), tx: a.tx.txid })));
 
     if (sqlite) {
       const db = new sqlite.DatabaseSync(':memory:');
@@ -524,7 +568,8 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       const D1 = { prepare: sql => st(sql), batch: async list => { db.exec('BEGIN'); try { const out = []; for (const x of list) out.push(await x.run()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
       Au2.SQL.schema.forEach(q => db.exec(q)); Pay.SQL.schema.forEach(q => db.exec(q));
       const now = 1800000000, hash = await Au2.hashPassword('customer-pass-1');
-      const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, extra.contact || '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1');
+      // (the fixtures here reuse amounts on purpose: ?15, the start of the reserved window, is set past every order)
+      const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, extra.contact || '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1', now + 1e9);
         if (extra.status) db.prepare('UPDATE orders SET status = ?2 WHERE id = ?1').run(id, extra.status); return db.prepare(Pay.SQL.get).get(id); };
       const units = a => Pay.toUnits(a, 6);
       // a new account
@@ -626,6 +671,70 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         const off = await Pay.fulfil(D1, Au2, db.prepare(Pay.SQL.get).get('cc4'), { txid: 'tcc4', units: units('10.0904') }, now);
         ok('an account disabled before the renewal is applied gains nothing; the order goes to the admin', off.status === 'review' && db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === end, off);
         db.prepare("UPDATE users SET disabled = 0 WHERE username = 'buyer1'").run();
+      }
+      // ---- site audit F1: a renewal committed, then the read after it failed. The order stays paid with its receipt,
+      // and approving it afterwards extends nothing more ----
+      {
+        db.prepare("UPDATE users SET expires = ?1, disabled = 0, trial = 0 WHERE username = 'buyer1'").run(now + 10 * 86400);
+        const start = now + 10 * 86400;
+        let readFails = 1;
+        const flaky = { prepare: sql => ({ bind: (...a) => /^SELECT status, access_to FROM orders/.test(sql) && readFails-- > 0 ? { first: async () => { throw new Error('D1 read failed'); } } : D1.prepare(sql).bind(...a) }),
+          batch: list => D1.batch(list) };
+        const f1 = await Pay.fulfil(flaky, Au2, order('f1', 'renew', 'buyer1', '10.0911'), { txid: 'tf1', units: units('10.0911') }, now);
+        const afterRead = { exp: db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires, o: db.prepare(Pay.SQL.get).get('f1') };
+        const n = Pay.NETS.trc20, again = await Pay.fulfil(D1, Au2, afterRead.o, { txid: afterRead.o.txid, units: Pay.toUnits(afterRead.o.received, n.decimals) }, now, { approved: true });
+        const end1 = db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires;
+        ok('F1: a renewal whose read after the commit fails stays paid (one period added, its receipt kept); approving it again extends nothing',
+          f1.status === 'paid' && f1.accessTo === start + 30 * 86400 && afterRead.o.status === 'paid' && afterRead.o.access_to === start + 30 * 86400 && afterRead.exp === start + 30 * 86400 &&
+          again.status === 'taken' && end1 === start + 30 * 86400, { f1, again, days: (end1 - now) / 86400 });
+        // the batch committed but its answer was lost (the call threw): the order is still paid, nothing doubled
+        const lost = { prepare: sql => D1.prepare(sql), batch: async list => { await D1.batch(list); throw new Error('network lost after commit'); } };
+        const f2 = await Pay.fulfil(lost, Au2, order('f2', 'renew', 'buyer1', '10.0912'), { txid: 'tf2', units: units('10.0912') }, now);
+        const f2n = await Pay.fulfil(lost, Au2, order('f2n', 'new', 'lostanswer', '10.0913'), { txid: 'tf2n', units: units('10.0913') }, now);
+        const end2 = db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires;
+        ok('F1: a renewal or new account whose commit answer was lost is still paid (from the stored order), with one period added',
+          f2.status === 'paid' && db.prepare(Pay.SQL.get).get('f2').status === 'paid' && end2 === end1 + 30 * 86400 && f2n.status === 'paid' &&
+          db.prepare(Pay.SQL.get).get('f2n').status === 'paid' && !!db.prepare('SELECT 1 FROM users WHERE username = ?1').get('lostanswer'), { f2, f2n });
+        // the days are added only while the order is being applied: the statement replayed on its own does nothing
+        const rp = db.prepare(Pay.SQL.renewUser).run(db.prepare("SELECT id FROM users WHERE username = 'buyer1'").get().id, now, 30 * 86400, '', 'f2').changes;
+        ok('F1: the renewal statement adds days only for an order still being applied (replayed for a paid order: no change)', Number(rp) === 0 &&
+          db.prepare('SELECT expires FROM users WHERE username = ?1').get('buyer1').expires === end2);
+        // the decision for an order being applied never overwrites a paid one
+        ok('F1: a paid order is never set back to review', Number(db.prepare(Pay.SQL.done).run('f2', 'review', null, null, 'late failure').changes) === 0 && db.prepare(Pay.SQL.get).get('f2').status === 'paid');
+      }
+      // ---- site audit F2: the amount is reserved by the write itself ----
+      {
+        const mk = (id, net, amount, created) => db.prepare(Pay.SQL.create).run(id, 'new', 'race-' + id, hash, '', 'Pro', 10, 30, net, net === 'trc20' ? TRON : BEP, amount, null, created, '2.2.2.2', now - 25 * 3600).changes;
+        const a = mk('rc1', 'trc20', '10.0013', now), b = mk('rc2', 'trc20', '10.0013', now), c = mk('rc3', 'bep20', '10.0013', now);
+        db.prepare("UPDATE orders SET created = ?1 WHERE id = 'rc1'").run(now - 26 * 3600);
+        const d = mk('rc4', 'trc20', '10.0013', now);
+        ok('F2: two checkouts picking the same amount: the second write is refused (it picks another); another network, or an amount free again after 25 hours, is accepted',
+          Number(a) === 1 && Number(b) === 0 && !db.prepare(Pay.SQL.get).get('rc2') && Number(c) === 1 && Number(d) === 1, { a, b, c, d });
+        // orders from before (the same amount twice on one address): a transfer of that amount pays neither, both go to the admin
+        order('tw1', 'new', 'twin1', '10.0921'); order('tw2', 'new', 'twin2', '10.0921');
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ transaction_id: 'e'.repeat(64), token_info: { address: Pay.NETS.trc20.token }, block_timestamp: (now - 20) * 1000, to: TRON, type: 'Transfer', value: '10092100' }] }), { headers: { 'content-type': 'application/json' } });
+        const heard = [];
+        const paidTw = await Pay.scan(D1, Au2, Pay.chainConfig({}), 'trc20', now, (o, r) => heard.push(o.id + ':' + r.status));
+        globalThis.fetch = realFetch;
+        const tw = ['tw1', 'tw2'].map(id => db.prepare(Pay.SQL.get).get(id));
+        ok('F2: a transfer two older orders could own pays neither: both go to review with a note naming the other, the transfer stays unclaimed',
+          paidTw === 0 && tw.every(o => o.status === 'review' && !o.txid && /same amount/.test(o.note)) && /tw2/.test(tw[0].note) && heard.sort().join() === 'tw1:review,tw2:review' &&
+          !db.prepare('SELECT 1 FROM users WHERE username IN (?1, ?2)').get('twin1', 'twin2'), { tw: tw.map(o => [o.status, o.note]), heard });
+        ['tw1', 'tw2', 'rc1', 'rc3', 'rc4'].forEach(id => db.prepare(Pay.SQL.cancel).run(id));
+      }
+      // ---- site audit F9: password hashes of orders that can no longer be applied ----
+      {
+        order('h1', 'new', 'hashone', '10.0931'); order('h2', 'new', 'hashtwo', '10.0932', { status: 'expired' }); order('h3', 'new', 'hashthree', '10.0933', { status: 'expired' });
+        order('h4', 'new', 'hashfour', '10.0934', { status: 'review' });
+        db.prepare("UPDATE orders SET created = ?2 WHERE id = ?1").run('h3', now - 8 * 86400);
+        db.prepare("UPDATE orders SET created = ?2 WHERE id = ?1").run('h4', now - 8 * 86400);
+        db.prepare(Pay.SQL.cancel).run('h1');
+        db.prepare(Pay.SQL.forget).run(now - Pay.FORGET_DAYS * 86400);
+        const hp = ['h1', 'h2', 'h3', 'h4'].map(id => db.prepare(Pay.SQL.get).get(id));
+        ok('F9: a cancelled order drops its password hash; an expired one keeps it for 7 days (a late transaction ID or approval), then drops it; one under review keeps it',
+          hp[0].status === 'cancelled' && hp[0].pass === null && hp[1].pass === hash && hp[2].pass === null && hp[3].pass === hash && hp.every(o => o.amount && o.username), hp.map(o => [o.id, o.status, !!o.pass]));
+        ['h2', 'h4'].forEach(id => db.prepare(Pay.SQL.cancel).run(id));
       }
       // a transaction already held by another order: the claim reports it instead of failing
       order('dup1', 'new', 'dupuser', '10.0557');
@@ -874,6 +983,17 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       [{ ...good, watch: ['Take profit at ' + Br.fmt(R.to)] }, /^advice/],
       [{ ...good, watch: [] }, /^length/], [{ headline: 'x' }, /^shape/], [null, /^shape/]];
     ok('brief: an invented price, a wrong percentage, advice, a prediction or a bad shape is refused', bad.every(([b, re]) => re.test(Br.guard(b, f) || '')), bad.map(([b]) => Br.guard(b, f)));
+    // site audit F8: the day's direction. The guard accepted "Gold rises 1.25% on the day" on a day down 1.25%.
+    const fDay = pct => ({ ...f, day: { ...f.day, changePct: pct, change: pct } }), fUp = fDay(1.25), fDn = fDay(-1.25), fFlat = fDay(0);
+    const plain = { ...good, headline: 'Gold holds ' + Br.fmt(f.price) }, hd = h => ({ ...plain, headline: h }), sm = t => ({ ...plain, summary: good.summary + ' ' + t });
+    ok('brief (F8): a headline or a sentence about the day\'s move that says the opposite of the facts is refused; the right direction, a trend clause and a flat day pass',
+      /^direction/.test(Br.guard(hd('Gold rises 1.25% on the day'), fDn) || '') && Br.guard(hd('Gold rises 1.25% on the day'), fUp) === null &&
+      /^direction/.test(Br.guard(hd('Gold slips 1.25% as sellers return'), fUp) || '') && Br.guard(hd('Gold slips 1.25% as sellers return'), fDn) === null &&
+      /^direction/.test(Br.guard(hd('Gold gains on the day near ' + Br.fmt(f.price)), fDn) || '') &&
+      /^direction/.test(Br.guard(sm('Gold is down 1.25% on the day.'), fUp) || '') && Br.guard(sm('Gold is down 1.25% on the day.'), fDn) === null &&
+      Br.guard(hd('Gold down 1.25% on the day; trend up on every timeframe'), fDn) === null && Br.guard(hd('Gold rises 0.00% on the day'), fFlat) === null &&
+      Br.guard(Br.template(fUp), fUp) === null && Br.guard(Br.template(fDn), fDn) === null && / down 1\.25% /.test(Br.template(fDn).headline) && / up 1\.25% /.test(Br.template(fUp).headline),
+      ['Gold rises 1.25% on the day', 'Gold slips 1.25% as sellers return'].map(h => [Br.guard(hd(h), fDn), Br.guard(hd(h), fUp)]));
     // 7 Dec: DeepSeek wrote "holds above 3,800" with the price at 3,809 and the guard refused it
     const lo = Math.floor(f.price / 100) * 100, hi = Math.ceil(f.price / 100) * 100, far = lo - 300;
     const rd = x => x.toLocaleString('en-US');

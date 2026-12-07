@@ -554,6 +554,16 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('the legal page is public with no outside scripts; /terms and /refund lead to its sections', lgl.status === 200 && /id="terms"/.test(lgl.text) && /id="privacy"/.test(lgl.text) &&
       /id="refunds"/.test(lgl.text) && /id="risk"/.test(lgl.text) && !/challenges|jsdelivr/.test(lgl.headers.get('content-security-policy') || '') &&
       rTerms.status === 301 && rTerms.headers.get('location') === '/legal#terms' && rRefund.headers.get('location') === '/legal#refunds');
+    // search engines and link previews (site audit F10): canonical links on the main host, a full-URL preview image,
+    // a sitemap of the public pages, robots.txt naming it; the checkout gets no canonical link (it is noindex)
+    const smx = await get('/sitemap.xml'), rbt = await get('/robots.txt'), hm0 = await get('/'), dm0 = await get('/demo'), py0 = await get('/pay');
+    const locs = [...(smx.text || '').matchAll(/<loc>([^<]+)<\/loc>/g)].map(x => x[1]);
+    ok('F10: /sitemap.xml lists /, /demo, /help and /legal on the main host; robots.txt names it; public pages carry their canonical link, the landing page a full-URL preview image',
+      smx.status === 200 && /application\/xml/.test(smx.headers.get('content-type') || '') && locs.join() === ['/', '/demo', '/help', '/legal'].map(x => 'https://xauusdterminal.com' + x).join() &&
+      rbt.status === 200 && /Sitemap: https:\/\/xauusdterminal\.com\/sitemap\.xml/.test(rbt.text) && /Disallow: \/api\//.test(rbt.text) &&
+      /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/legal">/.test(lgl.text) && /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/">/.test(hm0.text) &&
+      /<meta property="og:image" content="https:\/\/xauusdterminal\.com\/img\/chart-desktop\.jpg">/.test(hm0.text) && /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/demo">/.test(dm0.text) &&
+      /<meta name="description"/.test(dm0.text) && !/rel="canonical"/.test(py0.text) && /noindex/.test(py0.text), { locs, robots: rbt.text, home: (hm0.text || '').slice(0, 600) });
     // ---- the sales dashboard, the new-admin alert, the price data watchdog ----
     const sd = (await get('/api/admin/sales', A)).json;
     ok('the sales dashboard counts the paid orders and their USDT, this month and in all, and the free trials (none paid yet); users cannot see it',

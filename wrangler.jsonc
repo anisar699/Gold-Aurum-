@@ -27,11 +27,14 @@
   "triggers": { "crons": ["*/15 * * * *", "* * * * *"] },
   // the main address: the workers.dev address and www. send page visits here (the domains are attached to this Worker
   // in the dashboard: Settings, Domains & Routes).
-  // TURNSTILE_SITEKEY: the checkout's Cloudflare Turnstile widget (public); its secret is the Worker secret
-  // TURNSTILE_SECRET. Without the secret the checkout works without the check.
+  // TURNSTILE_SITEKEY: the Cloudflare Turnstile widget of the checkout, the trial and the contact form (public); its
+  // secret is the Worker secret TURNSTILE_SECRET.
+  // REQUIRE_CHECKS "1": the live site needs those checks (site audit R1). Without both Turnstile keys those forms answer
+  // "paused for maintenance", and without the email binding below an admin cannot sign in, instead of either running
+  // unchecked. (A copy being set up can leave it out: then a missing binding means no check.)
   // NOTIFY_TO + the send_email binding NOTIFY: the owner's emails about new support messages, sales and payments to
   // check, sent from notify@xauusdterminal.com to this verified Email Routing address (free on every plan).
-  "vars": { "CANONICAL_HOST": "xauusdterminal.com", "TURNSTILE_SITEKEY": "0x4AAAAAAGcPyg2SobGYJUYj", "NOTIFY_TO": "xauusdterminal.support@gmail.com" },
+  "vars": { "CANONICAL_HOST": "xauusdterminal.com", "TURNSTILE_SITEKEY": "0x4AAAAAAGcPyg2SobGYJUYj", "NOTIFY_TO": "xauusdterminal.support@gmail.com", "REQUIRE_CHECKS": "1" },
   "send_email": [{ "name": "NOTIFY", "destination_address": "xauusdterminal.support@gmail.com" }],
   "observability": { "enabled": true }
 }

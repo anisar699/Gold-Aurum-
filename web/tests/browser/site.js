@@ -38,7 +38,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
   // the help page's status: by default no market or provider fields (an older Worker); tests set other answers
   let statusFor = t => ({ ok: true, now: t, last: t - 180 });
   const app = http.createServer((q, r) => {
-    const u = q.url.split('?')[0], pg = other[u];
+    const u = q.url.split('?')[0], pg = other[u] || (/^\/pay\/[A-Za-z0-9_-]{22}$/.test(u) ? 'pay.html' : undefined);
     if (u === '/api/public/status') { const t = Math.floor(Date.now() / 1000); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(statusFor(t))); }
     if (u === '/api/public/demo') { demoCalls++; if (demoDown) { r.statusCode = 503; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"error":"Temporarily unavailable"}'); }
       r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(demoBody())); }
@@ -133,9 +133,10 @@ const frame = m => JSON.stringify(m) + '\x1e';
   await F.p.fill('#user', 'sara'); await F.p.click('#forgot');
   const f2 = await F.p.evaluate(() => ({ href: document.getElementById('forgot').href, msg: document.getElementById('forgotMsg').textContent }));
   const body = decodeURIComponent((/[?&]body=([^&]*)/.exec(f2.href) || [])[1] || '');
-  ok('"Forgot your password?" asks for the username first, then opens an email to support with it and says what to include; hidden without a support email',
+  ok('"Forgot your password?" asks for the username first, then opens an email to support with it and the contact given at purchase (a transaction ID alone is not enough, site audit R2); hidden without a support email',
     noForgot && /Type your username/.test(f1.msg) && f1.focus === 'user' && /^mailto:help@example\.com\?subject=Password%20reset%20for%20sara/.test(f2.href) &&
-    /Username: sara/.test(body) && /transaction ID/.test(f2.msg) && F.log.violations.length === 0 && F.log.errors.length === 0, { noForgot, f1, f2, body, log: F.log });
+    /Username: sara/.test(body) && /email or contact I gave when buying/.test(body) && !/transaction ID/.test(body) &&
+    /to that contact only: a transaction ID alone is not enough/.test(f2.msg) && F.log.violations.length === 0 && F.log.errors.length === 0, { noForgot, f1, f2, body, log: F.log });
   await F.p.close();
   // the visitor's own free trial: the form under its CSP, Turnstile, the request, then the chart; a device remembers it
   {
@@ -332,6 +333,25 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('the demo framed in the landing page hides Share (a frame can neither share nor save a file)', !!frameTheme && frameTheme[2] === true, frameTheme);
     await H2.p.close();
   }
+  // the demo on a short phone (site audit F6): the notice in its short form (the same facts: recorded, until when, not
+  // moving, estimated zones, unvalidated setups) and the chart starting in the upper half of the screen, in both themes
+  {
+    const res = [];
+    for (const theme of ['dark', 'light']) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, colorScheme: theme }), p = await ctx.newPage();
+      await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+      await p.route(/fonts\.(googleapis|gstatic)\.com|biquote\.io/, r => r.abort());
+      await p.goto(url + 'demo');
+      await p.waitForFunction(() => document.getElementById('loading').hidden && !document.getElementById('banner').hidden, null, { timeout: 15000 }).catch(() => {});
+      res.push(await p.evaluate(t => { const b = document.getElementById('banner'), cs = getComputedStyle(document.body);
+        return { theme: t, bg: cs.backgroundColor, banner: b.innerText.replace(/\s+/g, ' '), bannerH: Math.round(b.getBoundingClientRect().height),
+          chartTop: Math.round(document.querySelector('.chart-wrap').getBoundingClientRect().top), sw: document.documentElement.scrollWidth }; }, theme));
+      await ctx.close();
+    }
+    ok('demo on a 390 × 664 phone: the notice in its short form keeps the facts (a demo, recorded up to when, estimated zones, unvalidated setups) in two lines and the chart starts by 350 px, in both themes (it began near 471 px)',
+      res.length === 2 && res[0].bg !== res[1].bg && res.every(r => /^Demo · recorded up to \d+ \w+, \d\d:\d\d \S+\. Liquidity zones are estimated; setups are unvalidated\. Start free trial/.test(r.banner) &&
+        !/Price-derived/.test(r.banner) && r.bannerH <= 80 && r.chartTop <= 350 && r.sw <= 390), res);
+  }
   // Turnstile fails (Cloudflare cannot confirm the browser): the checkout says why and what to do, with a retry
   async function tsFailPage(ctxOpts) {
     const ctx = await browser.newContext(ctxOpts), p = await ctx.newPage(), log = { violations: [], errors: [] }, calls = [];
@@ -360,6 +380,53 @@ const frame = m => JSON.stringify(m) + '\x1e';
     /could not confirm this browser \(code 600010\)/.test(tsPc.before) && /help@example\.com/.test(tsPc.before) && /did not pass/.test(tsPc.submit) &&
     tsPc.after.hidden && tsPc.after.calls.join() === 'render:test-site-key,reset' && tsPc.log.violations.length === 0 && tsPc.log.errors.length === 0, tsPc);
   ok('a phone in "Desktop site" mode (a computer\'s user agent with a touch screen) is told to turn that mode off', /"Desktop site" mode: turn it off/.test(tsPhoneDesktop.before), tsPhoneDesktop.before);
+  // an order's page when the server does not answer (site audit F4): it keeps asking by itself, says when a check
+  // failed (never "not seen yet" then), and moves from review to paid without a reload
+  {
+    const T0 = Date.UTC(2026, 11, 7, 12, 0, 0), OID = 'Q'.repeat(22), seq = ['down', 'pending', 'down', 'pending', 'review', 'paid'], got = [];
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), p = await ctx.newPage(), log = { violations: [], errors: [] };
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/qrcode-generator|challenges\.cloudflare\.com/, r => r.abort());
+    await p.route('**/api/pay/order/*', r => {
+      // the server's clock as the page's fake one sees it: a minute after the order was made (polled every 15 s)
+      const st = seq[got.length] || 'paid', t = Math.floor(T0 / 1000) + 60; got.push(st);
+      if (st === 'down') return r.fulfill({ status: 503, json: { ok: false, error: 'Temporarily unavailable.' } });
+      return r.fulfill({ json: { ok: true, order: { id: OID, kind: 'new', username: 'buyer.one', plan: 'Pro', days: 30, net: 'trc20', netLabel: 'TRC20 (Tron)', amount: '10.0347',
+        address: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', status: st, now: t, created: Math.floor(T0 / 1000), closes: Math.floor(T0 / 1000) + 3600, txidUntil: Math.floor(T0 / 1000) + 86400,
+        accessTo: st === 'paid' ? t + 30 * 86400 : null, received: st === 'paid' ? '10.0347' : null } } });
+    });
+    await p.clock.install({ time: T0 });
+    await p.goto(url + 'pay/' + OID + '?ts=1');
+    const view = () => p.evaluate(() => ({ title: document.getElementById('oTitle').textContent, msg: document.getElementById('omsg').hidden ? '' : document.getElementById('omsg').textContent,
+      pay: !document.getElementById('payBox').hidden, paid: !document.getElementById('paidBox').hidden, status: document.getElementById('oStatus').textContent, amount: document.getElementById('oAmount').textContent }));
+    await p.waitForFunction(() => /Trying again automatically/.test(document.getElementById('omsg').textContent), null, { timeout: 5000 }).catch(() => {});
+    const v1 = await view();
+    await p.clock.runFor(5200);
+    await p.waitForFunction(() => document.getElementById('oTitle').textContent === 'Complete your payment', null, { timeout: 5000 }).catch(() => {});
+    const v2 = await view();
+    await p.click('#check');
+    await p.waitForFunction(() => /Could not check|Not seen/.test(document.getElementById('oStatus').textContent), null, { timeout: 5000 }).catch(() => {});
+    const v3 = await view();
+    await p.click('#check');
+    await p.waitForFunction(() => /Not seen yet/.test(document.getElementById('oStatus').textContent), null, { timeout: 5000 }).catch(() => {});
+    const v4 = await view();
+    await p.clock.runFor(15200);
+    await p.waitForFunction(() => document.getElementById('oTitle').textContent === 'We are checking your payment', null, { timeout: 5000 }).catch(() => {});
+    const v5 = await view();
+    await p.clock.runFor(60200);
+    await p.waitForFunction(() => document.getElementById('oTitle').textContent === 'You are all set', null, { timeout: 5000 }).catch(() => {});
+    const v6 = await view();
+    await ctx.close();
+    ok('an order\'s page whose first load fails shows no payment details yet and asks again by itself; then shows the order',
+      v1.title === 'Loading your order…' && !v1.pay && /Temporarily unavailable\. Trying again automatically/.test(v1.msg) && v2.title === 'Complete your payment' && v2.pay && v2.amount === '10.0347' && v2.msg === '', { v1, v2 });
+    ok('"I have paid: check now" says the check failed when the server does not answer (not "not seen yet"); "not seen yet" only after a check that worked',
+      /^Could not check just now/.test(v3.status) && !/Not seen/.test(v3.status) && /^Not seen yet/.test(v4.status) && v4.msg === '', { v3: v3.status, v4: v4.status });
+    ok('an order under review keeps being asked: it turns paid on the page without a reload', v5.paid && !v5.pay && v6.title === 'You are all set' && v6.paid &&
+      got.join() === seq.join() && log.violations.length === 0 && log.errors.length === 0, { v5: v5.title, v6: v6.title, got, log });
+  }
   // the admin page under its CSP (signed out here: it goes to the sign-in page)
   const D = await open('admin');
   await D.p.waitForURL(/\/login\?next=\/admin/, { timeout: 5000 }).catch(() => {});
@@ -394,6 +461,27 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('the checkout runs under its CSP (QR library pinned with its hash); with payments off it says so', /not available/.test(py.msg) && py.off && py.qrTag &&
     Py.log.violations.length === 0 && Py.log.errors.length === 0, { py, log: Py.log });
   await Py.p.close();
+  // colour contrast (site audit F7): axe finds no text under 4.5:1 on a phone, on the landing page, Help, the legal page,
+  // the sign-in and trial forms (a password typed, so their Show controls are there), the checkout with its plans, and
+  // the demo in both themes (before the fix: 193 such texts on these pages, the Show controls at 3.64:1)
+  {
+    const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), found = [];
+    for (const [rel, theme] of [['home?mail=1', 'dark'], ['help', 'dark'], ['legal', 'dark'], ['login', 'dark'], ['trial', 'dark'], ['pay?ts=1&plan=0', 'dark'], ['demo', 'dark'], ['demo', 'light']]) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme, bypassCSP: true }), p = await ctx.newPage();
+      await p.route('https://cdn.jsdelivr.net/npm/lightweight-charts**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+      await p.route(/fonts\.(googleapis|gstatic)\.com|biquote\.io|challenges\.cloudflare\.com|qrcode-generator/, r => r.abort());
+      await p.goto(url + rel);
+      if (rel === 'demo') await p.waitForFunction(() => document.getElementById('loading').hidden && !document.getElementById('banner').hidden, null, { timeout: 15000 }).catch(() => {});
+      else await p.waitForTimeout(500);
+      await p.evaluate(() => document.querySelectorAll('input[type=password]').forEach(i => { i.value = 'abc12345'; i.dispatchEvent(new Event('input', { bubbles: true })); }));
+      await p.addScriptTag({ content: AXE });
+      const v = await p.evaluate(() => axe.run(document, { runOnly: ['color-contrast'] }).then(r => r.violations.flatMap(x => x.nodes.map(n => n.target.join(' ') + ' · ' + ((n.any[0] && n.any[0].data) ? n.any[0].data.contrastRatio + ':1' : '')))));
+      found.push({ page: rel, theme, n: v.length, first: v.slice(0, 4) });
+      await ctx.close();
+    }
+    ok('contrast (site audit F7): no text under 4.5:1 on the landing page, Help, legal, sign-in and trial (with Show), the checkout and the demo in both themes, on a phone',
+      found.length === 8 && found.every(f => f.n === 0), found.filter(f => f.n));
+  }
   const man = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
   ok('the app manifest: standalone, start at /, 192 and 512 icons and a maskable one, all in the build',
     man.display === 'standalone' && man.start_url.startsWith('/') && ['192x192', '512x512'].every(z => man.icons.some(i => i.sizes === z)) && man.icons.some(i => i.purpose === 'maskable') &&

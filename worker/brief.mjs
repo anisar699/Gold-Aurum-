@@ -79,15 +79,33 @@ export function factPrices(f) {
   return out;
 }
 const ADVICE = /\b(you should|we recommend|recommend(ed|s)?|consider (buying|selling)|go (long|short)|buy now|sell now|(enter|open) (a )?(long|short|position|trade)|take[- ]profit|stop[- ]loss|guarantee[ds]?|sure to|will (rise|fall|reach|hit|drop|rally))\b/i;
+// words for a move up or down ("Gold rises", "slips 0.4%"), to check them against the day's change
+const UPW = /\b(up|rise[sn]?|rising|rose|gain(s|ed|ing)?|higher|climb(s|ed|ing)?|advanc(e|es|ed|ing)|rall(y|ies|ied|ying)|jump(s|ed|ing)?|surg(e|es|ed|ing)|firm(s|ed|er|ing)?|rebound(s|ed|ing)?)\b/i;
+const DNW = /\b(down|fall(s|ing|en)?|fell|drop(s|ped|ping)?|lower|declin(e|es|ed|ing)|slip(s|ped|ping)?|los(e|es|ing|t)|slid(e|es|ing)?|sink(s|ing)?|sank|tumbl(e|es|ed|ing)|weak(er|ens|ened|ening)?|eas(e|es|ed|ing)|retreat(s|ed|ing)?|sell-?off)\b/i;
+// The day's direction (site audit F8): a clause that speaks of the day's move must not say the opposite of the facts.
+// In the headline every clause counts except one about the trend on a timeframe ("trend up on every timeframe"); in the
+// summary and the watch list, a clause with a percentage or "on the day". A flat day (under 0.01%) is not checked.
+function direction(b, f) {
+  const pct = f.day && Number.isFinite(f.day.changePct) ? f.day.changePct : 0;
+  if (Math.abs(pct) < 0.01) return null;
+  const wrong = pct > 0 ? DNW : UPW;
+  // clauses end at a comma or full stop that is not inside a number ("3,768.91", "1.25%"), at ; : ! ? and at a dash
+  const clauses = t => String(t).split(/,(?!\d)|\.(?!\d)|[;:!?\n]|\s[–—-]\s/);
+  const trendy = /trend|ema|timeframe|\b(1m|5m|15m|30m|1h|4h|1d|daily|weekly|hourly)\b|structure|bos|choch|rsi/i;
+  for (const c of clauses(b.headline)) if (!trendy.test(c) && wrong.test(c)) return 'direction ' + c.trim();
+  for (const c of clauses([b.summary].concat(b.watch).join('\n'))) if (/%|on the day|today's move|day's change/i.test(c) && wrong.test(c)) return 'direction ' + c.trim();
+  return null;
+}
 // a written brief is kept only if each price in it is one of the facts' (two decimals within a cent; a whole number
 // within a dollar, for "about 4,120") or the round hundred just below or above the price ("holds above 3,800"), each
-// percentage is the day's change, and it gives no advice
+// percentage is the day's change, it says the day went the way it did, and it gives no advice
 export function guard(b, f) {
   if (!b || typeof b.headline !== 'string' || typeof b.summary !== 'string' || !Array.isArray(b.watch)) return 'shape';
   const watch = b.watch.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
   if (!b.headline.trim() || b.headline.length > 140 || !b.summary.trim() || b.summary.length > 900 || watch.length < 1 || watch.length > 5 || watch.some(x => x.length > 240)) return 'length';
   const text = [b.headline, b.summary].concat(watch).join('\n');
   if (ADVICE.test(text)) return 'advice';
+  const dir = direction({ headline: b.headline, summary: b.summary, watch }, f); if (dir) return dir;
   // dates and clock times are not prices
   const nums = text.replace(/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?( \d{4})?\b/g, ' ');
   const P = factPrices(f);

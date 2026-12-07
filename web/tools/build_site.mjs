@@ -69,7 +69,7 @@ for (const [name, srcName] of Object.entries(PAGES)) {
     return s.replace(re, value);
   };
   let demo = readFileSync(join(root, 'web', 'xau-live.html'), 'utf8');
-  demo = demo.replace('<title>', '<!--DEMOPAGE--><title>Demo · recorded candles · ')
+  demo = demo.replace('<title>', '<!--DEMOPAGE--><meta name="description" content="Try the XAUUSD Terminal gold chart on recorded candles: key levels, smart-money structure, liquidity and rule-based setups, no account needed.">\n<title>Demo · recorded candles · ')
     .replace(/<meta name="robots"[^>]*>\s*/g, '');
   // the recorded-mode words are in the page itself, before any data arrives (audit U2): never "Live spot feed"
   const fixed = [['<span id="srcNote">Live spot feed</span>', '<span id="srcNote">Demo · recorded candles</span>'],

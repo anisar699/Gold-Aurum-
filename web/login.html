@@ -16,7 +16,7 @@
 /* The sign-in page (and, at /setup, the one-time creation of the first admin). Same palette as the chart. */
 :root {
   --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
-  --fg: #efebe2; --sub: #aaa497; --muted: #736d60; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --fg: #efebe2; --sub: #aaa497; --muted: #918a7b; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
   --up: #26a69a; --down: #ef5350; --warn: #ffa726;
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -210,9 +210,11 @@ input:focus-visible { outline: none; }
     $('forgot').addEventListener('click', function (e) {
       var u = $('user').value.trim();
       var body = 'Hello,\n\nI forgot my password for XAUUSD Terminal.\n\nUsername: ' + (u || '(your username)') +
-        '\nTo show it is my account: (the email or contact you gave when buying, or the transaction ID of your payment)\n\nThank you.';
+        '\nThe email or contact I gave when buying (or starting my trial): \n\nThank you.';
       this.href = 'mailto:' + site.support + '?subject=' + encodeURIComponent('Password reset' + (u ? ' for ' + u : '') + ' · XAUUSD Terminal') + '&body=' + encodeURIComponent(body);
-      $('forgotMsg').textContent = 'Email ' + site.support + ' with your username and something that shows the account is yours (the contact you gave when buying, or your payment\'s transaction ID). We reply with a new password.';
+      // the reply goes only to the contact given at purchase: a transaction ID alone proves nothing, anyone can read it
+      // on the blockchain (site audit R2)
+      $('forgotMsg').textContent = 'Email ' + site.support + ' with your username, from the email or contact you gave when buying (or starting your trial). We send the new password to that contact only: a transaction ID alone is not enough, anyone can see it on the blockchain.';
       $('forgotMsg').hidden = false;
       if (e && !u) { e.preventDefault(); $('forgotMsg').textContent = 'Type your username above first, then tap "Forgot your password?" again. Or email ' + site.support + ' with your username.'; $('user').focus(); }
     });

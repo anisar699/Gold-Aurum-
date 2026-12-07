@@ -14,6 +14,8 @@
 // - Each order records its partner, the partner's share and the discount at the time of the order; its price (usd) is
 //   what the customer was asked to pay, and the share is worked out on it. The admin's Partners view adds up the paid
 //   orders and records what was paid out to each partner; the money itself is sent by the owner.
+// - Refer & Earn members (refer.mjs) are partners tied to their own account (user_id): the same rules, a bonus in a
+//   balance on the site instead of payouts, no discount. Their own code never works on their own account.
 
 export const COOKIE = 'aurum_ref';
 export const COOKIE_DAYS = 30;
@@ -59,7 +61,7 @@ export const SQL = {
   schema: [
     `CREATE TABLE IF NOT EXISTS partners (
       code TEXT PRIMARY KEY, name TEXT NOT NULL, pct REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-      note TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, discount REAL NOT NULL DEFAULT 0)`,
+      note TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, discount REAL NOT NULL DEFAULT 0, user_id INTEGER)`,
     `CREATE TABLE IF NOT EXISTS payouts (
       id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, usd REAL NOT NULL, at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')`,
     'CREATE INDEX IF NOT EXISTS payouts_code ON payouts (code, at)'
@@ -68,7 +70,7 @@ export const SQL = {
   migrate: ['ALTER TABLE orders ADD COLUMN ref TEXT', 'ALTER TABLE orders ADD COLUMN ref_pct REAL', 'ALTER TABLE users ADD COLUMN ref TEXT',
     'ALTER TABLE orders ADD COLUMN ref_disc REAL', 'ALTER TABLE partners ADD COLUMN discount REAL NOT NULL DEFAULT 0'],
   indexes: ['CREATE INDEX IF NOT EXISTS orders_ref ON orders (ref, status)', 'CREATE INDEX IF NOT EXISTS users_ref ON users (ref)'],
-  active: 'SELECT code, pct, discount FROM partners WHERE code = ?1 AND active = 1',
+  active: 'SELECT code, pct, discount, user_id FROM partners WHERE code = ?1 AND active = 1',
   get: 'SELECT code, name, pct, active, note, created, discount FROM partners WHERE code = ?1',
   add: 'INSERT INTO partners (code, name, pct, active, note, created, discount) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6)',
   edit: 'UPDATE partners SET name = ?2, pct = ?3, active = ?4, note = ?5, discount = ?6 WHERE code = ?1',
@@ -82,7 +84,7 @@ export const SQL = {
       (SELECT COALESCE(SUM(o.usd), 0) FROM orders o WHERE o.ref = p.code AND o.status = 'paid') AS revenue,
       (SELECT COALESCE(SUM(o.usd * COALESCE(o.ref_pct, 0) / 100.0), 0) FROM orders o WHERE o.ref = p.code AND o.status = 'paid') AS earned,
       (SELECT COALESCE(SUM(y.usd), 0) FROM payouts y WHERE y.code = p.code) AS paid
-    FROM partners p ORDER BY p.active DESC, p.created DESC`,
+    FROM partners p WHERE p.user_id IS NULL ORDER BY p.active DESC, p.created DESC`,
   // one partner's paid orders and payouts, newest first
   orders: `SELECT id, kind, username, plan, usd, ref_pct, ref_disc, paid_at FROM orders WHERE ref = ?1 AND status = 'paid' ORDER BY paid_at DESC LIMIT 200`,
   payouts: 'SELECT id, usd, at, note FROM payouts WHERE code = ?1 ORDER BY at DESC, id DESC LIMIT 200',
@@ -105,15 +107,17 @@ export function partnerRow(r) {
 // - The discount: only on the account's first payment (a new account, or a trial turning paid), only when that
 //   partner's own code is in the box, and only while the partner is active. A renewal of a paying account is at the
 //   full price.
+// - A Refer & Earn member's own code on their own account (user.id) is refused: nobody earns from their own payments.
 // Returns { ref, pct, disc } (ref and pct null for none, disc 0 for none) or { error } for a typed code that names no
-// active partner.
+// active partner, or is the account's own.
+export const OWN_CODE = 'That is your own referral code: it cannot be used on your own account. Leave the box empty.';
 export async function forOrder(db, user, typed) {
-  const first = !user || !!user.trial;
+  const first = !user || !!user.trial, p = typed ? await db.prepare(SQL.active).bind(typed).first() : null;
+  if (p && user && p.user_id != null && p.user_id === user.id) return { error: OWN_CODE };
   if (user && user.ref) {
-    const p = await db.prepare(SQL.get).bind(user.ref).first(), on = !!(p && p.active);
-    return { ref: user.ref, pct: on ? p.pct : 0, disc: on && first && typed === user.ref ? p.discount || 0 : 0 };
+    const q = await db.prepare(SQL.get).bind(user.ref).first(), on = !!(q && q.active);
+    return { ref: user.ref, pct: on ? q.pct : 0, disc: on && first && typed === user.ref ? q.discount || 0 : 0 };
   }
   if (!typed || !first) return { ref: null, pct: null, disc: 0 };
-  const p = await db.prepare(SQL.active).bind(typed).first();
   return p ? { ref: p.code, pct: p.pct, disc: p.discount || 0 } : { error: 'That referral code is not recognised. Check it, or leave the box empty.' };
 }

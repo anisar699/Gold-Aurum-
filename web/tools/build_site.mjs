@@ -5,6 +5,7 @@
 //   OUTDIR/pay.html       the USDT checkout (web/pay.html), at /pay and /pay/<order>
 //   OUTDIR/login.html     sign-in and first-admin setup;  OUTDIR/admin.html  the admin page
 //   OUTDIR/trial.html     the visitor's own free trial;  help.html  Help & Support;  legal.html  terms, privacy…
+//   OUTDIR/refer.html     Refer & Earn (web/refer.html), at /refer: a customer's own link, bonuses and balance
 //   OUTDIR/offline.html   what the installed app shows without a connection (no script)
 //   OUTDIR/manifest.webmanifest, sw.js, icons/, img/   the installable app and the landing page's pictures
 //   OUTDIR/_headers       each page's security headers, for reference and the tests (the Worker sends the same
@@ -19,7 +20,7 @@ import { writeEngine } from './gen_engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
-const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html', 'help.html': 'help.html', 'legal.html': 'legal.html' };
+const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html', 'help.html': 'help.html', 'legal.html': 'legal.html', 'refer.html': 'refer.html' };
 const NO_SCRIPT = ['offline.html', 'legal.html'];   // plain pages: no inline script
 const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
 

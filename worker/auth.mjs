@@ -159,6 +159,8 @@ export const SQL = {
   byId: 'SELECT id, username, role, expires, disabled, sid, sid_at, trial FROM users WHERE id = ?1',
   // the signed-in customer changes their own password (after checking the current one, with the same lock as sign-in)
   passCheck: 'SELECT pass, fails, locked_until FROM users WHERE id = ?1',
+  // the password typed right again (a withdrawal): earlier wrong tries no longer count toward the lock
+  passOk: 'UPDATE users SET fails = 0 WHERE id = ?1 AND fails > 0',
   setPassword: 'UPDATE users SET pass = ?2, fails = 0, locked_until = NULL WHERE id = ?1',
   // the same password, hashed again with today's settings; only if nobody changed it in the meantime
   rehash: 'UPDATE users SET pass = ?2 WHERE id = ?1 AND pass = ?3',

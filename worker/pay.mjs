@@ -12,6 +12,10 @@
 // - The site never holds a private key: it can see payments arriving, it cannot move money.
 // The addresses must be non-custodial wallets (e.g. Binance Web3 Wallet): a transfer between two exchange accounts
 // can be settled inside the exchange and never appear on the chain.
+// - A Refer & Earn member can pay a renewal from their referral balance (refer.mjs): all of it (an order on the
+//   'balance' network, applied at once) or part of it (the rest in USDT as usual). The balance an order uses is taken
+//   in the statement that writes the order and checked again when a late payment applies it.
+import { CREDIT_OK, AVAIL, HOLD_HOURS } from './refer.mjs';
 
 export const NETS = {
   trc20: { label: 'USDT · TRC20 (Tron)', short: 'TRC20', decimals: 6, token: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', explorer: 'https://tronscan.org/#/transaction/' },
@@ -195,7 +199,8 @@ export const SQL = {
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, username TEXT NOT NULL COLLATE NOCASE, pass TEXT, contact TEXT NOT NULL DEFAULT '',
       plan TEXT NOT NULL, usd REAL NOT NULL, days INTEGER NOT NULL, net TEXT NOT NULL, address TEXT NOT NULL, amount TEXT NOT NULL,
       block INTEGER, status TEXT NOT NULL, created INTEGER NOT NULL, txid TEXT UNIQUE, received TEXT, paid_at INTEGER,
-      user_id INTEGER, access_to INTEGER, note TEXT NOT NULL DEFAULT '', ip TEXT, ref TEXT, ref_pct REAL, ref_disc REAL)`,
+      user_id INTEGER, access_to INTEGER, note TEXT NOT NULL DEFAULT '', ip TEXT, ref TEXT, ref_pct REAL, ref_disc REAL,
+      credit REAL, credit_user INTEGER)`,
     'CREATE INDEX IF NOT EXISTS orders_status ON orders (status, net, created)',
     'CREATE INDEX IF NOT EXISTS orders_ip ON orders (ip, created)'
   ],
@@ -203,10 +208,12 @@ export const SQL = {
   // reserved): the check and the write are one statement, so two checkouts at the same moment can never get the same
   // amount (site audit F2). No row written: the amount was just taken; pick another. ?7: the price asked (the plan's,
   // or less with a partner's discount); ?16, ?17, ?18: the partner the order counts for, their share and the
-  // discount (referral.mjs), or null.
-  create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip, ref, ref_pct, ref_disc)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14, ?16, ?17, ?18
-    WHERE NOT EXISTS (SELECT 1 FROM orders WHERE net = ?9 AND amount = ?11 AND created > ?15)`,
+  // discount (referral.mjs), or null. ?19, ?20: the part of the price paid from member ?20's referral balance (null for
+  // none; ?7 is then the rest), written only when the balance covers it (bonuses ready when paid at or before ?21).
+  create: `INSERT INTO orders (id, kind, username, pass, contact, plan, usd, days, net, address, amount, block, status, created, ip, ref, ref_pct, ref_disc,
+      credit, credit_user)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14, ?16, ?17, ?18, ?19, ?20
+    WHERE NOT EXISTS (SELECT 1 FROM orders WHERE net = ?9 AND amount = ?11 AND created > ?15) AND ${CREDIT_OK('?19', '?20', '?21')}`,
   get: 'SELECT * FROM orders WHERE id = ?1',
   // amounts still in use on a network (open orders and the last day's: a late payment must not match a new order)
   amounts: 'SELECT amount FROM orders WHERE net = ?1 AND created > ?2',
@@ -218,6 +225,10 @@ export const SQL = {
   usedTx: 'SELECT txid FROM orders WHERE txid IS NOT NULL AND net = ?1 AND created > ?2',
   // the one step that decides an order: only a pending (or expired) order is claimed, so a payment is applied once
   claim: "UPDATE orders SET status = 'paying', txid = ?2, received = ?3, paid_at = ?4 WHERE id = ?1 AND status IN ('pending', 'expired', 'review')",
+  // a renewal paid from the balance that waits for the admin: approved, it is applied again (fulfilCredit)
+  claimCredit: "UPDATE orders SET status = 'paying' WHERE id = ?1 AND net = 'balance' AND status = 'review'",
+  // the balance an order uses is still there (it counts itself as spent): ?1 member, ?2 bonuses ready when paid before
+  creditStill: `SELECT ${AVAIL('?1', '?2')} >= 0 AND EXISTS (SELECT 1 FROM partners WHERE user_id = ?1 AND active = 1) AS ok`,
   // a second order claiming a transaction that another order already holds for the admin's check joins that check
   dispute: "UPDATE orders SET status = 'review', note = ?2 WHERE id = ?1 AND status IN ('pending', 'expired')",
   // a cancelled order can never be applied, so the password hash it held goes with it (site audit F9)
@@ -250,17 +261,17 @@ export const SQL = {
   // one address's orders in the last hour, and how many of them are still open (counted in the database, so the limit
   // holds across every Worker instance)
   byIp: "SELECT COUNT(*) AS n, COALESCE(SUM(status = 'pending'), 0) AS open FROM orders WHERE ip = ?1 AND created > ?2",
-  list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note, ref, ref_disc
+  list: `SELECT id, kind, username, contact, plan, usd, days, net, amount, status, created, txid, received, paid_at, access_to, note, ref, ref_disc, credit
     FROM orders WHERE (?1 = 'all' OR status = ?1) ORDER BY created DESC LIMIT ?2 OFFSET ?3`
 };
 
 // what the customer's page may see of an order (no password hash, no address of the customer)
 export function publicOrder(o, now) {
-  const n = NETS[o.net];
+  const n = NETS[o.net] || { label: 'Referral balance', explorer: '' };
   return { id: o.id, kind: o.kind, username: o.username, plan: o.plan, usd: o.usd, days: o.days, net: o.net, netLabel: n.label, address: o.address,
     amount: o.amount, status: o.status === 'paying' ? 'pending' : o.status, created: o.created, closes: o.created + ORDER_MINUTES * 60, now,
     txid: o.txid || null, explorer: o.txid ? n.explorer + o.txid : null, received: o.received || null, accessTo: o.access_to || null,
-    txidUntil: o.created + TXID_HOURS * 3600, ...(o.ref_disc > 0 ? { discount: o.ref_disc, code: o.ref } : {}) };
+    txidUntil: o.created + TXID_HOURS * 3600, ...(o.ref_disc > 0 ? { discount: o.ref_disc, code: o.ref } : {}), ...(o.credit > 0 ? { credit: o.credit } : {}) };
 }
 
 // apply a payment to its order: a new account (with the password the customer chose) or a renewal. Returns the
@@ -274,17 +285,7 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
   try { c = await db.prepare(SQL.claim).bind(o.id, tx.txid || null, received, now).run(); }
   catch (e) { if (/UNIQUE/i.test(String(e && e.message))) return { status: 'txid_used' }; throw e; }
   if (!(c.meta && c.meta.changes === 1)) return { status: 'taken' };   // someone else applied it already
-  // the order as the database holds it: the answer when it was decided already (a batch that committed though its
-  // answer, or the read after it, was lost)
-  const stored = async () => {
-    const s = await db.prepare(SQL.get).bind(o.id).first();
-    return s ? { status: s.status, userId: s.user_id, accessTo: s.access_to, note: s.note || '' } : { status: 'review', note: 'order not found' };
-  };
-  // decides an order being applied; one that is no longer 'paying' (paid in the meantime) keeps what it has
-  const finish = async (status, userId, accessTo, note) => {
-    const r = await db.prepare(SQL.done).bind(o.id, status, userId, accessTo, note).run();
-    return r.meta && r.meta.changes === 1 ? { status, userId, accessTo, note } : stored();
-  };
+  const finish = finisher(db, o);
   // a failure half-way (e.g. the database briefly unreachable) leaves the order to the admin, never stuck as 'paying',
   // and never undoes a payment that was committed (site audit F1)
   let res;
@@ -294,7 +295,31 @@ export async function fulfil(db, A, o, tx, now, opts = {}) {
   if (opts.onResult) { try { opts.onResult(o, res); } catch {} }
   return res;
 }
+// decides an order being applied; one that is no longer 'paying' (paid in the meantime) keeps what it has (the order
+// as the database holds it: the answer when it was decided already, a batch that committed though its answer was lost)
+function finisher(db, o) {
+  const stored = async () => {
+    const s = await db.prepare(SQL.get).bind(o.id).first();
+    return s ? { status: s.status, userId: s.user_id, accessTo: s.access_to, note: s.note || '' } : { status: 'review', note: 'order not found' };
+  };
+  return async (status, userId, accessTo, note) => {
+    const r = await db.prepare(SQL.done).bind(o.id, status, userId, accessTo, note).run();
+    return r.meta && r.meta.changes === 1 ? { status, userId, accessTo, note } : stored();
+  };
+}
+// a renewal paid in full from the referral balance: the order was written as being applied ('paying', or claimed
+// back from the admin's check), so it is applied now, once
+export async function fulfilCredit(db, A, o, now) {
+  const finish = finisher(db, o);
+  try { return await apply(db, A, o, null, now, { approved: true }, null, '0', finish); }
+  catch (e) { return finish('review', null, null, 'interrupted: ' + String(e && e.message).slice(0, 80)); }
+}
 async function apply(db, A, o, tx, now, opts, n, received, finish) {
+  // the part paid from a referral balance must still be there: an order that expired gave it back, and a late payment
+  // finds it spent or withdrawn meanwhile (or the member switched off)
+  if (o.credit > 0 && !(await db.prepare(SQL.creditStill).bind(o.credit_user, now - HOLD_HOURS * 3600).first('ok'))) {
+    return finish('review', null, null, `the ${o.credit} USDT from the referral balance is no longer there (spent, withdrawn or the member switched off): check before approving`);
+  }
   // a payment that could be another order's too (opts.hold: why) waits for the admin
   if (opts.hold && !opts.approved) return finish('review', null, null, String(opts.hold).slice(0, 200));
   // only the order's exact amount pays it by itself; any other amount waits for the admin

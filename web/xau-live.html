@@ -955,7 +955,7 @@ details.sa-more summary:hover { color: var(--fg); }
   <footer class="statusbar">
     <span id="feedNote">Spot gold · mid prices · tick volume</span>
     <label>Times in <select id="tz" aria-label="Time zone for chart times"><option value="local" id="tzLocal">Local</option><option value="UTC">UTC</option><option value="Asia/Karachi">PKT</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
-    <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><span id="renewWrap" hidden><a href="/pay?renew=1" id="renewLink">Renew</a> · </span><span id="briefWrap" hidden><button class="linkbtn" id="briefBtn" type="button">Daily brief</button> · </span><button class="linkbtn" id="pwBtn" type="button">Password</button> · <a href="/help" id="helpLink">Help</a> · <span id="installWrap" hidden><button class="linkbtn" id="installBtn" type="button">Install app</button> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
+    <span id="acct" hidden>Signed in as <b id="acctName"></b><span id="acctExp"></span> · <a href="/admin" id="acctAdmin" hidden>Admin</a><span id="acctAdminSep" hidden> · </span><span id="renewWrap" hidden><a href="/pay?renew=1" id="renewLink">Renew</a> · </span><span id="briefWrap" hidden><button class="linkbtn" id="briefBtn" type="button">Daily brief</button> · </span><span id="referWrap" hidden><a href="/refer" id="referLink">Refer &amp; Earn</a> · </span><button class="linkbtn" id="pwBtn" type="button">Password</button> · <a href="/help" id="helpLink">Help</a> · <span id="installWrap" hidden><button class="linkbtn" id="installBtn" type="button">Install app</button> · </span><button class="linkbtn" id="signOut" type="button">Sign out</button></span>
     <span><button class="linkbtn" id="guideBtn" type="button">Quick guide</button></span>
     <span class="end">Analysis aid, not financial advice · Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></span>
   </footer>
@@ -5407,6 +5407,8 @@ details.sa-more summary:hover { color: var(--fg); }
     showExp();
     if (ACCOUNT.role === 'admin') { $('acctAdmin').hidden = false; $('acctAdminSep').hidden = false; }
     if (ACCOUNT.exp) $('renewWrap').hidden = false;   // an account with an end date can extend it (USDT checkout)
+    // Refer & Earn (customers, while the owner has it on): their own link, bonuses and balance
+    try { if (ACCOUNT.role === 'user' && JSON.parse(document.querySelector('meta[name="aurum-site"]').getAttribute('content')).refer) $('referWrap').hidden = false; } catch (e) {}
     var ws = null, tries = 0, pingT = null, waitT = null, laterT = null, ended = false;
     function end(reason) {
       if (ended) return; ended = true;

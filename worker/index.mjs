@@ -20,6 +20,9 @@
 //   partner GET /r/<CODE> (or any page with ?ref=<CODE>): keeps an active partner's code in a cookie for the trial and
 //           the checkout, which record it on the account and the order (referral.mjs); GET /api/pay/ref/<CODE> tells
 //           the checkout the discount a code gives on a first payment
+//   refer   GET /refer (the Refer & Earn page); GET /api/refer, POST /api/refer/join, POST /api/refer/withdraw: a
+//           customer's own link, bonuses, balance and withdrawals (refer.mjs). An expired account may use them (and
+//           the checkout) to renew from its balance. Admin: GET|POST /api/admin/refer[/withdrawals/<id>|/members/<id>]
 //   data    GET /api/history?tf=15m&limit=1200  stored candles in biquote's shape, newest first (signed in)
 //           GET /api/history/status             per-timeframe range and row counts (admin)
 //   push    GET|POST|DELETE /api/push  the device's push alerts (alerts.mjs, webpush.mjs; docs/SETUP_PUSH.md)
@@ -61,6 +64,7 @@ import * as WP from './webpush.mjs';
 import * as Br from './brief.mjs';
 import * as Cot from './cot.mjs';
 import * as Ref from './referral.mjs';
+import * as RE from './refer.mjs';
 import { EmailMessage } from 'cloudflare:email';
 export { SessionHub } from './session-hub.mjs';
 
@@ -76,15 +80,15 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
   try { if (+(await env.DB.prepare(SETTINGS_SQL.get).bind('schema').first('v')) >= SCHEMA_VERSION) { schemaReady = true; return; } } catch {}
-  await env.DB.batch([SQL.schema, SQL.openIndex, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema, ...Al.SQL.schema, ...Ref.SQL.schema].map(s => env.DB.prepare(s)));
+  await env.DB.batch([SQL.schema, SQL.openIndex, SQL.snapSchema, ...A.SQL.schema, ...SETTINGS_SQL.schema, ...Pay.SQL.schema, ...Tr.SQL.schema, ...Sup.SQL.schema, ...G.SQL.schema, ...Al.SQL.schema, ...Ref.SQL.schema, ...RE.SQL.schema].map(s => env.DB.prepare(s)));
   // columns added after the first release (an existing table keeps its rows), then the indexes that use them
-  for (const q of [...A.SQL.migrate, ...Ref.SQL.migrate]) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
-  await env.DB.batch(Ref.SQL.indexes.map(s => env.DB.prepare(s)));
+  for (const q of [...A.SQL.migrate, ...Ref.SQL.migrate, ...RE.SQL.migrate]) { try { await env.DB.prepare(q).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; } }
+  await env.DB.batch([...Ref.SQL.indexes, ...RE.SQL.indexes].map(s => env.DB.prepare(s)));
   await env.DB.prepare(SETTINGS_SQL.put).bind('schema', String(SCHEMA_VERSION)).run();
   schemaReady = true;
 }
@@ -214,13 +218,14 @@ const onPayment = (env, ctx) => (o, r) => {
 const hub = (env, id) => env.SESSIONS.get(env.SESSIONS.idFromName('u' + id));
 async function kick(env, id, keep, reason) { try { return await hub(env, id).kick(keep, reason); } catch { return 0; } }
 
-// the signed-in user, or why there is none
-async function who(request, env) {
+// the signed-in user, or why there is none. renewing: an account whose access has ended still counts (it may renew
+// from its Refer & Earn balance and see that balance; nothing else)
+async function who(request, env, renewing) {
   const c = A.readSessionCookie(request.headers.get('Cookie'));
   if (!c) return { reason: 'logged-out' };
   const row = await env.DB.prepare(A.SQL.byId).bind(c.id).first();
   const hash = await A.tokenHash(c.token);
-  const reason = A.sessionProblem(row, hash, now());
+  const reason = A.sessionProblem(renewing && row ? { ...row, expires: null } : row, hash, now());
   return reason ? { reason } : { user: row, hash };
 }
 const account = u => ({ u: u.username, role: u.role, exp: u.expires == null ? null : u.expires, ...(u.trial ? { trial: 1 } : {}) });
@@ -263,6 +268,14 @@ async function login(request, env, ctx, url) {
     try { await env.DB.prepare(A.SQL.rehash).bind(row.id, await A.hashPassword(pw), row.pass).run(); } catch (e) { console.log('rehash', e && e.message); }
   }
   const why = row.disabled ? 'disabled' : row.expires != null && row.expires <= t ? 'expired' : null;
+  if (why === 'expired' && row.role !== 'admin') {
+    // an expired account is still refused, but gets a session for renewing: the checkout (to pay from its Refer & Earn
+    // balance) and the Refer & Earn page accept it; the chart and every other page still say it has expired
+    const token = A.randomToken(), hash = await A.tokenHash(token);
+    await env.DB.batch([env.DB.prepare(A.SQL.signIn).bind(row.id, hash, t, ip, ua), env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, why)]);
+    ctx.waitUntil(kick(env, row.id, hash, 'other-device'));
+    return json({ ok: false, error: A.REASONS[why], reason: why, renew: true }, 403, { 'set-cookie': A.sessionCookie(row.id, token, url.protocol === 'https:') });
+  }
   if (why) {
     await env.DB.prepare(A.SQL.logLogin).bind(row.id, t, ip, ua, 0, why).run();
     return fail(403, A.REASONS[why], { reason: why });
@@ -454,7 +467,7 @@ async function trialStart(request, env, ctx, url) {
 async function logout(request, env, url) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
   await readJson(request, 256);   // JSON only, like every other post (no cross-site form can send it)
-  const w = await who(request, env);
+  const w = await who(request, env, true);   // an expired account's session (for renewing) ends too
   if (w.user) {
     await env.DB.batch([env.DB.prepare(A.SQL.signOutIf).bind(w.user.id, w.hash), env.DB.prepare(Al.SQL.del).bind(w.user.id)]);
     await kick(env, w.user.id, null, 'logged-out');
@@ -734,7 +747,8 @@ async function admin(request, env, ctx, url, me) {
   if (mm[2]) return fail(404, 'Not found');
   if (m === 'DELETE') {
     if (self) return fail(400, 'You cannot delete your own account');
-    await env.DB.batch(A.SQL.remove.map(s => env.DB.prepare(s).bind(id)));
+    // a Refer & Earn member's code stops working with the account (their records stay for the owner)
+    await env.DB.batch([...A.SQL.remove.map(s => env.DB.prepare(s).bind(id)), env.DB.prepare(RE.SQL.setActive).bind(id, 0)]);
     await kick(env, id, null, 'disabled');
     return json({ ok: true });
   }
@@ -832,7 +846,15 @@ async function validation(env, fresh) {
 // the chart's page data: the support email, and the published backtest result when there is one
 async function chartSite(env) {
   const v = await validation(env);
-  return { support: (await siteSettings(env)).support, ...(v ? { validation: v } : {}) };
+  return { support: (await siteSettings(env)).support, refer: (await referSettings(env)).on, ...(v ? { validation: v } : {}) };
+}
+// the Refer & Earn settings (refer.mjs), cached a minute per isolate like the site settings
+let referMem = null;
+async function referSettings(env, fresh) {
+  if (!fresh && referMem && Date.now() - referMem.at < 60000) return referMem.v;
+  const v = RE.parseSettings(await env.DB.prepare(SETTINGS_SQL.get).bind('refer').first('v'));
+  referMem = { at: Date.now(), v };
+  return v;
 }
 // the installable app's files and the landing page's pictures: public, cached
 async function publicFile(env, url, path) {
@@ -887,8 +909,9 @@ async function payCreate(request, env, url) {
   if (!pub.pay.enabled) return fail(404, 'Payments are not available right now');
   const plan = site.plans[Number.isInteger(b.plan) ? b.plan : -1];
   if (!plan || !plan.usd || !plan.days) return fail(400, 'Choose a plan');
+  // (a renewal paid in full from the Refer & Earn balance needs no network: checked below, once the part is known)
   const net = pub.pay.nets.includes(b.net) ? b.net : null;
-  if (!net) return fail(400, 'Choose a network');
+  if (!net && b.useBalance !== true) return fail(400, 'Choose a network');
   const kind = b.kind === 'renew' ? 'renew' : 'new', name = A.cleanUsername(b.username);
   if (!name) return fail(400, 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces)');
   if (kind === 'new') { const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp); }
@@ -898,7 +921,6 @@ async function payCreate(request, env, url) {
   if (hc) return hc;
   // the checks that cost nothing come before the password's hashing
   if ((await env.DB.prepare(Pay.SQL.pendingCount).first('n')) >= OPEN_MAX) return fail(503, 'Too many open orders right now. Try again in a few minutes.');
-  const since = t - 25 * 3600, taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, since).all()).results.map(r => r.amount));
   let pass = null;
   const user = await env.DB.prepare('SELECT id, expires, disabled, ref, trial FROM users WHERE username = ?1').bind(name).first();
   if (kind === 'new') {
@@ -912,7 +934,32 @@ async function payCreate(request, env, url) {
   // the plan's, less the partner's discount on an account's first payment (referral.mjs)
   const ref = await Ref.forOrder(env.DB, user, refCode);
   if (ref.error) return fail(400, ref.error, { field: 'ref' });
-  const usd = Ref.price(plan.usd, ref.disc);
+  const price = Ref.price(plan.usd, ref.disc), ready = t - RE.HOLD_HOURS * 3600;
+  // a signed-in member renewing their own account can pay from their Refer & Earn balance: all of the price when it
+  // covers it (applied at once, no USDT), or part of it (the rest in USDT). It is taken when the order is written.
+  let credit = 0, uid = null;
+  if (b.useBalance === true) {
+    if (kind !== 'renew') return fail(400, 'The referral balance pays for renewing your own account.', { field: 'balance' });
+    const w = await who(request, env, true);
+    if (!w.user || w.user.id !== user.id) return fail(401, 'Sign in to pay from your referral balance.', { field: 'balance' });
+    const mem = await env.DB.prepare(RE.SQL.member).bind(user.id).first();
+    if (!mem) return fail(400, 'Join Refer & Earn first: your balance is there.', { field: 'balance' });
+    if (!mem.active) return fail(403, 'Your Refer & Earn balance is on hold. Contact support.', { field: 'balance' });
+    credit = RE.creditFor(price, (await env.DB.prepare(RE.SQL.avail).bind(user.id, ready).first('c')) / 100);
+    if (!credit) return fail(400, 'Your referral balance is empty. A bonus can be used ' + RE.HOLD_HOURS + ' hours after the payment that earned it.', { field: 'balance' });
+    uid = user.id;
+    if (credit >= price) {
+      // paid in full from the balance: written as being applied (only if the balance still covers it), then applied
+      const id = A.randomToken(16);
+      const w2 = await env.DB.prepare(RE.SQL.creditOrder).bind(id, name, plan.name, plan.days, t, ip, credit, uid, ready).run();
+      if (!(w2.meta && w2.meta.changes === 1)) return fail(409, 'Your balance just changed. Reload the page and try again.', { field: 'balance' });
+      const r = await Pay.fulfilCredit(env.DB, A, await env.DB.prepare(Pay.SQL.get).bind(id).first(), t);
+      return json({ ok: true, id, paid: r.status === 'paid' });
+    }
+  }
+  if (!net) return fail(400, 'Choose a network for the rest of the price', { field: 'net' });
+  const since = t - 25 * 3600, taken = new Set((await env.DB.prepare(Pay.SQL.amounts).bind(net, since).all()).results.map(r => r.amount));
+  const usd = Math.round((price - credit) * 100) / 100;
   if (!Pay.pickAmount(usd, taken)) return fail(503, 'Try again in a few minutes');
   if (kind === 'new') pass = await A.hashPassword(b.password);
   let block = null;
@@ -927,8 +974,13 @@ async function payCreate(request, env, url) {
     const amount = Pay.pickAmount(usd, taken);
     if (!amount) break;
     const w = await env.DB.prepare(Pay.SQL.create).bind(id, kind, name, pass, String(b.contact || '').trim().slice(0, 100), plan.name, usd, plan.days, net,
-      site.pay[net], amount, block, t, ip, since, ref.ref, ref.pct, ref.disc || null).run();
+      site.pay[net], amount, block, t, ip, since, ref.ref, ref.pct, ref.disc || null, credit || null, uid, ready).run();
     if (w.meta && w.meta.changes === 1) return json({ ok: true, id });
+    // not written: the amount was just taken (try another), or the balance no longer covers its part
+    if (credit) {
+      const mem = await env.DB.prepare(RE.SQL.member).bind(uid).first(), left = await env.DB.prepare(RE.SQL.avail).bind(uid, ready).first('c');
+      if (!(mem && mem.active) || left < Math.round(credit * 100)) return fail(409, 'Your balance just changed. Reload the page and try again.', { field: 'balance' });
+    }
     taken.add(amount);
   }
   return fail(503, 'Too many orders at this moment. Try again in a minute.');
@@ -1024,6 +1076,13 @@ async function adminOrders(request, env, url) {
   }
   if (b.action === 'approve') {
     if (!['pending', 'expired', 'review'].includes(o.status)) return fail(409, 'Only an open, expired or review order can be approved');
+    // a renewal paid from a Refer & Earn balance that waited for the check: applied again (if the balance still covers it)
+    if (o.net === 'balance') {
+      const c = await env.DB.prepare(Pay.SQL.claimCredit).bind(o.id).run();
+      if (!(c.meta && c.meta.changes === 1)) return fail(409, 'This order is not waiting for a check (reload)');
+      const r = await Pay.fulfilCredit(env.DB, A, { ...o, status: 'paying' }, t);
+      return r.status === 'paid' ? json({ ok: true, order: r }) : fail(409, 'Could not complete: ' + (r.note || r.status));
+    }
     const n = Pay.NETS[o.net], units = o.received ? Pay.toUnits(o.received, n.decimals) : Pay.toUnits(o.amount, n.decimals);
     const r = await Pay.fulfil(env.DB, A, o, { txid: o.txid, units }, t, { approved: true });
     return r.status === 'paid' ? json({ ok: true, order: r }) : fail(409, 'Could not complete: ' + (r.note || r.status));
@@ -1086,6 +1145,128 @@ async function adminPartners(request, env, url) {
   return fail(400, 'Unknown action');
 }
 
+// ---------------------------------------------------------------- Refer & Earn (refer.mjs) ----------------
+// GET /api/refer: the program, and the signed-in account's membership (link, numbers, bonuses, withdrawals, what the
+// balance paid for). POST /api/refer/join { agree: true }: joins (a code made from the username). POST
+// /api/refer/withdraw { usd, net, address, password }: asks for a withdrawal. An account whose access ended may use all
+// three (it may still have a balance to withdraw or to renew with).
+async function referApi(request, env, ctx, url, me) {
+  const t = now(), path = url.pathname, m = request.method, rs = await referSettings(env, true), ready = t - RE.HOLD_HOURS * 3600;
+  const program = { on: rs.on, pct: rs.pct, min: rs.min, holdHours: RE.HOLD_HOURS };
+  if (path === '/api/refer' && m === 'GET') {
+    const r = await env.DB.prepare(RE.SQL.me).bind(me.id, ready).first();
+    if (!r) return json({ ok: true, program, member: null, canJoin: rs.on && me.role === 'user' });
+    const [bo, wd, sp] = await env.DB.batch([env.DB.prepare(RE.SQL.bonuses).bind(me.id), env.DB.prepare(RE.SQL.withdrawals).bind(me.id), env.DB.prepare(RE.SQL.spends).bind(me.id)]);
+    return json({ ok: true, program, link: siteUrl(env) + '/r/' + r.code, member: RE.summary(r, rs, t),
+      bonuses: bo.results.map(o => ({ who: RE.shortName(o.username), kind: o.kind, plan: o.plan, usd: o.usd, pct: o.ref_pct || 0,
+        bonus: Math.round(o.usd * (o.ref_pct || 0)) / 100, paidAt: o.paid_at, readyAt: o.paid_at + RE.HOLD_HOURS * 3600 })),
+      withdrawals: wd.results, spends: sp.results.map(o => ({ plan: o.plan, credit: o.credit, status: o.status, at: o.created })) });
+  }
+  if (m !== 'POST') return fail(404, 'Not found');
+  if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
+  const b = await readJson(request, 1024);
+  if (path === '/api/refer/join') {
+    if (me.role !== 'user') return fail(403, 'Admin accounts cannot join Refer & Earn');
+    if (await env.DB.prepare(RE.SQL.member).bind(me.id).first()) return json({ ok: true });
+    if (!rs.on) return fail(403, 'Refer & Earn is paused. Try again later.');
+    if (b.agree !== true) return fail(400, 'Tick the box to agree to the Refer & Earn terms.', { field: 'agree' });
+    // the code from the username; when taken (another member or a partner), the same with a number
+    for (let k = 0; k < 6; k++) {
+      const code = RE.codeFor(me.username, k ? (k < 3 ? 10 + Math.floor(Math.random() * 90) : 100 + Math.floor(Math.random() * 9900)) : 0);
+      if (await env.DB.prepare(RE.SQL.codeTaken).bind(code).first()) continue;
+      try { await env.DB.prepare(RE.SQL.join).bind(code, me.username, rs.pct, t, me.id).run(); return json({ ok: true, code }); }
+      catch (e) {
+        if (!/UNIQUE|PRIMARY KEY|constraint/i.test(String(e && e.message))) throw e;
+        if (await env.DB.prepare(RE.SQL.member).bind(me.id).first()) return json({ ok: true });   // joined a moment ago
+      }
+    }
+    return fail(503, 'Could not make your code. Try again.');
+  }
+  if (path === '/api/refer/withdraw') {
+    const mem = await env.DB.prepare(RE.SQL.member).bind(me.id).first();
+    if (!mem) return fail(400, 'Join Refer & Earn first.');
+    if (!mem.active) return fail(403, 'Your Refer & Earn balance is on hold. Contact support.');
+    const amt = RE.cleanAmount(b.usd), net = b.net === 'trc20' || b.net === 'bep20' ? b.net : null, addr = String(b.address == null ? '' : b.address).trim();
+    if (amt == null || amt < rs.min) return fail(400, 'The least you can withdraw is ' + rs.min + ' USDT.', { field: 'usd' });
+    if (!net) return fail(400, 'Choose the network of your USDT address.', { field: 'net' });
+    if (!Pay.validAddress(net, addr) || (net === 'trc20' && !(await Pay.tronChecksumOk(addr)))) {
+      return fail(400, net === 'trc20' ? 'That is not a Tron (TRC20) address: it starts with T and has 34 characters. Copy it from your wallet.'
+        : 'That is not a BEP20 address: it starts with 0x and has 42 characters. Copy it from your wallet.', { field: 'address' });
+    }
+    // the account's password again: a session left open on someone else's device cannot send the money away
+    const pc = await passwordAgain(env, request, me, b.password, 'wrong password (withdrawal)');
+    if (pc) return pc;
+    const w = await env.DB.prepare(RE.SQL.withdraw).bind(me.id, amt, net, addr, t, ready).run();
+    if (!(w.meta && w.meta.changes === 1)) {
+      const waiting = await env.DB.prepare("SELECT 1 FROM withdrawals WHERE user_id = ?1 AND status = 'pending'").bind(me.id).first();
+      return fail(409, waiting ? 'You already have a withdrawal waiting. You can ask again once it is paid.' : 'Your available balance is less than that.', { field: 'usd' });
+    }
+    ctx.waitUntil(notify(env, Mail.withdrawalNotice({ username: me.username, code: mem.code, usd: amt, net, address: addr }, siteUrl(env))));
+    return json({ ok: true });
+  }
+  return fail(404, 'Not found');
+}
+// the signed-in account's password typed again (wrong ones count toward the lock, like at sign-in): null when right
+async function passwordAgain(env, request, me, pw, why) {
+  const { ip, ua } = client(request), t = now(), row = await env.DB.prepare(A.SQL.passCheck).bind(me.id).first();
+  if (!row) return fail(401, A.REASONS['logged-out'], { reason: 'logged-out' });
+  if (row.locked_until && row.locked_until > t) return fail(429, `Too many wrong passwords. Try again in ${Math.ceil((row.locked_until - t) / 60)} min.`, { field: 'password' });
+  if (typeof pw === 'string' && pw && pw.length <= 128 && await A.verifyPassword(pw, row.pass)) {
+    if (row.fails) await env.DB.prepare(A.SQL.passOk).bind(me.id).run();
+    return null;
+  }
+  const fails = (row.fails || 0) + 1, lock = fails >= A.MAX_FAILS;
+  await env.DB.batch([env.DB.prepare(A.SQL.failed).bind(me.id, lock ? 0 : fails, lock ? t + A.LOCK_MINUTES * 60 : null),
+    env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 0, why)]);
+  return fail(lock ? 429 : 403, lock ? `Too many wrong passwords. Try again in ${A.LOCK_MINUTES} min.` : 'Your password is not right.', { field: 'password' });
+}
+// GET /api/admin/refer: the settings, every member with their numbers, and the withdrawal requests (waiting first).
+// POST /api/admin/refer { on, pct, min }: the settings (a new bonus rate counts from the next order).
+// POST /api/admin/refer/withdrawals/<id> { action: 'paid' | 'reject', note }: after sending the USDT (note: the
+// transaction), or with the reason the member sees. GET /api/admin/refer/members/<account id>: a member's bonuses
+// (with the orders), withdrawals and what the balance paid; POST { action: 'active', active } switches them on or off,
+// { action: 'unbonus', order } takes back the bonus of one order (a refund, a payment found wrong).
+async function adminRefer(request, env, url) {
+  const t = now(), path = url.pathname, m = request.method, ready = t - RE.HOLD_HOURS * 3600;
+  if (path === '/api/admin/refer') {
+    if (m === 'GET') {
+      const [mm, rq] = await env.DB.batch([env.DB.prepare(RE.SQL.list).bind(ready), env.DB.prepare(RE.SQL.requests)]);
+      return json({ ok: true, settings: await referSettings(env, true), holdHours: RE.HOLD_HOURS, link: siteUrl(env) + '/r/', members: mm.results.map(RE.memberRow), requests: rq.results });
+    }
+    if (m !== 'POST') return fail(404, 'Not found');
+    const c = RE.cleanSettings(await readJson(request, 512));
+    if (c.error) return fail(400, c.error);
+    const before = await referSettings(env, true);
+    await env.DB.batch([env.DB.prepare(SETTINGS_SQL.put).bind('refer', JSON.stringify(c.value)), ...(c.value.pct !== before.pct ? [env.DB.prepare(RE.SQL.setPct).bind(c.value.pct)] : [])]);
+    referMem = null;
+    return json({ ok: true, settings: c.value });
+  }
+  const mw = /^\/api\/admin\/refer\/withdrawals\/(\d{1,12})$/.exec(path);
+  if (mw && m === 'POST') {
+    const b = await readJson(request, 1024), note = String(b.note == null ? '' : b.note).trim().slice(0, 300);
+    if (b.action !== 'paid' && b.action !== 'reject') return fail(400, 'Unknown action');
+    if (b.action === 'reject' && !note) return fail(400, 'Write the reason: the member sees it.');
+    const r = await env.DB.prepare(b.action === 'paid' ? RE.SQL.markPaid : RE.SQL.reject).bind(+mw[1], t, note).run();
+    return r.meta && r.meta.changes === 1 ? json({ ok: true }) : fail(409, 'Only a waiting withdrawal can be marked (reload the page)');
+  }
+  const mm = /^\/api\/admin\/refer\/members\/(\d{1,12})$/.exec(path);
+  if (!mm) return fail(404, 'Not found');
+  const id = +mm[1], mem = await env.DB.prepare(RE.SQL.member).bind(id).first();
+  if (!mem) return fail(404, 'No such member');
+  if (m === 'GET') {
+    const [bo, wd, sp] = await env.DB.batch([env.DB.prepare(RE.SQL.bonuses).bind(id), env.DB.prepare(RE.SQL.withdrawals).bind(id), env.DB.prepare(RE.SQL.spends).bind(id)]);
+    return json({ ok: true, member: { ...mem, active: !!mem.active }, holdHours: RE.HOLD_HOURS, bonuses: bo.results, withdrawals: wd.results, spends: sp.results });
+  }
+  if (m !== 'POST') return fail(404, 'Not found');
+  const b = await readJson(request, 512);
+  if (b.action === 'active') { await env.DB.prepare(RE.SQL.setActive).bind(id, b.active === false ? 0 : 1).run(); return json({ ok: true }); }
+  if (b.action === 'unbonus') {
+    const r = await env.DB.prepare(RE.SQL.unbonus).bind(String(b.order == null ? '' : b.order), id).run();
+    return r.meta && r.meta.changes === 1 ? json({ ok: true }) : fail(404, 'No such order of this member');
+  }
+  return fail(400, 'Unknown action');
+}
+
 // ---------------------------------------------------------------- router -----------------------------------
 async function route(request, env, ctx) {
   const url = new URL(request.url), path = url.pathname, m = request.method, get = m === 'GET' || m === 'HEAD';
@@ -1112,6 +1293,11 @@ async function route(request, env, ctx) {
     const po = /^\/api\/pay\/order\/([A-Za-z0-9_-]{22})(\/txid)?$/.exec(path);
     if (po && !po[2] && m === 'GET') return payStatus(env, ctx, po[1]);
     if (po && po[2] && m === 'POST') return payTxid(request, env, ctx, url, po[1]);
+    // Refer & Earn: also for an account whose access ended (its balance may renew it)
+    if (path === '/api/refer' || path.startsWith('/api/refer/')) {
+      const wr = await who(request, env, true);
+      return wr.user ? referApi(request, env, ctx, url, wr.user) : fail(401, A.REASONS[wr.reason], { reason: wr.reason });
+    }
     const w = await who(request, env);
     if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user), now: now() }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
@@ -1125,6 +1311,7 @@ async function route(request, env, ctx) {
     if (path.startsWith('/api/admin/tickets')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminTickets(request, env, url)) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/orders')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminOrders(request, env, url)) : fail(403, 'Admins only');
     if (path.startsWith('/api/admin/partners')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminPartners(request, env, url)) : fail(403, 'Admins only');
+    if (path.startsWith('/api/admin/refer')) return isAdmin ? (m !== 'GET' && !sameOrigin(request, url) ? fail(403, 'Wrong origin') : adminRefer(request, env, url)) : fail(403, 'Admins only');
     if (path === '/api/admin/brief' && m === 'POST') {
       if (!isAdmin) return fail(403, 'Admins only');
       if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
@@ -1168,13 +1355,26 @@ async function sitePage(request, env, url, path, m) {
   if (path === '/performance') return new Response(null, { status: 301, headers: { location: '/', 'cache-control': 'public, max-age=86400' } });
   // the USDT checkout (public; a signed-in customer renews their own account)
   if (path === '/pay' || /^\/pay\/[A-Za-z0-9_-]{22}$/.test(path)) {
-    const w = await who(request, env), metas = { 'aurum-site': { ...publicSite(await siteSettings(env)), turnstile: turnstileKey(env) } };
-    if (w.user) metas['aurum-account'] = account(w.user);
+    // (an account whose access ended is signed in here too: it renews, from its Refer & Earn balance if it has one)
+    const w = await who(request, env, true), metas = { 'aurum-site': { ...publicSite(await siteSettings(env)), turnstile: turnstileKey(env) } };
+    if (w.user) {
+      metas['aurum-account'] = account(w.user);
+      const mem = await env.DB.prepare(RE.SQL.member).bind(w.user.id).first();
+      if (mem) metas['aurum-wallet'] = { code: mem.code, active: !!mem.active,
+        available: Math.max(0, await env.DB.prepare(RE.SQL.avail).bind(w.user.id, now() - RE.HOLD_HOURS * 3600).first('c')) / 100 };
+    }
     // the partner whose link the visitor followed: the code filled in on the form (they can change or clear it) and
-    // the discount it gives on a first payment
+    // the discount it gives on a first payment (never the signed-in member's own code)
     const ref = await activePartner(env, url.searchParams.get('ref')) || await activePartner(env, Ref.fromCookie(request.headers.get('cookie')));
-    if (ref) metas['aurum-ref'] = { code: ref.code, discount: ref.discount || 0 };
+    if (ref && !(w.user && ref.user_id === w.user.id)) metas['aurum-ref'] = { code: ref.code, discount: ref.discount || 0 };
     return page(env, request, url, 'pay.html', metas);
+  }
+  // Refer & Earn: what it is (for anyone), and the signed-in customer's link, bonuses, balance and withdrawals
+  if (path === '/refer') {
+    const w = await who(request, env, true), rs = await referSettings(env), site = await siteSettings(env);
+    const metas = { 'aurum-site': { support: site.support, pay: publicSite(site).pay, refer: { on: rs.on, pct: rs.pct, min: rs.min, holdHours: RE.HOLD_HOURS } } };
+    if (w.user) metas['aurum-account'] = account(w.user);
+    return page(env, request, url, 'refer.html', metas);
   }
   // the visitor's own free trial (a signed-in visitor goes to the chart)
   if (path === '/trial') {
@@ -1200,7 +1400,7 @@ async function sitePage(request, env, url, path, m) {
   if (path === '/manifest.webmanifest' || path === '/sw.js' || /^\/icons\/[a-z0-9-]{1,40}\.png$/.test(path) || /^\/img\/[a-z0-9-]{1,40}\.(jpg|png|webp)$/.test(path)) return publicFile(env, url, path);
   if (path === '/login') {
     const w = await who(request, env);
-    if (w.user) return redirect(url.searchParams.get('next') === '/admin' && w.user.role === 'admin' ? '/admin' : '/');
+    if (w.user) return redirect(url.searchParams.get('next') === '/admin' && w.user.role === 'admin' ? '/admin' : url.searchParams.get('next') === '/refer' ? '/refer' : '/');
     // the support email for "Forgot password?"
     return page(env, request, url, 'login.html', { 'aurum-site': { support: (await siteSettings(env)).support } });
   }

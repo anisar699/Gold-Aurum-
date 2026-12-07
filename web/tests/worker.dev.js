@@ -20,6 +20,9 @@
 //  - a visitor's own free trial: Turnstile, email, one per network a day, signed in at once
 //  - Help & Support: the page, the public status, the contact form, the admin's inbox, the legal page
 //  - an admin's sign-in code by email; alerts (payment address changed, new admin); the sales dashboard; the watchdog
+//  - partners (codes, links, discount, earnings); Refer & Earn: joining, the own-code refusal, the bonus counted once
+//    the payment is confirmed and held 24 hours, withdrawal checks, the checkout's balance option, the admin's settings
+//    and member tools, and the renewal-only session of an expired account
 //  - push alerts: a device subscribes with its armed alerts, the minute's cron run finds the level reached in a fresh
 //    minute candle and posts an encrypted, VAPID-signed message to a stand-in push service; the device decrypts it;
 //    a subscription stops when the account signs in elsewhere
@@ -633,6 +636,94 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       ok('an inactive partner\'s link sets no cookie and their code is refused at checkout', pedit.json.ok && !rOff.headers.get('set-cookie') && oOff.status === 400 && oOff.json.field === 'ref',
         { pedit: pedit.json, oOff: oOff.json });
       ok('the admin page has the Partners panel', /id="partnersCard"/.test((await get('/admin', A)).text));
+    }
+    // ---- Refer & Earn: members, the bonus on hold, withdrawals, the owner's tools (refer.mjs) ----
+    {
+      const IP = { 'cf-connecting-ip': '10.20.30.41' };
+      const mu = await post('/api/admin/users', { username: 'mem1', password: 'mem1-password-1', expires: now() + 30 * 86400 }, A);
+      const M = (await post('/api/login', { username: 'mem1', password: 'mem1-password-1' })).cookie;
+      const r0 = await get('/api/refer'), r1 = await get('/api/refer', M);
+      ok('Refer & Earn: signed out it asks to sign in; a customer sees the program (20%, 20 USDT, 24 hours) and can join',
+        r0.status === 401 && r1.json.ok && r1.json.member === null && r1.json.canJoin === true &&
+        JSON.stringify(r1.json.program) === '{"on":true,"pct":20,"min":20,"holdHours":24}', { r0: r0.status, r1: r1.json });
+      const jNo = await post('/api/refer/join', {}, M), jEvil = await post('/api/refer/join', { agree: true }, M, { origin: 'https://evil.example' });
+      const jOk = await post('/api/refer/join', { agree: true }, M), jAgain = await post('/api/refer/join', { agree: true }, M), jAdmin = await post('/api/refer/join', { agree: true }, A);
+      const r2 = (await get('/api/refer', M)).json;
+      ok('joining needs the terms ticked and this site; the code is the username; joining twice keeps it; an admin cannot join',
+        jNo.status === 400 && jNo.json.field === 'agree' && jEvil.status === 403 && jOk.json.ok && jOk.json.code === 'MEM1' && jAgain.json.ok && jAdmin.status === 403 &&
+        r2.member && r2.member.code === 'MEM1' && r2.member.available === 0 && /\/r\/MEM1$/.test(r2.link), { jNo: jNo.json, jOk: jOk.json, jAdmin: jAdmin.status, r2 });
+      // the member's own code on their own account is refused; a new customer's account with it is the member's, at the full price
+      const order = (body, cookie) => post('/api/pay/order', { plan: 0, turnstile: 'good-token', net: 'trc20', ...body }, cookie, IP);
+      const own = await order({ kind: 'renew', username: 'mem1', ref: 'MEM1' }, M);
+      const rl = await get('/r/mem1'), pm = (await get('/pay', M)).text, pc = (await get('/pay', 'aurum_ref=MEM1')).text;
+      const bo = await order({ kind: 'new', username: 'membuyer', password: 'membuyer-pass', ref: 'mem1' });
+      const bos = bo.json.ok ? (await get('/api/pay/order/' + bo.json.id)).json.order : null;
+      ok('a member\'s own code is refused on their own account; their link works for others; the checkout never fills in a member\'s own code; a new customer pays the full price (no discount)',
+        own.status === 400 && own.json.field === 'ref' && /your own referral code/.test(own.json.error) && /^aurum_ref=MEM1;/.test(rl.headers.get('set-cookie') || '') &&
+        !/name="aurum-ref"/.test(pm) && /name="aurum-wallet" content="\{&quot;code&quot;:&quot;MEM1&quot;,&quot;active&quot;:true,&quot;available&quot;:0\}"/.test(pm) &&
+        /name="aurum-ref" content="\{&quot;code&quot;:&quot;MEM1&quot;,&quot;discount&quot;:0\}"/.test(pc) && bo.json.ok && bos && bos.usd === 10 && !('discount' in bos),
+        { own: own.json, bo: bo.json, bos });
+      // nothing is earned before the payment is confirmed
+      const r3 = (await get('/api/refer', M)).json;
+      payTron(tronUnits(bos.amount), '7e'.repeat(32));
+      const bpaid = await post('/api/pay/order/' + bo.json.id + '/txid', { txid: '7e'.repeat(32) }, null, IP);
+      const r4 = (await get('/api/refer', M)).json;
+      ok('the bonus (20% of the 10 USDT) counts once the payment is confirmed, and is on hold for 24 hours; the customer\'s name is shortened',
+        r3.member.held === 0 && r3.member.orders === 0 && bpaid.json.ok && bpaid.json.order.status === 'paid' && r4.member.held === 2 && r4.member.available === 0 &&
+        r4.member.orders === 1 && r4.member.joined === 1 && r4.bonuses.length === 1 && r4.bonuses[0].who === 'mem*****' && r4.bonuses[0].bonus === 2 &&
+        r4.bonuses[0].readyAt === r4.bonuses[0].paidAt + 86400 && !JSON.stringify(r4).includes('membuyer'), { r3: r3.member, r4 });
+      // withdrawals: the minimum, the network, a real address, the password, then the balance
+      const W = body => post('/api/refer/withdraw', { usd: 20, net: 'trc20', address: TRON, password: 'mem1-password-1', ...body }, M);
+      const wMin = await W({ usd: 5 }), wNet = await W({ net: 'erc20' }), wAddr = await W({ address: 'T' + 'x'.repeat(33) }), wPass = await W({ password: 'wrong-one' });
+      const wBal = await W({}), wEvil = await post('/api/refer/withdraw', { usd: 20, net: 'trc20', address: TRON, password: 'mem1-password-1' }, M, { origin: 'https://evil.example' });
+      ok('a withdrawal below the minimum, without a network, to a wrong address, with a wrong password, above the balance or from another site is refused, each with its reason',
+        wMin.status === 400 && wMin.json.field === 'usd' && wNet.status === 400 && wNet.json.field === 'net' && wAddr.status === 400 && wAddr.json.field === 'address' &&
+        wPass.status === 403 && wPass.json.field === 'password' && wBal.status === 409 && /less than that/.test(wBal.json.error) && wEvil.status === 403,
+        { wMin: wMin.json, wNet: wNet.json, wAddr: wAddr.json, wPass: wPass.json, wBal: wBal.json });
+      // the balance at the checkout: the bonus on hold cannot pay yet; only for the member's own renewal, signed in
+      const ubHeld = await order({ kind: 'renew', username: 'mem1', useBalance: true, net: undefined }, M);
+      const ubOut = await order({ kind: 'renew', username: 'mem1', useBalance: true }), ubNew = await order({ kind: 'new', username: 'memnew', password: 'memnew-pass-1', useBalance: true }, M);
+      const ubOther = await order({ kind: 'renew', username: 'membuyer', useBalance: true }, M);
+      ok('the checkout\'s balance option: a bonus on hold cannot pay yet; signed out, for a new account or for another account it is refused',
+        ubHeld.status === 400 && ubHeld.json.field === 'balance' && /24 hours/.test(ubHeld.json.error) && ubOut.status === 401 && ubNew.status === 400 && ubOther.status === 401,
+        { ubHeld: ubHeld.json, ubOut: ubOut.json, ubNew: ubNew.json, ubOther: ubOther.json });
+      // the owner's view
+      const ad = (await get('/api/admin/refer', A)).json, am = ad.members && ad.members.find(x => x.code === 'MEM1');
+      ok('the admin sees the settings and each member\'s numbers; a customer cannot', ad.ok && JSON.stringify(ad.settings) === '{"on":true,"pct":20,"min":20}' && ad.holdHours === 24 &&
+        am && am.username === 'mem1' && am.joined === 1 && am.orders === 1 && am.earned === 2 && am.held === 2 && am.available === 0 && Array.isArray(ad.requests) &&
+        (await get('/api/admin/refer', M)).status === 403 && /id="referCard"/.test((await get('/admin', A)).text), { ad });
+      const sBad = await post('/api/admin/refer', { on: true, pct: 80, min: 20 }, A), sEvil = await post('/api/admin/refer', { on: true, pct: 25, min: 30 }, A, { origin: 'https://evil.example' });
+      const sOk = await post('/api/admin/refer', { on: true, pct: 25, min: 30 }, A), r5 = (await get('/api/refer', M)).json;
+      const sOff = await post('/api/admin/refer', { on: false, pct: 25, min: 30 }, A), jOff = await post('/api/refer/join', { agree: true }, trOk.cookie);
+      const pageOff = (await get('/', trOk.cookie)).text;
+      await post('/api/admin/refer', { on: true, pct: 20, min: 20 }, A);
+      ok('the admin changes the bonus and the minimum (a bonus above 50% or another site is refused); members see them; switched off, nobody new can join',
+        sBad.status === 400 && sEvil.status === 403 && sOk.json.ok && r5.program.pct === 25 && r5.program.min === 30 && r5.member.pct === 25 && sOff.json.ok && jOff.status === 403 &&
+        /&quot;refer&quot;:false/.test(pageOff), { sBad: sBad.json, sOk: sOk.json, r5: r5.program, jOff: jOff.json });
+      // a member on hold: their code is refused and nothing can be withdrawn; on again, it works
+      const md = (await get('/api/admin/refer/members/' + mu.json.id, A)).json;
+      const hold = await post('/api/admin/refer/members/' + mu.json.id, { action: 'active', active: false }, A);
+      const offCode = await order({ kind: 'new', username: 'membuyer2', password: 'membuyer2-pass', ref: 'MEM1' }), offW = await W({});
+      const offMe = (await get('/api/refer', M)).json.member;
+      await post('/api/admin/refer/members/' + mu.json.id, { action: 'active', active: true }, A);
+      const unb = await post('/api/admin/refer/members/' + mu.json.id, { action: 'unbonus', order: bo.json.id }, A), unbBad = await post('/api/admin/refer/members/' + mu.json.id, { action: 'unbonus', order: 'nope' }, A);
+      const r6 = (await get('/api/refer', M)).json;
+      ok('the admin puts a member on hold (the code refused, the balance frozen), back on; takes back a bonus (only of their own referrals)',
+        md.ok && md.bonuses.length === 1 && md.bonuses[0].username === 'membuyer' && hold.json.ok && offCode.status === 400 && offCode.json.field === 'ref' && offW.status === 403 && offMe.active === false &&
+        unb.json.ok && unbBad.status === 404 && r6.member.held === 0 && r6.member.earned === 0 && r6.member.active === true && (await get('/api/admin/refer/members/999999', A)).status === 404,
+        { md, offCode: offCode.json, offW: offW.json, unb: unb.json, r6: r6.member });
+      // an account whose access ended keeps a session for renewing: its Refer & Earn page and the checkout work, the chart does not
+      await post('/api/admin/users/' + mu.json.id, { expires: now() - 5 }, A);
+      const ex = await post('/api/login', { username: 'mem1', password: 'mem1-password-1' });
+      const E = ex.cookie, eRefer = await get('/api/refer', E), eSess = await get('/api/session', E), ePay = await get('/pay', E), ePage = await get('/refer', E), eHist = await get('/api/history?tf=15m', E);
+      ok('an expired account is told why and gets a renewal-only session: Refer & Earn and the checkout work, the chart and its data do not',
+        ex.status === 403 && ex.json.reason === 'expired' && ex.json.renew === true && /^aurum_session=/.test(E) && eRefer.status === 200 && eRefer.json.member.code === 'MEM1' &&
+        eSess.status === 401 && ePay.status === 200 && /name="aurum-wallet"/.test(ePay.text) && ePage.status === 200 && /name="aurum-account"/.test(ePage.text) && eHist.status === 401,
+        { ex: ex.json, E, eRefer: eRefer.status, eSess: eSess.status, eHist: eHist.status });
+      const pOut = await get('/refer');
+      ok('the Refer & Earn page is public (it explains the program) and has no account when signed out', pOut.status === 200 && /Refer &amp; Earn/.test(pOut.text) && !/name="aurum-account"/.test(pOut.text) &&
+        /&quot;pct&quot;:20/.test(pOut.text));
+      await post('/api/logout', {}, E);
     }
     const na = await post('/api/admin/users', { username: 'admin2', password: 'admin2-password', role: 'admin', expires: now() + 86400 }, A);
     const naMail = await findMail(/^New admin account: admin2$/);

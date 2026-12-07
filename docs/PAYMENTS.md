@@ -5,6 +5,7 @@ the account (or extends it) on its own. It runs on the Cloudflare Workers Free p
 API keys.
 
 Partners who bring customers (referral codes, their share of each payment, payouts): see `REFERRALS.md`.
+Customers who refer others and pay renewals from their bonus balance: see `REFER_AND_EARN.md`.
 
 ## Admin guide (Roman Urdu)
 

@@ -140,7 +140,7 @@ input:focus-visible { outline: none; }
   };
   function say(el, text, kind) { el.textContent = text; el.className = 'msg ' + (kind || 'err'); el.hidden = !text; }
   // only our own pages are valid places to go back to
-  var next = q.get('next') === '/admin' ? '/admin' : '/';
+  var next = q.get('next') === '/admin' || q.get('next') === '/refer' ? q.get('next') : '/';
 
   Array.prototype.forEach.call(document.querySelectorAll('.show'), function (b) {
     b.addEventListener('click', function () {
@@ -173,10 +173,16 @@ input:focus-visible { outline: none; }
       if (j && j.ok) { location.replace(next); return; }
       if (j && j.code && j.challenge) { askCode(j); return; }
       $('go').disabled = false; $('go').textContent = 'Sign in';
+      // an expired account is signed in for renewing only (the checkout, and Refer & Earn with its balance)
+      if (j && j.reason === 'expired' && j.renew && next === '/refer') { location.replace('/refer'); return; }
       say($('msg'), (j && j.error) || 'Could not sign in.');
       if (j && j.reason === 'expired') {
-        var a = document.createElement('a'); a.href = '/pay?renew=1&u=' + encodeURIComponent(u); a.textContent = 'Renew with USDT';
+        var a = document.createElement('a'); a.href = j.renew ? '/pay?renew=1' : '/pay?renew=1&u=' + encodeURIComponent(u); a.textContent = 'Renew with USDT';
         $('msg').appendChild(document.createTextNode(' ')); $('msg').appendChild(a);
+        if (j.renew) {
+          var b = document.createElement('a'); b.href = '/refer'; b.textContent = 'your Refer & Earn balance';
+          $('msg').appendChild(document.createTextNode(' (or use ')); $('msg').appendChild(b); $('msg').appendChild(document.createTextNode(')'));
+        }
       }
       $('pass').value = ''; $('pass').focus();
     });

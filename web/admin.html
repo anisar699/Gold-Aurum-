@@ -104,7 +104,7 @@ td .note, td .sub { color: var(--muted); font-size: 12px; margin-top: 2px; overf
 .planed .row input { min-width: 0; }
 .planed textarea { min-height: 70px; }
 .paybox { border-top: 1px solid var(--line); margin: 6px 0 14px; padding-top: 14px; }
-#ordersCard, #backupCard, #inboxCard, #partnersCard { margin-top: 18px; }
+#ordersCard, #backupCard, #inboxCard, #partnersCard, #referCard { margin-top: 18px; }
 .radd { display: grid; grid-template-columns: 130px minmax(0, 1fr) 110px 140px minmax(0, 1fr) auto; gap: 10px; align-items: end; margin: 0 0 16px; }
 .radd label { margin: 0; }
 #rCode { text-transform: uppercase; }
@@ -114,6 +114,13 @@ tr.off td { opacity: .6; }
 .plist { max-height: 240px; overflow: auto; font-size: 12.5px; }
 .plist > div { display: grid; grid-template-columns: 96px 150px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
 .plist .sub { color: var(--muted); overflow-wrap: anywhere; }
+td .addr { overflow-wrap: anywhere; font-size: 12px; margin-bottom: 4px; }
+.eset { display: grid; grid-template-columns: minmax(0, 1fr) 120px 170px auto; gap: 10px; align-items: end; margin: 0 0 16px; }
+.eset label { margin: 0; }
+.eset .check { margin: 0 0 9px; }
+.st.rejected { color: #ffb3b1; border-color: rgba(239,83,80,.45); background: rgba(239,83,80,.08); }
+#referCard h3 { font-size: 14px; margin: 18px 0 8px; color: var(--sub); }
+@media (max-width: 760px) { .eset { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .eset .check { grid-column: 1 / 3; margin: 0; } .eset button { grid-column: 1 / 3; } }
 @media (max-width: 760px) { .radd { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .plist > div { grid-template-columns: 90px minmax(0, 1fr) auto; } .plist > div > .sub { grid-column: 1 / 3; } }
 #salesCard { margin-bottom: 18px; }
 .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
@@ -340,6 +347,28 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     </table>
   </section>
 
+  <section class="card" id="referCard">
+    <h2>Refer &amp; Earn <span class="badge" id="eNew" hidden title="Withdrawals waiting"></span></h2>
+    <p class="hint" style="margin:0 0 12px">Customers join from their own account (the <b>Refer &amp; Earn</b> page) and get a link and a code. When someone they bring pays in USDT, they earn the bonus % of that payment: it waits <b>24 hours</b> (on hold), then it is in their balance. They can renew their own account with it, or ask for a withdrawal from the minimum. <b>You send withdrawals yourself</b>: send the USDT, then press <b>Mark paid</b> with the transaction ID. Their own code never works on their own account, and their code gives no discount.</p>
+    <p class="msg" id="emsg" role="alert" hidden></p>
+    <form class="eset" id="eSet" novalidate>
+      <label class="check"><input id="eOn" type="checkbox"> Open: new members can join. (Off: nobody new can join; members keep their codes and balances.)</label>
+      <label><span>Bonus %</span><input id="ePct" type="number" min="1" max="50" step="0.5"></label>
+      <label><span>Minimum withdrawal (USDT)</span><input id="eMin" type="number" min="1" max="10000" step="1"></label>
+      <button class="btn gold" id="eGo" type="submit">Save</button>
+    </form>
+    <h3>Withdrawal requests</h3>
+    <table>
+      <thead><tr><th>Asked</th><th>Member</th><th>Amount</th><th>Send to</th><th>Status</th><th></th></tr></thead>
+      <tbody id="wRows"></tbody>
+    </table>
+    <h3>Members</h3>
+    <table>
+      <thead><tr><th>Member</th><th>Brought</th><th>Earned</th><th>Used on renewals</th><th>Withdrawn</th><th>Balance</th><th></th></tr></thead>
+      <tbody id="mRows"></tbody>
+    </table>
+  </section>
+
   <section class="card" id="backupCard">
     <h2>Backup</h2>
     <p class="hint" style="margin:0 0 12px">Download the accounts and the USDT orders as spreadsheets (CSV: they open in Excel or Google Sheets). Keep a copy every week. Passwords are not in them.</p>
@@ -349,6 +378,19 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     </div>
   </section>
 </div>
+
+<dialog id="eDlg" aria-labelledby="eTitle">
+  <div class="dhead"><h3 id="eTitle"></h3><span id="eState"></span><button class="btn sm x" id="eClose" type="button">Close</button></div>
+  <div class="dbody">
+    <p class="msg" id="edmsg" role="alert" hidden></p>
+    <p class="hint" style="margin:0 0 12px">Their link: <span class="mono" id="eLink"></span> <button class="btn sm" id="edCopy" type="button">Copy</button></p>
+    <p class="hint" id="eNums" style="margin:0 0 12px"></p>
+    <div class="row" style="flex-wrap:wrap;align-items:center"><button class="btn" id="edHold" type="button"></button><span class="hint" id="edHoldHint"></span></div>
+    <div class="sect"><span class="lbl">Bonuses (paid orders of the people they brought)</span><div class="plist" id="edBonuses"></div></div>
+    <div class="sect"><span class="lbl">Withdrawals</span><div class="plist" id="edWithdrawals"></div></div>
+    <div class="sect"><span class="lbl">Renewals paid from the balance</span><div class="plist" id="edSpends"></div></div>
+  </div>
+</dialog>
 
 <dialog id="rDlg" aria-labelledby="rTitle">
   <div class="dhead"><h3 id="rTitle"></h3><button class="btn sm x" id="rClose" type="button">Close</button></div>
@@ -793,7 +835,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
           h('td', { 'data-k': 'Time' }, [h('div', { text: fmtTime(o.created) }), h('div', { cls: 'sub', text: ago(o.created) })]),
           h('td', { 'data-k': 'Account' }, [h('div', { cls: 'u', text: o.username }), h('div', { cls: 'sub', text: (o.kind === 'new' ? 'new account' : 'renewal') + (o.contact ? ' · ' + o.contact : '') + (o.ref ? ' · partner ' + o.ref + (o.ref_disc ? ' (' + o.ref_disc + '% off)' : '') : '') })]),
           h('td', { 'data-k': 'Plan' }, [h('div', { text: o.plan }), h('div', { cls: 'sub', text: o.days + ' days' })]),
-          h('td', { 'data-k': 'Amount' }, [h('div', { cls: 'mono', text: o.amount + ' USDT' }), h('div', { cls: 'sub', text: (o.net === 'trc20' ? 'TRC20' : 'BEP20') + (o.received && o.received !== o.amount ? ' · received ' + o.received : '') })]),
+          h('td', { 'data-k': 'Amount' }, [h('div', { cls: 'mono', text: o.net === 'balance' ? cents(o.credit) : o.amount + ' USDT' }), h('div', { cls: 'sub', text: (o.net === 'balance' ? 'Refer & Earn balance' : (o.net === 'trc20' ? 'TRC20' : 'BEP20') + (o.credit > 0 ? ' · plus ' + cents(o.credit) + ' from the balance' : '')) + (o.net !== 'balance' && o.received && o.received !== o.amount ? ' · received ' + o.received : '') })]),
           h('td', { 'data-k': 'Status' }, [h('span', { cls: 'st ' + o.status, text: OLBL[o.status] || o.status }), o.note ? h('div', { cls: 'sub', text: o.note }) : null,
             o.access_to ? h('div', { cls: 'sub', text: 'access until ' + fmtDate(o.access_to) }) : null]),
           h('td', null, [h('div', { cls: 'acts' }, acts)])
@@ -942,9 +984,165 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     });
   });
 
+  // ---- Refer & Earn (worker/refer.mjs) ----
+  var ES = { members: [], link: '', settings: null, hold: 24, cur: null, edited: false, now: Date.now() / 1000 };
+  var WLBL = { pending: 'Waiting', paid: 'Paid', rejected: 'Rejected' };
+  function netName(n) { return n === 'trc20' ? 'TRC20 (Tron)' : n === 'bep20' ? 'BEP20 (BNB Chain)' : String(n || ''); }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function loadRefer() {
+    return api('GET', '/api/admin/refer').then(function (j) {
+      if (!j || !j.ok) {
+        var t = (j && j.error) || 'Could not load Refer & Earn.';
+        $('wRows').replaceChildren(h('tr', null, [h('td', { colspan: '6', cls: 'empty', text: t })])); $('mRows').replaceChildren(); return;
+      }
+      ES.members = j.members; ES.link = j.link; ES.settings = j.settings; ES.hold = j.holdHours; ES.now = Date.now() / 1000;
+      if (!ES.edited) { $('eOn').checked = j.settings.on; $('ePct').value = j.settings.pct; $('eMin').value = j.settings.min; }
+      var waiting = j.requests.filter(function (w) { return w.status === 'pending'; }).length, byUser = {};
+      $('eNew').textContent = String(waiting); $('eNew').hidden = !waiting;
+      j.members.forEach(function (m) { byUser[m.userId] = m; });
+      var rows = j.requests.map(function (w) {
+        var m = byUser[w.user_id], acts = [];
+        if (w.status === 'pending') {
+          acts.push(h('button', { cls: 'btn sm gold', type: 'button', 'data-wpaid': String(w.id), text: 'Mark paid' }));
+          acts.push(h('button', { cls: 'btn sm danger', type: 'button', 'data-wreject': String(w.id), text: 'Reject' }));
+        }
+        return h('tr', null, [
+          h('td', { 'data-k': 'Asked' }, [h('div', { text: fmtTime(w.at) }), h('div', { cls: 'sub', text: ago(w.at) })]),
+          h('td', { 'data-k': 'Member' }, [h('div', { cls: 'u', text: w.username || '(deleted account)' }), h('div', { cls: 'sub mono', text: w.code || '' }),
+            m && w.status === 'pending' ? h('div', { cls: 'sub' + (m.available < 0 ? ' owed' : ''), text: 'balance after this: ' + cents(m.available) + (m.active ? '' : ' · ON HOLD') }) : null]),
+          h('td', { 'data-k': 'Amount' }, [h('div', { cls: 'mono', text: w.usd + ' USDT' }), h('div', { cls: 'sub', text: netName(w.net) })]),
+          h('td', { 'data-k': 'Send to' }, [h('div', { cls: 'mono addr', text: w.address }), h('button', { cls: 'btn sm', type: 'button', 'data-wcopy': w.address, text: 'Copy address' })]),
+          h('td', { 'data-k': 'Status' }, [h('span', { cls: 'st ' + w.status, text: WLBL[w.status] || w.status }),
+            w.done_at ? h('div', { cls: 'sub', text: fmtDate(w.done_at) }) : null, w.note ? h('div', { cls: 'sub', text: w.note }) : null]),
+          h('td', null, [h('div', { cls: 'acts' }, acts)])
+        ]);
+      });
+      if (!rows.length) rows = [h('tr', null, [h('td', { colspan: '6', cls: 'empty', text: 'No withdrawal requests yet.' })])];
+      $('wRows').replaceChildren.apply($('wRows'), rows);
+      var mrows = j.members.map(function (m) {
+        return h('tr', m.active ? null : { cls: 'off' }, [
+          h('td', { 'data-k': 'Member' }, [h('div', { cls: 'u', text: m.username }), h('div', { cls: 'sub mono', text: m.code + ' · since ' + fmtDate(m.created) }),
+            m.active ? null : h('span', { cls: 'st disabled', text: 'On hold' })]),
+          h('td', { 'data-k': 'Brought' }, [h('div', { text: plural(m.joined, 'account') }), h('div', { cls: 'sub', text: plural(m.orders, 'paid order') })]),
+          h('td', { 'data-k': 'Earned' }, [h('div', { cls: 'mono', text: cents(m.earned) }), m.held ? h('div', { cls: 'sub', text: cents(m.held) + ' still on hold' }) : null]),
+          h('td', { 'data-k': 'Used on renewals' }, [h('div', { cls: 'mono', text: cents(m.spent) })]),
+          h('td', { 'data-k': 'Withdrawn' }, [h('div', { cls: 'mono', text: cents(m.withdrawn) }), h('div', { cls: 'sub', text: 'waiting ones included' })]),
+          h('td', { 'data-k': 'Balance' }, [h('div', { cls: 'mono' + (m.available > 0 ? ' owed' : ''), text: cents(m.available) })]),
+          h('td', null, [h('div', { cls: 'acts' }, [h('button', { cls: 'btn sm', type: 'button', 'data-ecopy': m.code, text: 'Copy link' }),
+            h('button', { cls: 'btn sm', type: 'button', 'data-eopen': String(m.userId), text: 'Manage' })])])
+        ]);
+      });
+      if (!mrows.length) mrows = [h('tr', null, [h('td', { colspan: '7', cls: 'empty', text: 'No members yet. Customers join from the Refer & Earn page of their account.' })])];
+      $('mRows').replaceChildren.apply($('mRows'), mrows);
+    });
+  }
+  ['eOn', 'ePct', 'eMin'].forEach(function (id) { $(id).addEventListener('input', function () { ES.edited = true; }); });
+  $('eSet').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var p = +$('ePct').value, mn = +$('eMin').value;
+    if (!(p > 0 && p <= 50)) return say($('emsg'), 'Bonus: a percent above 0 and up to 50.');
+    if (!(mn >= 1 && mn <= 10000)) return say($('emsg'), 'Minimum withdrawal: from 1 to 10000 USDT.');
+    if (ES.settings && p !== ES.settings.pct && !confirm('Change the bonus to ' + pct(p) + ' for every member? It counts on orders made from now on; earlier orders keep their bonus.')) return;
+    $('eGo').disabled = true;
+    api('POST', '/api/admin/refer', { on: $('eOn').checked, pct: p, min: mn }).then(function (j) {
+      $('eGo').disabled = false;
+      if (!j || !j.ok) return say($('emsg'), (j && j.error) || 'Could not save.');
+      ES.edited = false; say($('emsg'), 'Saved.', 'ok'); loadRefer();
+    });
+  });
+  $('wRows').addEventListener('click', function (e) {
+    var c = e.target.closest('button[data-wcopy]'); if (c) return copy(c.dataset.wcopy);
+    var b = e.target.closest('button[data-wpaid], button[data-wreject]'); if (!b) return;
+    var paid = b.hasAttribute('data-wpaid'), id = paid ? b.dataset.wpaid : b.dataset.wreject, note;
+    if (paid) {
+      note = prompt('You sent the USDT? Paste the transaction ID (the member sees it):', '');
+      if (note === null) return;
+    } else {
+      note = prompt('Why is it rejected? The member sees this, and the amount goes back to their balance:', '');
+      if (note === null) return;
+      if (!note.trim()) return say($('emsg'), 'Write the reason to reject a withdrawal.');
+    }
+    b.disabled = true;
+    api('POST', '/api/admin/refer/withdrawals/' + id, { action: paid ? 'paid' : 'reject', note: note.trim() }).then(function (j) {
+      b.disabled = false;
+      if (!j || !j.ok) return say($('emsg'), (j && j.error) || 'Could not do that.');
+      say($('emsg'), paid ? 'Marked paid.' : 'Rejected: the amount is back in their balance.', 'ok');
+      loadRefer();
+    });
+  });
+  $('mRows').addEventListener('click', function (e) {
+    var c = e.target.closest('button[data-ecopy]'); if (c) return copy(ES.link + c.dataset.ecopy);
+    var b = e.target.closest('button[data-eopen]'); if (b) openMember(+b.dataset.eopen);
+  });
+  function openMember(id) {
+    var m = ES.members.find(function (x) { return x.userId === id; }); if (!m) return;
+    ES.cur = m; say($('edmsg'), '');
+    showMember(m);
+    $('edBonuses').replaceChildren(h('div', { cls: 'sub', text: 'Loading…' })); $('edWithdrawals').replaceChildren(); $('edSpends').replaceChildren();
+    if ($('eDlg').showModal) $('eDlg').showModal(); else $('eDlg').setAttribute('open', '');
+    loadMember(id);
+  }
+  function showMember(m) {
+    $('eTitle').textContent = m.username + ' · ' + m.code;
+    $('eState').replaceChildren(h('span', { cls: 'st ' + (m.active ? 'active' : 'disabled'), text: m.active ? 'Active' : 'On hold' }));
+    $('eLink').textContent = ES.link + m.code;
+    $('eNums').textContent = 'Earned ' + cents(m.earned) + (m.held ? ' (' + cents(m.held) + ' still on hold)' : '') + ' · used on renewals ' + cents(m.spent) + ' · withdrawn ' + cents(m.withdrawn) + ' · balance ' + cents(m.available);
+    $('edHold').textContent = m.active ? 'Put on hold' : 'Make active again';
+    $('edHoldHint').textContent = m.active ? 'On hold: their code is refused at checkout, new payments earn nothing, and the balance cannot be used or withdrawn.' : 'Their code, bonuses and balance work again.';
+  }
+  function loadMember(id) {
+    return api('GET', '/api/admin/refer/members/' + id).then(function (j) {
+      if (!ES.cur || ES.cur.userId !== id) return;
+      if (!j || !j.ok) return say($('edmsg'), (j && j.error) || 'Could not load this member.');
+      var now = Date.now() / 1000;
+      $('edBonuses').replaceChildren.apply($('edBonuses'), j.bonuses.length ? j.bonuses.map(function (o) {
+        var p = o.ref_pct || 0, held = o.paid_at > now - j.holdHours * 3600;
+        return h('div', null, [h('span', { text: fmtDate(o.paid_at) }), h('span', { cls: 'mono', text: cents(o.usd) + ' × ' + pct(p) + ' = ' + cents(Math.round(o.usd * p) / 100) }),
+          h('span', { cls: 'sub', text: o.username + ' · ' + o.plan + (o.kind === 'new' ? ' · new account' : ' · renewal') + (p ? (held ? ' · on hold until ' + fmtTime(o.paid_at + j.holdHours * 3600) : '') : ' · no bonus') }),
+          p ? h('button', { cls: 'btn sm', type: 'button', 'data-unbonus': o.id, 'data-amt': cents(Math.round(o.usd * p) / 100), text: 'Take back' }) : h('span')]);
+      }) : [h('div', { cls: 'sub', text: 'No paid orders from the people they brought yet.' })]);
+      $('edWithdrawals').replaceChildren.apply($('edWithdrawals'), j.withdrawals.length ? j.withdrawals.map(function (w) {
+        return h('div', null, [h('span', { text: fmtDate(w.at) }), h('span', { cls: 'mono', text: w.usd + ' USDT' }),
+          h('span', { cls: 'sub', text: (WLBL[w.status] || w.status) + ' · ' + netName(w.net) + ' · ' + w.address + (w.note ? ' · ' + w.note : '') }), h('span')]);
+      }) : [h('div', { cls: 'sub', text: 'No withdrawals yet.' })]);
+      $('edSpends').replaceChildren.apply($('edSpends'), j.spends.length ? j.spends.map(function (o) {
+        return h('div', null, [h('span', { text: fmtDate(o.created) }), h('span', { cls: 'mono', text: cents(o.credit) }),
+          h('span', { cls: 'sub', text: o.plan + ' · ' + (OLBL[o.status] || o.status) }), h('span')]);
+      }) : [h('div', { cls: 'sub', text: 'None yet.' })]);
+    });
+  }
+  function memberDone(t) {
+    var id = ES.cur && ES.cur.userId;
+    say($('edmsg'), t, 'ok');
+    loadRefer().then(function () { var n = ES.members.find(function (x) { return x.userId === id; }); if (n && ES.cur && ES.cur.userId === id) { ES.cur = n; showMember(n); } });
+    if (id) loadMember(id);
+  }
+  $('eClose').addEventListener('click', function () { if ($('eDlg').close) $('eDlg').close(); else $('eDlg').removeAttribute('open'); ES.cur = null; });
+  $('edCopy').addEventListener('click', function () { copy($('eLink').textContent); });
+  $('edHold').addEventListener('click', function () {
+    if (!ES.cur) return;
+    var on = !ES.cur.active;
+    if (!on && !confirm('Put ' + ES.cur.username + ' on hold? Their code stops working and their balance is frozen until you make them active again.')) return;
+    $('edHold').disabled = true;
+    api('POST', '/api/admin/refer/members/' + ES.cur.userId, { action: 'active', active: on }).then(function (j) {
+      $('edHold').disabled = false;
+      if (!j || !j.ok) return say($('edmsg'), (j && j.error) || 'Could not change it.');
+      memberDone(on ? 'Active again.' : 'On hold.');
+    });
+  });
+  $('edBonuses').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-unbonus]'); if (!b || !ES.cur) return;
+    if (!confirm('Take back the ' + b.dataset.amt + ' bonus of this order? Do this for a refund or a payment found wrong. If they already used it, their balance goes below zero until new bonuses cover it.')) return;
+    b.disabled = true;
+    api('POST', '/api/admin/refer/members/' + ES.cur.userId, { action: 'unbonus', order: b.dataset.unbonus }).then(function (j) {
+      if (!j || !j.ok) { b.disabled = false; return say($('edmsg'), (j && j.error) || 'Could not take it back.'); }
+      memberDone('Bonus taken back.');
+    });
+  });
+
   period($('cPeriod').children[2]);
   $('cPass').value = gen();
-  loadStats(); load(); loadOrders(); loadTickets(); loadSales(); loadPartners();
+  loadStats(); load(); loadOrders(); loadTickets(); loadSales(); loadPartners(); loadRefer();
 })();
 </script>
 </body>

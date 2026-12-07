@@ -8,6 +8,9 @@ on the account's first payment only; every renewal is at the full price.
 
 The code lives in `worker/referral.mjs`; the routes are in `worker/index.mjs`.
 
+Customers who join **Refer & Earn** become partners tied to their own account, with a balance on the site instead of
+payouts: see `REFER_AND_EARN.md`. They are not listed among the partners here.
+
 ## Admin guide (Roman Urdu)
 
 **Partner banana** (`/admin` → *Partners (referral codes)*):

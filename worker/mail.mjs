@@ -35,6 +35,13 @@ export function supportNotice(t, site) {
       t.order ? `Order: ${site}/pay/${t.order}` : null, '', t.message, '', '—', `Reply to this email to answer ${t.email} directly.`,
       `Then mark it Done in the Support inbox: ${site}/admin`].filter(x => x !== null).join('\n') };
 }
+// a Refer & Earn member asked for their balance (refer.mjs): the owner sends it by hand, then marks it paid
+export function withdrawalNotice(w, site) {
+  return { subject: `Withdrawal request: ${w.usd} USDT (${w.net === 'trc20' ? 'TRC20' : 'BEP20'}) · ${w.username}`,
+    text: [`A Refer & Earn member asked to withdraw their balance.`, '', `Member: ${w.username} (code ${w.code})`, `Amount: ${w.usd} USDT`,
+      `Network: ${w.net === 'trc20' ? 'USDT TRC20 (Tron)' : 'USDT BEP20 (BNB Smart Chain)'}`, `Address: ${w.address}`, '',
+      `Send it from your wallet, then mark it Paid (or Reject it) under "Refer & Earn": ${site}/admin`].join('\n') };
+}
 export function paymentNotice(o, r, site, explorer) {
   const who = (o.kind === 'new' ? 'new account ' : 'renewal of ') + o.username, net = o.net === 'trc20' ? 'TRC20' : 'BEP20';
   if (r.status === 'paid') {

@@ -1,12 +1,13 @@
 // The admin's sales dashboard: money in (USDT received on paid orders, per UTC month), customers, and how free
-// trials turn into sales. Read-only queries on the orders, users and trials tables.
+// trials turn into sales. Read-only queries on the orders, users and trials tables. A renewal paid in full from a
+// Refer & Earn balance (network 'balance') brought no USDT, so it is not counted as a sale.
 
 const usdt = "CAST(COALESCE(received, amount) AS REAL)";
 export const SQL = {
   months: `SELECT strftime('%Y-%m', paid_at, 'unixepoch') AS ym, COUNT(*) AS sales, COALESCE(SUM(${usdt}), 0) AS usdt,
       COALESCE(SUM(kind = 'new'), 0) AS new_accounts, COALESCE(SUM(kind = 'renew'), 0) AS renewals
-    FROM orders WHERE status = 'paid' AND paid_at >= ?1 GROUP BY ym`,
-  total: `SELECT COUNT(*) AS sales, COALESCE(SUM(${usdt}), 0) AS usdt FROM orders WHERE status = 'paid'`,
+    FROM orders WHERE status = 'paid' AND net != 'balance' AND paid_at >= ?1 GROUP BY ym`,
+  total: `SELECT COUNT(*) AS sales, COALESCE(SUM(${usdt}), 0) AS usdt FROM orders WHERE status = 'paid' AND net != 'balance'`,
   // active accounts that are not trials (the admin's own accounts are not customers), and how many of them have a
   // paid order (audit D08: an account the admin made without a payment is not a paying customer)
   customers: `SELECT COUNT(*) AS n, COALESCE(SUM(EXISTS (SELECT 1 FROM orders o WHERE o.status = 'paid' AND (o.user_id = u.id OR o.username = u.username))), 0) AS paid

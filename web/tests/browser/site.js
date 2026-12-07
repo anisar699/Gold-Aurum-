@@ -19,11 +19,11 @@ const frame = m => JSON.stringify(m) + '\x1e';
     else if (cur && /^\s+\S+:/.test(l)) { const i = l.indexOf(':'); blocks[cur][l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
   });
   const headers = blocks['/app.html'] || {};
-  ok('the build writes the chart, landing, checkout, sign-in, admin, trial and help pages, each with a CSP for its own inline script and the hardening headers; no performance page',
-    !fs.existsSync(path.join(out, 'perf.html')) && ['/app.html', '/home.html', '/pay.html', '/login.html', '/admin.html', '/trial.html', '/help.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
+  ok('the build writes the chart, landing, checkout, sign-in, admin, trial, help and Refer & Earn pages, each with a CSP for its own inline script and the hardening headers; no performance page',
+    !fs.existsSync(path.join(out, 'perf.html')) && ['/app.html', '/home.html', '/pay.html', '/login.html', '/admin.html', '/trial.html', '/help.html', '/refer.html'].every(k => blocks[k] && /script-src 'sha256-[A-Za-z0-9+/=]{44}'/.test(blocks[k]['Content-Security-Policy'] || '') &&
       blocks[k]['X-Content-Type-Options'] === 'nosniff' && blocks[k]['X-Frame-Options'] === 'DENY') && !fs.existsSync(path.join(out, 'index.html')), Object.keys(blocks));
   let html = fs.readFileSync(path.join(out, 'app.html'), 'utf8');
-  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html', '/demo': 'demo.html' };
+  const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html', '/demo': 'demo.html', '/refer': 'refer.html' };
   const files = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'], '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
   // the demo's data in the Worker's shape (built later than the newest candle; the quote is that candle's close)
@@ -63,6 +63,14 @@ const frame = m => JSON.stringify(m) + '\x1e';
     // when asked with ?ref=1)
     if (pg === 'pay.html' && /[?&]ref=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }],
       pay: { enabled: true, nets: ['trc20'] } }).replace(/"/g, '&quot;') + '">\n<meta name="aurum-ref" content="' + JSON.stringify({ code: 'GOLDPRO', discount: 10 }).replace(/"/g, '&quot;') + '">');
+    // Refer & Earn: the program's settings; signed in as a customer with ?m=1
+    const metaOf = (n, v) => '<meta name="' + n + '" content="' + JSON.stringify(v).replace(/"/g, '&quot;') + '">';
+    const member = { u: 'mem1', role: 'user', exp: Math.floor(Date.now() / 1000) + 20 * 86400 };
+    if (pg === 'refer.html') body = body.replace('<head>', '<head>\n' + metaOf('aurum-site', { support: 'help@example.com', refer: { on: true, pct: 20, min: 20, holdHours: 24 } }) +
+      (/[?&]m=1/.test(q.url) ? '\n' + metaOf('aurum-account', member) : ''));
+    // the checkout of a signed-in member with 18 USDT in their Refer & Earn balance (here: when asked with ?bal=1)
+    if (pg === 'pay.html' && /[?&]bal=1/.test(q.url)) body = body.replace('<head>', '<head>\n' + metaOf('aurum-site', { plans: [{ name: 'Pro', price: '$10', usd: 10, days: 30 }, { name: '3 Months', price: '$27', usd: 27, days: 90 }],
+      pay: { enabled: true, nets: ['trc20'] } }) + '\n' + metaOf('aurum-account', member) + '\n' + metaOf('aurum-wallet', { code: 'MEM1', active: true, available: 18 }));
     r.end(body);
   });
   await new Promise(r => app.listen(0, '127.0.0.1', r));
@@ -535,6 +543,101 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('the app manifest: standalone, start at /, 192 and 512 icons and a maskable one, all in the build',
     man.display === 'standalone' && man.start_url.startsWith('/') && ['192x192', '512x512'].every(z => man.icons.some(i => i.sizes === z)) && man.icons.some(i => i.purpose === 'maskable') &&
     man.icons.every(i => fs.existsSync(path.join(out, i.src))), man.icons.map(i => i.src));
+  // Refer & Earn: signed out the page explains the program; a customer joins, sees their link, bonuses and balance, and
+  // asks for a withdrawal (checked on the page first); it fits a phone
+  {
+    const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', T = Math.floor(Date.now() / 1000), sent = [];
+    let joined = false, waiting = false;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), p = await ctx.newPage(), log = { violations: [], errors: [] };
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    const program = { on: true, pct: 20, min: 20, holdHours: 24 };
+    const data = () => !joined ? { ok: true, program, member: null, canJoin: true } : { ok: true, program, link: 'https://xauusdterminal.com/r/MEM1',
+      member: { code: 'MEM1', active: true, pct: 20, joined: 3, buyers: 2, orders: 3, held: 2, available: waiting ? 5.5 : 25.5, spent: 5, withdrawn: waiting ? 20 : 0, earned: 32.5,
+        nextReady: T + 23 * 3600, min: 20, canWithdraw: !waiting },
+      bonuses: [{ who: 'ali*****', kind: 'new', plan: 'Pro', usd: 10, pct: 20, bonus: 2, paidAt: T - 3600, readyAt: T + 23 * 3600 },
+        { who: 'sar*', kind: 'renew', plan: '3 Months', usd: 27, pct: 20, bonus: 5.4, paidAt: T - 3 * 86400, readyAt: T - 2 * 86400 }],
+      withdrawals: waiting ? [{ id: 1, usd: 20, net: 'trc20', address: TRON, status: 'pending', at: T, done_at: null, note: '' }] : [],
+      spends: [{ plan: 'Pro', credit: 5, status: 'paid', at: T - 86400 }] };
+    await p.route('**/api/refer', r => r.fulfill({ json: data() }));
+    await p.route('**/api/refer/join', r => { sent.push(['join', r.request().postDataJSON()]); joined = true; return r.fulfill({ json: { ok: true, code: 'MEM1' } }); });
+    await p.route('**/api/refer/withdraw', r => { sent.push(['withdraw', r.request().postDataJSON()]); waiting = true; return r.fulfill({ json: { ok: true } }); });
+    const vis = id => p.evaluate(i => !document.getElementById(i).hidden && !document.getElementById(i).closest('[hidden]'), id);
+    await p.goto(url + 'refer');
+    const outView = { out: await vis('outBox'), join: await vis('joinBox'), member: await vis('memberBox'), earn: await p.textContent('#stepEarn'), rules: await p.textContent('#rules'), asked: sent.length };
+    ok('Refer & Earn signed out: the program is explained (20%, 24 hours on hold, 20 USDT to withdraw, not on your own account) with a sign-in; nothing is asked of the server',
+      outView.out && !outView.join && !outView.member && /20%/.test(outView.earn) && /24 hours/.test(outView.rules) && /20 USDT/.test(outView.rules) && /own account/.test(outView.rules) && outView.asked === 0, outView);
+    await p.goto(url + 'refer?m=1');
+    await p.waitForFunction(() => !document.getElementById('joinBox').hidden, null, { timeout: 5000 }).catch(() => {});
+    const canJoin = await vis('joinBox');
+    await p.click('#join');
+    const noAgree = { msg: await p.textContent('#msg'), sent: sent.length };
+    await p.check('#agree'); await p.click('#join');
+    await p.waitForFunction(() => !document.getElementById('memberBox').hidden, null, { timeout: 5000 }).catch(() => {});
+    const dash = await p.evaluate(() => ({ link: document.getElementById('myLink').textContent, code: document.getElementById('myCode').textContent, avail: document.getElementById('sAvail').textContent,
+      held: document.getElementById('sHeld').textContent, heldNote: document.getElementById('sHeldNote').textContent, earned: document.getElementById('sEarned').textContent,
+      bonuses: [...document.querySelectorAll('#bonusList tbody tr')].map(r => r.textContent), hist: [...document.querySelectorAll('#histList tbody tr')].map(r => r.textContent),
+      form: !document.getElementById('wdForm').hidden, usd: document.getElementById('wdUsd').value, wa: document.getElementById('shareWa').href }));
+    ok('a customer ticks the terms and joins (not before); then the page shows their link and code, the balance, the bonus on hold with when it is ready, each bonus and what the balance paid',
+      canJoin && /Tick the box/.test(noAgree.msg) && noAgree.sent === 0 && sent[0][0] === 'join' && sent[0][1].agree === true &&
+      /\/r\/MEM1$/.test(dash.link) && dash.code === 'MEM1' && dash.avail === '25.50 USDT' && dash.held === '2.00' && /Next one available/.test(dash.heldNote) && dash.earned === '32.50' &&
+      dash.bonuses.length === 2 && /ali\*{5}/.test(dash.bonuses[0]) && /On hold until/.test(dash.bonuses[0]) && /\+2\.00 \(20%\)/.test(dash.bonuses[0]) && /Available/.test(dash.bonuses[1]) &&
+      dash.hist.length === 1 && /Plan · Pro/.test(dash.hist[0]) && dash.form && dash.usd === '25.50' && /wa\.me\/\?text=.*r%2FMEM1/.test(dash.wa), { noAgree, dash, sent });
+    // the withdrawal form checks the amount, the address and the password before asking the server
+    await p.fill('#wdUsd', '10'); await p.fill('#wdAddr', TRON); await p.fill('#wdPass', 'mem1-password'); await p.click('#wdGo');
+    const tooLittle = await p.textContent('#wdMsg');
+    await p.fill('#wdUsd', '30'); await p.click('#wdGo'); const tooMuch = await p.textContent('#wdMsg');
+    await p.fill('#wdUsd', '20'); await p.fill('#wdAddr', 'Tabc'); await p.click('#wdGo'); const badAddr = await p.textContent('#wdMsg');
+    await p.fill('#wdAddr', TRON); await p.fill('#wdPass', ''); await p.click('#wdGo'); const noPass = await p.textContent('#wdMsg');
+    const before = sent.length;
+    await p.fill('#wdPass', 'mem1-password'); await p.click('#wdGo');
+    await p.waitForFunction(() => !document.getElementById('wdWait').hidden, null, { timeout: 5000 }).catch(() => {});
+    const after = { wait: await p.textContent('#wdWait'), form: await vis('wdForm'), pass: await p.inputValue('#wdPass'), hist: await p.evaluate(() => document.querySelectorAll('#histList tbody tr').length) };
+    ok('a withdrawal below the minimum, above the balance, to a malformed address or without the password is caught on the page; a good one is sent, then shown as waiting (one at a time)',
+      /least you can withdraw is 20/.test(tooLittle) && /25\.50 USDT available/.test(tooMuch) && /starts with T/.test(badAddr) && /password/.test(noPass) && before === 1 &&
+      sent.length === 2 && JSON.stringify(sent[1][1]) === JSON.stringify({ usd: 20, net: 'trc20', address: TRON, password: 'mem1-password' }) &&
+      /20\.00 USDT \(TRC20\) is waiting/.test(after.wait) && !after.form && after.pass === '' && after.hist === 2, { tooLittle, tooMuch, badAddr, noPass, after });
+    await p.setViewportSize({ width: 375, height: 800 }); await p.waitForTimeout(200);
+    const phone = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
+    ok('the Refer & Earn page fits a phone (no sideways scrolling) and runs under its CSP', phone.sw <= phone.w && log.violations.length === 0 && log.errors.length === 0, { phone, log });
+    await ctx.close();
+  }
+  // the checkout of a member with a Refer & Earn balance: it pays a plan in full (no network to choose) or in part
+  // (at least 1 USDT left to pay on the chain); a renewal paid in full is done at once
+  {
+    const OID = 'B'.repeat(22), T = Math.floor(Date.now() / 1000), sent = [];
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p = await ctx.newPage(), log = { violations: [], errors: [] };
+    p.on('pageerror', e => log.errors.push(e.message));
+    p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+    await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+    await p.addInitScript(() => { try { localStorage.clear(); } catch (e) {} });
+    await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+    await p.route(/qrcode-generator/, r => r.abort());
+    await p.route('**/api/pay/order', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true, id: OID, paid: true } }); });
+    await p.route('**/api/pay/order/' + OID, r => r.fulfill({ json: { ok: true, order: { id: OID, kind: 'renew', username: 'mem1', plan: 'Pro', usd: 0, days: 30, net: 'balance', netLabel: 'Referral balance',
+      address: '', amount: '0', status: 'paid', created: T, closes: T + 3600, now: T, txid: null, explorer: null, received: '0', accessTo: T + 50 * 86400, txidUntil: T + 86400, credit: 10 } } }));
+    await p.goto(url + 'pay?bal=1');
+    const look = () => p.evaluate(() => ({ prices: [...document.querySelectorAll('#plans .choice .p')].map(x => x.textContent), box: !document.getElementById('balBox').hidden,
+      text: document.getElementById('balText').textContent, net: !document.getElementById('netCard').hidden, go: document.getElementById('go').textContent,
+      user: document.getElementById('user').value, ro: document.getElementById('user').readOnly }));
+    const off = await look();
+    await p.check('#useBal'); const on = await look();
+    await p.click('#plans .choice:nth-child(2)'); const part = await look();
+    await p.click('#plans .choice:nth-child(1)');
+    await p.click('#go');
+    await p.waitForFunction(() => !document.getElementById('paidBox').hidden, null, { timeout: 5000 }).catch(() => {});
+    const paid = await p.evaluate(() => ({ title: document.getElementById('paidTitle').textContent, kv: document.getElementById('paidKv').textContent, url: location.pathname }));
+    ok('a member renewing sees their balance: ticked, it pays the 10 USDT plan in full (no network to choose) or 18 of the 27 USDT plan (9 left to pay in USDT)',
+      off.box && /18\.00 USDT available/.test(off.text) && off.prices.join('|') === '10 USDT|27 USDT' && off.net && off.user === 'mem1' && off.ro &&
+      on.prices.join('|') === '10From balance|279 USDT' && !on.net && on.go === 'Renew with my balance' && part.net && part.go === 'Continue to renewal payment', { off, on, part });
+    ok('a renewal paid in full from the balance is sent without a network and is done at once', sent.length === 1 && sent[0].useBalance === true && !('net' in sent[0]) && sent[0].kind === 'renew' &&
+      sent[0].username === 'mem1' && paid.title === 'Your access is extended' && /10 USDT from your referral balance/.test(paid.kv) && paid.url === '/pay/' + OID &&
+      log.violations.length === 0 && log.errors.length === 0, { sent, paid, log });
+    await ctx.close();
+  }
+
   await browser.close(); app.close(); fs.rmSync(out, { recursive: true, force: true });
   done();
 })().catch(e => { console.error(e); process.exit(1); });

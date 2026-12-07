@@ -63,6 +63,10 @@ h1 { font: 700 clamp(30px, 6vw, 42px)/1.05 var(--font-display); letter-spacing: 
 .choice .p { font: 700 22px/1 var(--font-display); white-space: nowrap; }
 .choice .p s { color: var(--muted); font-size: 15px; font-weight: 500; margin-right: 6px; }
 #refNote { margin: 8px 0 0; }
+.bal { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0 0; border: 1px dashed var(--gold-deep); background: rgba(212,175,55,.05); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+.bal input { accent-color: var(--gold); width: 18px; height: 18px; flex: none; margin-top: 2px; }
+.bal b { display: block; }
+.bal small { color: var(--sub); }
 #refNote.bad { color: var(--warn, var(--muted)); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
 label.f { display: block; margin: 0 0 14px; }
@@ -125,6 +129,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     <div class="card">
       <span class="lbl">Plan</span>
       <div class="choices" id="plans"></div>
+      <label class="bal" id="balBox" for="useBal" hidden><input type="checkbox" id="useBal"><span><b>Pay from my referral balance</b><small id="balText"></small></span></label>
+      <p class="note" id="balNote" hidden></p>
     </div>
     <div class="card">
       <span class="lbl" id="acctLbl">Your account</span>
@@ -137,7 +143,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       <label class="f" style="margin:0"><span>Referral code (optional: from the group or person who sent you)</span><input type="text" id="ref" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="e.g. GOLDPRO"></label>
       <p class="note" id="refNote" role="status" hidden></p>
     </div>
-    <div class="card">
+    <div class="card" id="netCard">
       <span class="lbl">Network</span>
       <div class="choices" id="nets"></div>
       <p class="note">Send USDT only, on the network you choose here. Coins sent on another network or another token are lost.</p>
@@ -197,7 +203,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   function meta(name) { try { var m = document.querySelector('meta[name="' + name + '"]'); return m ? JSON.parse(m.getAttribute('content')) : null; } catch (e) { return null; } }
-  var site = meta('aurum-site') || { plans: [], pay: { enabled: false, nets: [] } }, acct = meta('aurum-account');
+  var site = meta('aurum-site') || { plans: [], pay: { enabled: false, nets: [] } }, acct = meta('aurum-account'), wallet = meta('aurum-wallet');
   var q = new URLSearchParams(location.search), NET = {
     trc20: { name: 'TRC20 · Tron', color: 'var(--trx)', note: 'Fast (about 1 minute). Withdrawing from an exchange costs about 1 USDT in fees.' },
     bep20: { name: 'BEP20 · BNB Smart Chain', color: 'var(--bnb)', note: 'Fast (under a minute) and the lowest fees.' } };
@@ -248,7 +254,6 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.setAttribute('aria-pressed', String(b.dataset.kind === k)); });
     $('newOnly').hidden = k !== 'new';
     $('userLbl').textContent = k === 'new' ? 'Choose a username' : 'Your username';
-    $('go').textContent = k === 'new' ? 'Continue to payment' : 'Continue to renewal payment';
     if (k === 'renew' && acct) { $('user').value = acct.u; $('user').readOnly = true; } else { $('user').readOnly = false; if (k === 'new' && acct && $('user').value === acct.u) $('user').value = ''; }
     showRef();
   }
@@ -260,9 +265,14 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     var d = refInfo && refInfo.discount > 0 ? refInfo.discount : 0, first = kind === 'new' || !!(acct && acct.trial), unknown = kind === 'renew' && !acct;
     plans.forEach(function (x) {
       if (!x.price) return;
-      if (d && first) x.price.replaceChildren(el('s', { text: String(x.p.usd) }), (Math.round(x.p.usd * (100 - d)) / 100) + ' USDT');
+      // the price after the discount, then what the referral balance pays of it (the rest is paid in USDT)
+      var full = d && first ? Math.round(x.p.usd * (100 - d)) / 100 : x.p.usd, c = useBal() ? creditFor(full, wallet.available) : 0;
+      x.credit = c; x.toPay = Math.round((full - c) * 100) / 100;
+      if (c >= full) x.price.replaceChildren(el('s', { text: String(x.p.usd) }), 'From balance');
+      else if (c || full !== x.p.usd) x.price.replaceChildren(el('s', { text: String(c ? full : x.p.usd) }), x.toPay + ' USDT');
       else x.price.textContent = x.p.usd + ' USDT';
     });
+    showBal();
     var t = '';
     if (refBad) t = 'That referral code is not recognised. Check it, or leave the box empty.';
     else if (refInfo && !d) t = 'Code ' + refInfo.code + ' applied.';
@@ -271,6 +281,28 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     else if (refInfo) t = 'The ' + d + '% off with code ' + refInfo.code + ' is for a first payment only. This renewal is at the full price.';
     $('refNote').textContent = t; $('refNote').hidden = !t; $('refNote').className = 'note' + (refBad ? ' bad' : '');
   }
+  // the referral balance (a signed-in Refer & Earn member renewing their own account): it pays all of a plan when it
+  // covers it, otherwise part of it, leaving at least 1 USDT to pay on the chain (as the server works it out)
+  function creditFor(price, avail) {
+    var p = Math.round(price * 100), a = Math.max(0, Math.round((+avail || 0) * 100));
+    if (a >= p) return p / 100;
+    if (a > 0 && p - a >= 100) return a / 100;
+    return a > 0 && p > 100 ? (p - 100) / 100 : 0;
+  }
+  function balOk() { return kind === 'renew' && !!acct && !!wallet && wallet.active && wallet.available > 0; }
+  function useBal() { return balOk() && $('useBal').checked; }
+  function chosen() { var c = document.querySelector('input[name=plan]:checked'); return c ? plans.filter(function (x) { return String(x.i) === c.value; })[0] : null; }
+  function showBal() {
+    $('balBox').hidden = !balOk();
+    $('balNote').hidden = !(kind === 'renew' && acct && wallet && !wallet.active);
+    $('balNote').textContent = 'Your Refer & Earn balance is on hold. Contact support.';
+    if (balOk()) $('balText').textContent = (+wallet.available).toFixed(2) + ' USDT available. ' + ($('useBal').checked ? 'It pays the price shown, or part of it; you pay the rest in USDT.' : 'Tick to use it for this renewal.');
+    var x = chosen(), all = !!(x && useBal() && x.credit > 0 && x.toPay === 0);
+    $('netCard').hidden = all;
+    $('go').textContent = all ? 'Renew with my balance' : kind === 'new' ? 'Continue to payment' : 'Continue to renewal payment';
+  }
+  $('useBal').addEventListener('change', function () { showRef(); });
+  $('plans').addEventListener('change', function () { showBal(); });
   function checkRef() {
     var c = $('ref').value.trim().toUpperCase();
     clearTimeout(refT);
@@ -324,7 +356,8 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
   $('buy').addEventListener('submit', function (e) {
     e.preventDefault();
     var plan = document.querySelector('input[name=plan]:checked'), net = document.querySelector('input[name=net]:checked'), user = $('user').value.trim();
-    if (!plan || !net) return say($('msg'), 'Choose a plan and a network.');
+    var bal = useBal(), x = chosen(), all = !!(bal && x && x.toPay === 0);
+    if (!plan || (!net && !all)) return say($('msg'), 'Choose a plan and a network.');
     if (!/^[A-Za-z0-9._-]{3,32}$/.test(user)) return say($('msg'), 'Username: 3–32 letters, digits, dot, dash or underscore (no spaces).');
     if (kind === 'new') {
       if ($('pass').value.length < 8) return say($('msg'), 'The password needs at least 8 characters.');
@@ -335,11 +368,12 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     if (site.turnstile && !tsToken) return say($('msg'), !window.turnstile ? 'The security check could not load. Check the connection or any content blocker, then reload.'
       : !$('tsMsg').hidden ? 'The security check above did not pass: see the note under it.' : 'Wait a moment for the security check above to finish.');
     $('go').disabled = true; say($('msg'), '');
-    api('POST', '/api/pay/order', { plan: +plan.value, net: net.value, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), ref: ref || undefined, turnstile: tsToken || undefined })
+    api('POST', '/api/pay/order', { plan: +plan.value, net: net ? net.value : undefined, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), ref: ref || undefined,
+      useBalance: bal || undefined, turnstile: tsToken || undefined })
       .then(function (j) {
         $('go').disabled = false;
         tsReset();   // a token works once
-        if (!j.ok) { if (j.field === 'ref') $('ref').focus(); return say($('msg'), j.error || 'Could not start the order.'); }
+        if (!j.ok) { if (j.field === 'ref') $('ref').focus(); if (j.field === 'balance') $('useBal').focus(); return say($('msg'), j.error || 'Could not start the order.'); }
         try { localStorage.setItem('xauusd.order', j.id); } catch (x) {}
         $('pass').value = ''; $('pass2').value = '';
         history.pushState(null, '', '/pay/' + j.id);
@@ -401,7 +435,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       try { var qr = window.qrcode(0, 'M'); qr.addData(o.address); qr.make(); $('oQr').replaceChildren(el('img', { src: qr.createDataURL(5, 1), alt: 'QR code of ' + o.address })); qrFor = o.address; } catch (e) {}
     }
     $('oLead').textContent = (o.kind === 'new' ? 'New account ' : 'Renewal of ') + o.username + ' · ' + o.plan + ' · ' + daysText(o.days) + ' of access' +
-      (o.discount ? ' · ' + o.discount + '% off with code ' + o.code : '') + '.';
+      (o.discount ? ' · ' + o.discount + '% off with code ' + o.code : '') + (o.credit && o.net !== 'balance' ? ' · ' + o.credit + ' USDT from your referral balance' : '') + '.';
     var pending = o.status === 'pending', expired = o.status === 'expired';
     $('payBox').hidden = !(pending || expired);
     $('paidBox').hidden = !(o.status === 'paid' || o.status === 'review');
@@ -423,7 +457,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
       $('oTitle').textContent = 'You are all set';
       $('paidTitle').textContent = o.kind === 'new' ? 'Your account is ready' : 'Your access is extended';
       $('paidLead').textContent = o.kind === 'new' ? 'Sign in with your username and the password you chose.' : 'Thank you. Your account keeps working without interruption.';
-      var kv = [['Username', o.username], ['Access until', o.accessTo ? day(o.accessTo) : '–'], ['Paid', (o.received || o.amount) + ' USDT']];
+      var kv = [['Username', o.username], ['Access until', o.accessTo ? day(o.accessTo) : '–'], ['Paid', o.net === 'balance' ? o.credit + ' USDT from your referral balance' : (o.received || o.amount) + ' USDT' + (o.credit ? ' + ' + o.credit + ' from your balance' : '')]];
       $('paidKv').replaceChildren.apply($('paidKv'), [].concat.apply([], kv.map(function (r) { return [el('dt', { text: r[0] }), el('dd', { text: r[1] })]; })));
       $('paidGo').textContent = acct ? 'Open the terminal' : 'Sign in'; $('paidGo').href = acct ? '/' : '/login';
       $('paidBox').querySelector('.tick').textContent = '✓';

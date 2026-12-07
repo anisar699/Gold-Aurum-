@@ -421,10 +421,11 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
   {
     const Sales = await import(path.resolve(__dirname, '../../worker/sales.mjs')), Pay2 = await import(path.resolve(__dirname, '../../worker/pay.mjs'));
     const Au4 = await import(path.resolve(__dirname, '../../worker/auth.mjs')), Tr2 = await import(path.resolve(__dirname, '../../worker/trial.mjs'));
+    const Ref2 = await import(path.resolve(__dirname, '../../worker/referral.mjs')), RE2 = await import(path.resolve(__dirname, '../../worker/refer.mjs'));
     const now = Date.UTC(2026, 11, 15) / 1000;
     ok('sales months: the last 6 months up to now, oldest first, across a year', Sales.lastMonths(Date.UTC(2027, 1, 10) / 1000, 6).join() === '2026-09,2026-10,2026-11,2026-12,2027-01,2027-02');
     if (sqlite) {
-      const sdb = new sqlite.DatabaseSync(':memory:'); Pay2.SQL.schema.forEach(q => sdb.exec(q)); Au4.SQL.schema.forEach(q => sdb.exec(q)); Tr2.SQL.schema.forEach(q => sdb.exec(q));
+      const sdb = new sqlite.DatabaseSync(':memory:'); [...Pay2.SQL.schema, ...Au4.SQL.schema, ...Tr2.SQL.schema, ...Ref2.SQL.schema, ...RE2.SQL.schema].forEach(q => sdb.exec(q));
       const ord = (id, kind, user, amount, received, status, paid) => { sdb.prepare(Pay2.SQL.create).run(id, kind, user, null, '', 'Monthly', 10, 30, 'trc20', 'T', amount, null, paid || now, '1.1.1.1');
         sdb.prepare('UPDATE orders SET status = ?2, received = ?3, paid_at = ?4 WHERE id = ?1').run(id, status, received, paid); };
       ord('a', 'new', 'ann', '10.0101', '10.0101', 'paid', now - 86400);              // this month
@@ -479,10 +480,13 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
       users[0] === '\uFEFFid,username,role,status,access_until,trial,note,created,last_sign_in,last_ip,partner' && users[1] === '1,boss,admin,active,no expiry,no,first admin,2023-11-14 22:13 UTC,2027-01-15 05:13 UTC,1.2.3.4,' &&
       /^2,sara,user,expired,2027-01-15 07:59 UTC,/.test(users[2]) && /^3,trial-1234,user,trial,.*,GOLDPRO$/.test(users[3]) && /^4,gone,user,disabled,/.test(users[4]) && !/pass|pbkdf2|sid/.test(users.join()), users);
     const orders = Ex.ordersCsv([{ id: 'abc', created: now, kind: 'new', username: 'cust1', contact: '+1 555', plan: 'Pro', usd: 10, days: 30, net: 'trc20', amount: '10.0347',
-      received: '10.0347', status: 'paid', txid: 'ff', paid_at: now + 60, access_to: now + 30 * 86400, note: '', ip: '5.6.7.8', ref: 'GOLDPRO', ref_pct: 30, ref_disc: 10 }]).split('\r\n');
-    ok('orders CSV: every order with network, amounts, status, transaction, dates, partner and the discount given; a contact starting with + is kept as text',
-      /^\uFEFFcreated,order_id,kind,username,contact,plan,usd,days,network,amount,received,status,transaction,paid_at,access_until,note,ip,partner,partner_share_pct,discount_pct$/.test(orders[0]) &&
-      orders[1] === "2027-01-15 08:00 UTC,abc,new,cust1,'+1 555,Pro,10,30,TRC20,10.0347,10.0347,paid,ff,2027-01-15 08:01 UTC,2027-02-14 08:00 UTC,,5.6.7.8,GOLDPRO,30,10", orders);
+      received: '10.0347', status: 'paid', txid: 'ff', paid_at: now + 60, access_to: now + 30 * 86400, note: '', ip: '5.6.7.8', ref: 'GOLDPRO', ref_pct: 30, ref_disc: 10 },
+      { id: 'bal', created: now, kind: 'renew', username: 'mem1', contact: '', plan: 'Pro', usd: 0, days: 30, net: 'balance', amount: '0', received: '0', status: 'paid', txid: null,
+        paid_at: now, access_to: now + 60 * 86400, note: '', ip: '5.6.7.8', ref: null, ref_pct: null, ref_disc: null, credit: 10 }]).split('\r\n');
+    ok('orders CSV: every order with network, amounts, status, transaction, dates, partner, the discount given and what a Refer & Earn balance paid; a contact starting with + is kept as text',
+      /^\uFEFFcreated,order_id,kind,username,contact,plan,usd,days,network,amount,received,status,transaction,paid_at,access_until,note,ip,partner,partner_share_pct,discount_pct,paid_from_balance$/.test(orders[0]) &&
+      orders[1] === "2027-01-15 08:00 UTC,abc,new,cust1,'+1 555,Pro,10,30,TRC20,10.0347,10.0347,paid,ff,2027-01-15 08:01 UTC,2027-02-14 08:00 UTC,,5.6.7.8,GOLDPRO,30,10," &&
+      orders[2] === '2027-01-15 08:00 UTC,bal,renew,mem1,,Pro,0,30,balance,0,0,paid,,2027-01-15 08:00 UTC,2027-03-16 08:00 UTC,,5.6.7.8,,,,10', orders);
     ok('the export queries leave out password hashes and sessions', !/\bpass\b|\bsid\b/.test(Ex.SQL.users + Ex.SQL.orders));
   }
 
@@ -522,6 +526,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
   // ---- USDT payments (worker/pay.mjs) ----
   {
     const Pay = await import(path.resolve(__dirname, '../../worker/pay.mjs')), Au2 = await import(path.resolve(__dirname, '../../worker/auth.mjs'));
+    const RefP = await import(path.resolve(__dirname, '../../worker/referral.mjs')), REP = await import(path.resolve(__dirname, '../../worker/refer.mjs'));
     const Si2 = await import(path.resolve(__dirname, '../../worker/site.mjs'));
     const TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', BEP = '0x' + 'ab'.repeat(20);
     ok('amounts: the plan price plus a unique part under 10 cents, 4 decimals; base units exact for 6 and 18 decimals',
@@ -566,7 +571,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; } });
       // D1's batch is one transaction: all statements apply, or none
       const D1 = { prepare: sql => st(sql), batch: async list => { db.exec('BEGIN'); try { const out = []; for (const x of list) out.push(await x.run()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
-      Au2.SQL.schema.forEach(q => db.exec(q)); Pay.SQL.schema.forEach(q => db.exec(q));
+      [...Au2.SQL.schema, ...Pay.SQL.schema, ...RefP.SQL.schema, ...REP.SQL.schema].forEach(q => db.exec(q));
       const now = 1800000000, hash = await Au2.hashPassword('customer-pass-1');
       // (the fixtures here reuse amounts on purpose: ?15, the start of the reserved window, is set past every order)
       const order = (id, kind, user, amount, extra = {}) => { db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, extra.contact || '', 'Pro', 10, 30, 'trc20', TRON, amount, null, now - 60, '1.1.1.1', now + 1e9);
@@ -818,11 +823,12 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
 
     if (sqlite) {
       const Pay = await import(path.resolve(__dirname, '../../worker/pay.mjs')), Au3 = await import(path.resolve(__dirname, '../../worker/auth.mjs'));
+      const RE = await import(path.resolve(__dirname, '../../worker/refer.mjs'));
       // a database from before partners (and one with partners but no discounts): the columns are added, and adding them
       // again says "duplicate column"
       const old = new sqlite.DatabaseSync(':memory:');
-      old.exec(Pay.SQL.schema[0].replace(/, ref TEXT, ref_pct REAL, ref_disc REAL\)$/, ')')); old.exec(Au3.SQL.schema[0].replace(/ ref TEXT,/, ''));
-      old.exec(Ref.SQL.schema[0].replace(/, discount REAL NOT NULL DEFAULT 0\)$/, ')'));
+      old.exec(Pay.SQL.schema[0].replace(/, ref TEXT, ref_pct REAL, ref_disc REAL,\s*credit REAL, credit_user INTEGER\)$/, ')')); old.exec(Au3.SQL.schema[0].replace(/ ref TEXT,/, ''));
+      old.exec(Ref.SQL.schema[0].replace(/, discount REAL NOT NULL DEFAULT 0, user_id INTEGER\)$/, ')'));
       old.exec("INSERT INTO partners (code, name, pct, created) VALUES ('EARLY', 'Early', 30, 1)");
       Ref.SQL.migrate.forEach(q => old.exec(q)); Ref.SQL.indexes.forEach(q => old.exec(q));
       let dup = null; try { old.exec(Ref.SQL.migrate[0]); } catch (e) { dup = e.message; }
@@ -837,7 +843,7 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }),
         run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; } });
       const D1 = { prepare: sql => st(sql), batch: async list => { db.exec('BEGIN'); try { const out = []; for (const x of list) out.push(await x.run()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
-      [...Au3.SQL.schema, ...Pay.SQL.schema, ...Ref.SQL.schema, ...Ref.SQL.indexes].forEach(q => db.exec(q));
+      [...Au3.SQL.schema, ...Pay.SQL.schema, ...Ref.SQL.schema, ...RE.SQL.schema, ...Ref.SQL.indexes, ...RE.SQL.indexes].forEach(q => db.exec(q));
       const now = 1800000000, TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', hash = await Au3.hashPassword('customer-pass-1'), units = a => Pay.toUnits(a, 6);
       db.prepare(Ref.SQL.add).run('GOLDPRO', 'Ali', 30, 'tg @ali', now - 86400, 10);
       db.prepare(Ref.SQL.add).run('OLDP', 'Old partner', 20, '', now - 86400, 15);
@@ -923,6 +929,167 @@ const fs = require('node:fs'), path = require('node:path'), env = require('./lib
         after.paid === 5 && after.owed === 9.3 && Number(wrong) === 0 && det.orders.length === 4 && det.orders.filter(x => x.ref_disc === 10).length === 2 && det.payouts.length === 1 && det.payouts[0].note === 'TRC20 tx' &&
         det.orders.every(x => x.paid_at && x.ref_pct > 0), { after, det });
       ok('a list row rounds money to the cent', Ref.partnerRow({ code: 'X', name: 'x', pct: 30, active: 1, earned: 1.0000001, paid: 0.333333, revenue: 3.33333 }).owed === 0.67);
+    }
+  }
+
+  // ---- Refer & Earn: members, the 24-hour hold, the balance, withdrawals (worker/refer.mjs) ----
+  {
+    const RE = await import(path.resolve(__dirname, '../../worker/refer.mjs')), Ref = await import(path.resolve(__dirname, '../../worker/referral.mjs'));
+    const cs = RE.cleanSettings;
+    ok('refer: the settings are a bonus above 0 and up to 50%, a minimum withdrawal of 1–10000 USDT, on unless switched off; bad stored text gives 20% and 20 USDT',
+      JSON.stringify(cs({ pct: 20, min: 20 }).value) === '{"on":true,"pct":20,"min":20}' && JSON.stringify(cs({ on: false, pct: '12.5', min: '50' }).value) === '{"on":false,"pct":12.5,"min":50}' &&
+      !!cs({ pct: 0, min: 20 }).error && !!cs({ pct: 51, min: 20 }).error && !!cs({ pct: 20, min: 0.5 }).error && !!cs({ pct: 'x', min: 20 }).error && !!cs(null).error &&
+      JSON.stringify(RE.parseSettings('not json')) === '{"on":true,"pct":20,"min":20}' && JSON.stringify(RE.parseSettings(null)) === '{"on":true,"pct":20,"min":20}' &&
+      RE.DEFAULTS.pct === 20 && RE.DEFAULTS.min === 20 && RE.HOLD_HOURS === 24);
+    const codes = ['sara', 'ali.k-99', 'al', 'averyveryverylongname', '_x', 'Mixed9'].map(u => RE.codeFor(u, 0)).concat([RE.codeFor('sara', 42), RE.codeFor('averyveryverylongname', 9999)]);
+    ok('refer: a member\'s code comes from the username (a number added when taken), and is always a valid code',
+      codes.join() === 'SARA,ALIK-99,ALREF,AVERYVERYVERYL,XREF,MIXED9,SARA42,AVERYVERYVERYL9999' &&
+      codes.every(c => Ref.cleanCode(c) === c), codes);
+    const cf = [[10, 50], [10, 4], [10, 9.5], [10, 0], [0.5, 0.3], [27, 26.99], [10, -5], [9, 9], [27, 18]].map(x => RE.creditFor(x[0], x[1]));
+    ok('refer: the balance pays all of a price when it can; otherwise what there is, leaving at least 1 USDT to pay on the chain',
+      cf.join() === '10,4,9,0,0,26,0,9,18', cf);
+    ok('refer: a customer\'s name is shortened on the member\'s page', RE.shortName('sara') === 'sar*' && RE.shortName('abdullah99') === 'abd*****' && RE.shortName('ab') === 'a**');
+    ok('refer: withdrawal amounts are whole cents above 0', RE.cleanAmount('20') === 20 && RE.cleanAmount(20.555) === 20.56 && RE.cleanAmount(0) === null && RE.cleanAmount(-3) === null && RE.cleanAmount('x') === null);
+
+    if (sqlite) {
+      const Pay = await import(path.resolve(__dirname, '../../worker/pay.mjs')), Au = await import(path.resolve(__dirname, '../../worker/auth.mjs'));
+      const Sales = await import(path.resolve(__dirname, '../../worker/sales.mjs'));
+      // a database from before Refer & Earn gets its columns; a second run says "duplicate column"
+      const old = new sqlite.DatabaseSync(':memory:');
+      old.exec(Pay.SQL.schema[0].replace(/,\s*credit REAL, credit_user INTEGER\)$/, ')')); old.exec(Ref.SQL.schema[0].replace(/, user_id INTEGER\)$/, ')'));
+      RE.SQL.schema.forEach(q => old.exec(q)); RE.SQL.migrate.forEach(q => old.exec(q)); RE.SQL.indexes.forEach(q => old.exec(q));
+      let dup = null; try { old.exec(RE.SQL.migrate[0]); } catch (e) { dup = e.message; }
+      const cols = t => old.prepare('PRAGMA table_info(' + t + ')').all().map(c => c.name);
+      ok('refer: an existing database gets the member and balance columns, the withdrawals table and their indexes; a second run reports "duplicate column"',
+        cols('partners').includes('user_id') && cols('orders').includes('credit') && cols('orders').includes('credit_user') && cols('withdrawals').includes('address') && /duplicate column/i.test(String(dup)), { dup });
+
+      const db = new sqlite.DatabaseSync(':memory:');
+      const st = (sql, args = []) => ({ bind: (...x) => st(sql, x), sql,
+        first: async col => { const r = db.prepare(sql).get(...args); return col ? (r ? r[col] : null) : r || null; },
+        all: async () => ({ results: db.prepare(sql).all(...args).map(r => ({ ...r })) }),
+        run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; } });
+      const D1 = { prepare: sql => st(sql), batch: async list => { db.exec('BEGIN'); try { const out = []; for (const x of list) out.push(await x.run()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
+      [...Au.SQL.schema, ...Pay.SQL.schema, ...Ref.SQL.schema, ...RE.SQL.schema, ...Ref.SQL.indexes, ...RE.SQL.indexes].forEach(q => db.exec(q));
+      const T0 = 1800000000, H = 3600, TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', hash = await Au.hashPassword('customer-pass-1'), units = a => Pay.toUnits(a, 6);
+      const userOf = n => db.prepare('SELECT * FROM users WHERE username = ?1').get(n);
+      const ready = t => t - RE.HOLD_HOURS * H;
+      // bobby and alice are members; bobby brought alice
+      db.prepare(Au.SQL.create).run('bobby', hash, 'user', T0 + 30 * 86400, '', T0 - 86400, 0);
+      db.prepare(Au.SQL.create).run('alice', hash, 'user', T0 + 30 * 86400, '', T0 - 86400, 0);
+      db.prepare("UPDATE users SET ref = 'BOBBY' WHERE username = 'alice'").run();
+      const A = userOf('alice').id, B = userOf('bobby').id;
+      db.prepare(RE.SQL.join).run('BOBBY', 'bobby', 20, T0 - 86400, B);
+      db.prepare(RE.SQL.join).run('ALICE', 'alice', 20, T0 - 86400, A);
+      db.prepare(Ref.SQL.add).run('GOLDPRO', 'Ali', 30, '', T0 - 86400, 10);
+      let twice = null; try { db.prepare(RE.SQL.join).run('ALICE2', 'alice', 20, T0, A); } catch (e) { twice = e.message; }
+      ok('refer: one code per account (joining again is refused by the database); members do not show among the owner\'s partners',
+        /UNIQUE/i.test(String(twice)) && db.prepare(Ref.SQL.list).all().map(p => p.code).join() === 'GOLDPRO' && db.prepare(RE.SQL.member).get(A).code === 'ALICE', { twice });
+
+      // the member's own code on their own account is refused (a renewal, or a trial turning paid); for a new account it counts, with no discount
+      const own = await Ref.forOrder(D1, userOf('alice'), 'ALICE');
+      const ownTrial = await Ref.forOrder(D1, { ...userOf('alice'), ref: null, trial: 1 }, 'ALICE');
+      const fresh = await Ref.forOrder(D1, null, 'ALICE'), other = await Ref.forOrder(D1, userOf('bobby'), 'ALICE');
+      ok('refer: a member\'s own code never works on their own account; a new account made with it counts for them, with no discount',
+        own.error === Ref.OWN_CODE && ownTrial.error === Ref.OWN_CODE && fresh.ref === 'ALICE' && fresh.pct === 20 && fresh.disc === 0 && other.ref === null && !other.error, { own, ownTrial, fresh, other });
+
+      // orders as payCreate makes them (?15 past every order: amounts may repeat here)
+      const mk = (id, kind, user, usd, amount, ref, credit, at) => Number(db.prepare(Pay.SQL.create).run(id, kind, user, kind === 'new' ? hash : null, '', 'Pro', usd, 30, 'trc20', TRON, amount, null, at, '1.1.1.1', at + 1e9,
+        ref ? ref.ref : null, ref ? ref.pct : null, ref && ref.disc ? ref.disc : null, credit ? credit.usd : null, credit ? credit.user : null, credit ? ready(at) : null).changes);
+      const pay = async (id, at, amount) => Pay.fulfil(D1, Au, db.prepare(Pay.SQL.get).get(id), { txid: 'tx-' + id, units: units(amount || db.prepare(Pay.SQL.get).get(id).amount) }, at);
+      const me = t => RE.summary(db.prepare(RE.SQL.me).get(A, ready(t)), { min: 20 }, t);
+      const avail = t => db.prepare(RE.SQL.avail).get(A, ready(t)).c;
+      // cust1 buys with alice's link, then renews twice: 2 + 18 + 10 = 30 USDT of bonus, all paid at T0
+      mk('o1', 'new', 'cust1', 10, '10.0001', fresh, null, T0 - 60); await pay('o1', T0);
+      for (const [id, usd] of [['o2', 90], ['o3', 50]]) { mk(id, 'renew', 'cust1', usd, usd + '.0001', await Ref.forOrder(D1, userOf('cust1'), ''), null, T0 - 60); await pay(id, T0); }
+      // cust2 orders with the code but does not pay; cust3's payment waits for the admin: neither counts
+      mk('o4', 'new', 'cust2', 10, '10.0004', fresh, null, T0 - 60);
+      mk('o5', 'new', 'cust3', 10, '10.0005', fresh, null, T0 - 60); const r5 = await pay('o5', T0, '9');
+      const at1 = me(T0 + H);
+      ok('refer: a bonus counts only once the payment is confirmed (an unpaid order or one waiting for the check earns nothing), and is held for 24 hours',
+        userOf('cust1').ref === 'ALICE' && r5.status === 'review' && at1.held === 30 && at1.available === 0 && at1.earned === 30 && at1.orders === 3 && at1.buyers === 1 && at1.joined === 1 &&
+        at1.canWithdraw === false && at1.nextReady === T0 + 24 * H && avail(T0 + H) === 0, at1);
+      // nothing can be spent or withdrawn while it is on hold
+      const heldW = Number(db.prepare(RE.SQL.withdraw).run(A, 20, 'trc20', TRON, T0 + H, ready(T0 + H)).changes);
+      const heldC = Number(db.prepare(RE.SQL.creditOrder).run('c0', 'alice', 'Pro', 30, T0 + H, '1.1.1.1', 5, A, ready(T0 + H)).changes);
+      const heldP = mk('p0', 'renew', 'alice', 5, '5.0001', null, { usd: 5, user: A }, T0 + H);
+      ok('refer: a bonus on hold cannot be withdrawn or spent (full or part of a renewal)', heldW === 0 && heldC === 0 && heldP === 0);
+      const T2 = T0 + 24 * H + 1, at2 = me(T2);
+      ok('refer: after 24 hours it is in the balance; from the minimum a withdrawal can be asked', at2.held === 0 && at2.available === 30 && at2.canWithdraw === true && at2.nextReady === null, at2);
+
+      // withdrawals: one waiting at a time, at most the balance; a rejected one gives it back, a paid one does not
+      const w1 = Number(db.prepare(RE.SQL.withdraw).run(A, 15, 'trc20', TRON, T2, ready(T2)).changes);
+      const w2 = Number(db.prepare(RE.SQL.withdraw).run(A, 1, 'trc20', TRON, T2, ready(T2)).changes);
+      const afterW1 = avail(T2), wid1 = db.prepare("SELECT id FROM withdrawals WHERE user_id = ?1 AND status = 'pending'").get(A).id;
+      db.prepare(RE.SQL.reject).run(wid1, T2 + 60, 'wrong address');
+      const afterReject = avail(T2);
+      const w3 = Number(db.prepare(RE.SQL.withdraw).run(A, 31, 'trc20', TRON, T2, ready(T2)).changes);
+      const w4 = Number(db.prepare(RE.SQL.withdraw).run(A, 12, 'bep20', '0x' + 'a'.repeat(40), T2, ready(T2)).changes);
+      const wid4 = db.prepare("SELECT id FROM withdrawals WHERE user_id = ?1 AND status = 'pending'").get(A).id;
+      const paid1 = Number(db.prepare(RE.SQL.markPaid).run(wid4, T2 + 120, 'txid abc').changes), paid2 = Number(db.prepare(RE.SQL.markPaid).run(wid4, T2 + 130, 'again').changes);
+      const rejPaid = Number(db.prepare(RE.SQL.reject).run(wid4, T2 + 140, 'late').changes);
+      ok('refer: withdrawals: one waiting at a time and never more than the balance; rejected gives the amount back, paid keeps it out; a decided one cannot be changed',
+        w1 === 1 && w2 === 0 && afterW1 === 1500 && afterReject === 3000 && w3 === 0 && w4 === 1 && paid1 === 1 && paid2 === 0 && rejPaid === 0 && avail(T2) === 1800 &&
+        db.prepare(RE.SQL.withdrawals).all(A).map(w => w.status + ':' + w.usd).join() === 'paid:12,rejected:15', { w1, w2, afterW1, afterReject, w3, w4, paid1, paid2, rejPaid });
+
+      // a renewal of alice's own account paid in part from the balance: 27 USDT, 18 from the balance, 9 on the chain
+      const rA = await Ref.forOrder(D1, userOf('alice'), ''), cr = RE.creditFor(27, avail(T2) / 100);
+      const p1 = mk('p1', 'renew', 'alice', 27 - cr, '9.0001', rA, { usd: cr, user: A }, T2);
+      const zeroLeft = avail(T2), cBlocked = Number(db.prepare(RE.SQL.creditOrder).run('c1', 'alice', 'Pro', 30, T2, '1.1.1.1', 1, A, ready(T2)).changes);
+      const expBefore = userOf('alice').expires, rp1 = await pay('p1', T2 + 60), o_p1 = db.prepare(Pay.SQL.get).get('p1');
+      const bob = RE.summary(db.prepare(RE.SQL.me).get(B, ready(T2 + 25 * H)), { min: 20 }, T2 + 25 * H);
+      ok('refer: part of a renewal paid from the balance holds that part at once (nothing else can use it); paid, the account is renewed; the referrer earns only on the USDT part',
+        rA.ref === 'BOBBY' && cr === 18 && p1 === 1 && zeroLeft === 0 && cBlocked === 0 && rp1.status === 'paid' && userOf('alice').expires === expBefore + 30 * 86400 &&
+        o_p1.usd === 9 && o_p1.credit === 18 && Pay.publicOrder(o_p1, T2).credit === 18 && bob.available === 1.8 && bob.earned === 1.8, { cr, p1, zeroLeft, rp1, bob });
+
+      // more bonus (cust1 renews again: 20), then a part-paid order that expires gives its part back
+      mk('o6', 'renew', 'cust1', 100, '100.0001', await Ref.forOrder(D1, userOf('cust1'), ''), null, T0 - 60); await pay('o6', T0);
+      mk('p2', 'renew', 'alice', 7, '7.0001', rA, { usd: 20, user: A }, T2);
+      const held2 = avail(T2);
+      db.prepare(Pay.SQL.expire).run(T2 + 1);
+      const back = avail(T2);
+      // a renewal paid in full from the balance (written as being applied, then applied once)
+      const c2 = Number(db.prepare(RE.SQL.creditOrder).run('c2', 'alice', 'Pro', 30, T2 + 100, '1.1.1.1', 10, A, ready(T2 + 100)).changes);
+      const exp2 = userOf('alice').expires, rc2 = await Pay.fulfilCredit(D1, Au, db.prepare(Pay.SQL.get).get('c2'), T2 + 100), o_c2 = db.prepare(Pay.SQL.get).get('c2');
+      ok('refer: an order that expires gives its part of the balance back; a renewal paid in full from the balance is applied at once (no USDT, no bonus for anyone)',
+        held2 === 0 && back === 2000 && c2 === 1 && rc2.status === 'paid' && userOf('alice').expires === exp2 + 30 * 86400 && o_c2.net === 'balance' && o_c2.usd === 0 && o_c2.credit === 10 &&
+        o_c2.status === 'paid' && avail(T2 + 100) === 1000 && Pay.publicOrder(o_c2, T2).netLabel === 'Referral balance', { held2, back, c2, rc2 });
+      // the expired order's payment arrives late, after the balance was spent: it waits for the admin
+      const rp2 = await pay('p2', T2 + 200), o_p2 = db.prepare(Pay.SQL.get).get('p2');
+      ok('refer: a late payment of an order whose balance part was spent meanwhile is not applied: it waits for the admin, with the reason',
+        rp2.status === 'review' && /no longer there/.test(o_p2.note) && userOf('alice').expires === exp2 + 30 * 86400, { rp2, note: o_p2.note });
+      db.prepare(Pay.SQL.cancel).run('p2');
+
+      // the owner's tools: the member list, taking a bonus back, switching a member off
+      const row = () => db.prepare(RE.SQL.list).all(ready(T2 + 300)).map(RE.memberRow).find(r => r.userId === A);
+      const before = row();
+      ok('refer: the admin list adds up each member\'s accounts, paid orders, earned, on hold, spent, withdrawn and balance',
+        before.code === 'ALICE' && before.username === 'alice' && before.joined === 1 && before.orders === 4 && before.earned === 50 && before.held === 0 &&
+        before.spent === 28 && before.withdrawn === 12 && before.available === 10 && db.prepare(RE.SQL.bonuses).all(A).length === 4 && db.prepare(RE.SQL.spends).all(A).length === 2 &&
+        db.prepare(RE.SQL.requests).all()[0].username === 'alice', before);
+      const ub = Number(db.prepare(RE.SQL.unbonus).run('o6', A).changes), ubOther = Number(db.prepare(RE.SQL.unbonus).run('p1', A).changes);
+      const taken = row(), sm = me(T2 + 300);
+      ok('refer: a bonus taken back (only of the member\'s own referrals) can leave the balance below zero: nothing can be spent or withdrawn until it is covered; the member sees 0',
+        ub === 1 && ubOther === 0 && taken.earned === 30 && taken.available === -10 && sm.available === 0 && sm.canWithdraw === false &&
+        Number(db.prepare(RE.SQL.withdraw).run(A, 1, 'trc20', TRON, T2 + 300, ready(T2 + 300)).changes) === 0, { taken, sm });
+      // switched off: the code stops working for new customers, existing ones earn nothing, the balance is frozen
+      mk('o7', 'renew', 'cust1', 100, '100.0002', await Ref.forOrder(D1, userOf('cust1'), ''), null, T0 - 60); await pay('o7', T0);   // +20: balance 10 again
+      db.prepare(RE.SQL.setActive).run(A, 0);
+      const offNew = await Ref.forOrder(D1, null, 'ALICE'), offOld = await Ref.forOrder(D1, userOf('cust1'), '');
+      const offC = Number(db.prepare(RE.SQL.creditOrder).run('c3', 'alice', 'Pro', 30, T2 + 400, '1.1.1.1', 5, A, ready(T2 + 400)).changes);
+      const offW = Number(db.prepare(RE.SQL.withdraw).run(A, 5, 'trc20', TRON, T2 + 400, ready(T2 + 400)).changes);
+      db.prepare(RE.SQL.setActive).run(A, 1);
+      const onC = Number(db.prepare(RE.SQL.creditOrder).run('c4', 'alice', 'Pro', 30, T2 + 400, '1.1.1.1', 5, A, ready(T2 + 400)).changes);
+      ok('refer: a member switched off: the code is refused for new customers, their customers\' payments earn nothing, the balance can be neither spent nor withdrawn; switched on, it works again',
+        /not recognised/.test(offNew.error) && offOld.ref === 'ALICE' && offOld.pct === 0 && offC === 0 && offW === 0 && onC === 1, { offNew, offOld, offC, offW, onC });
+      // a new bonus rate counts from the next order; paid orders keep theirs
+      db.prepare(RE.SQL.setPct).run(25);
+      const next = await Ref.forOrder(D1, userOf('cust1'), '');
+      ok('refer: a new bonus rate is every member\'s from the next order; partners keep their own share; paid orders keep their rate',
+        next.pct === 25 && db.prepare("SELECT pct FROM partners WHERE code = 'GOLDPRO'").get().pct === 30 && db.prepare("SELECT ref_pct FROM orders WHERE id = 'o3'").get().ref_pct === 20, next);
+      // the sales dashboard counts USDT only: a renewal paid from the balance is not a sale
+      const tot = db.prepare(Sales.SQL.total).get();
+      ok('refer: renewals paid from the balance are not counted as sales', tot.sales === db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status = 'paid' AND net != 'balance'").get().n &&
+        db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status = 'paid' AND net = 'balance'").get().n === 1, tot);
     }
   }
 

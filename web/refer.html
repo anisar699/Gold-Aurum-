@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Refer &amp; Earn · XAUUSD Terminal</title>
+<meta name="description" content="Share your link to XAUUSD Terminal and earn a bonus on every payment from the traders you bring.">
+<meta name="theme-color" content="#100f0c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+<style>
+/* Refer & Earn: a customer's own link, the bonus on every payment from the traders they bring, the balance (renew
+   a plan with it, or withdraw it in USDT) and its history. Data: GET /api/refer; join and withdraw: POST. */
+:root {
+  --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
+  --fg: #efebe2; --sub: #aaa497; --muted: #918a7b; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --up: #26a69a; --down: #ef5350; --warn: #ffa726;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: radial-gradient(70% 40% at 50% 0%, rgba(212,175,55,.09), transparent 70%), var(--bg); color: var(--fg); font: 15px/1.55 var(--font-body); -webkit-font-smoothing: antialiased; min-height: 100vh; }
+a { color: inherit; }
+button, input, select { font: inherit; color: inherit; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 max(18px, env(safe-area-inset-left, 0px)) 0 max(18px, env(safe-area-inset-right, 0px)); }
+nav { border-bottom: 1px solid var(--line); }
+nav .wrap { max-width: 1100px; display: flex; align-items: center; gap: 14px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 0; }
+.au { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--gold-deep); display: grid; place-items: center; flex: none;
+  background: radial-gradient(120% 120% at 30% 20%, rgba(242,210,122,.22), rgba(212,175,55,.05) 60%, transparent); }
+.au b { font: 700 17px/1 var(--font-display); color: var(--gold); }
+.brand span { font: 700 19px/1 var(--font-display); letter-spacing: .06em; white-space: nowrap; }
+nav .right { margin-left: auto; display: flex; gap: 8px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 11px 18px; font: 600 15px/1 var(--font-body); text-decoration: none; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+.btn:hover { border-color: #3a3428; }
+.btn.gold { color: #17130a; border-color: var(--gold); background: linear-gradient(180deg, var(--gold-soft), var(--gold)); }
+.btn.sm { padding: 8px 13px; font-size: 13.5px; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+h1 { font: 700 clamp(32px, 6.5vw, 46px)/1.05 var(--font-display); letter-spacing: .02em; margin: 34px 0 8px; }
+h2 { font: 700 22px/1.15 var(--font-display); letter-spacing: .03em; margin: 0 0 12px; }
+.lead { color: var(--sub); margin: 0 0 22px; font-size: 16px; }
+.card { background: var(--frame); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+.lbl { display: block; color: var(--sub); font-size: 12.5px; font-weight: 600; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .08em; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; padding: 0; list-style: none; counter-reset: s; }
+.steps li { background: var(--frame); border: 1px solid var(--line); border-radius: 12px; padding: 14px; counter-increment: s; font-size: 14px; color: var(--sub); }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; margin: 0 0 8px; font: 700 16px/1 var(--font-display); color: var(--gold); border: 1px solid var(--gold-deep); }
+.steps b { color: var(--fg); display: block; margin-bottom: 2px; }
+.msg { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; font-size: 14px; border: 1px solid; }
+.msg.err { color: #ffb3b1; background: rgba(239,83,80,.08); border-color: rgba(239,83,80,.35); }
+.msg.ok { color: #9be0d8; background: rgba(38,166,154,.08); border-color: rgba(38,166,154,.35); }
+.msg.info { color: var(--gold-soft); background: rgba(212,175,55,.07); border-color: rgba(212,175,55,.3); }
+.note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+.link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.link code { display: block; font: 600 14px/1.5 var(--font-mono); word-break: break-all; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; color: var(--gold-soft); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.stat span { display: block; color: var(--muted); font-size: 12.5px; }
+.stat b { display: block; font: 600 22px/1.25 var(--font-mono); margin-top: 2px; overflow-wrap: anywhere; }
+.stat.main { grid-column: 1 / -1; background: rgba(212,175,55,.06); border-color: var(--gold-deep); }
+.stat.main b { font-size: clamp(30px, 8vw, 40px); color: var(--gold-soft); }
+.stat small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+label.f { display: block; margin: 0 0 14px; }
+label.f > span { display: block; margin: 0 0 6px; color: var(--sub); font-size: 13px; font-weight: 500; }
+input[type=text], input[type=password], input[type=number], select { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 15px; outline: none; }
+input:focus, select:focus { border-color: var(--gold-deep); box-shadow: 0 0 0 3px rgba(212,175,55,.13); }
+.two { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+.check { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; color: var(--sub); font-size: 14px; }
+.check input { accent-color: var(--gold); width: 18px; height: 18px; margin-top: 2px; flex: none; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding: 0 8px 8px 0; }
+td { padding: 9px 8px 9px 0; border-top: 1px solid var(--line); vertical-align: top; }
+td.n { font-family: var(--font-mono); white-space: nowrap; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.tag.hold { color: var(--gold-soft); border-color: var(--gold-deep); }
+.tag.ok { color: #9be0d8; border-color: rgba(38,166,154,.45); }
+.tag.bad { color: #ffb3b1; border-color: rgba(239,83,80,.45); }
+.empty { color: var(--muted); font-size: 14px; }
+ul.rules { margin: 0; padding-left: 20px; color: var(--sub); font-size: 14px; }
+ul.rules li { margin: 4px 0; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; font-size: 14px; z-index: 10; }
+footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 620px) {
+  .steps { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .two { grid-template-columns: 1fr; gap: 0; }
+  .link { grid-template-columns: 1fr; }
+  nav .brand span { font-size: 17px; }
+  table.resp thead { display: none; }
+  table.resp tr { display: block; border-top: 1px solid var(--line); padding: 8px 0; }
+  table.resp td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 3px 0; }
+  table.resp td::before { content: attr(data-k); color: var(--muted); font-size: 12.5px; font-family: var(--font-body); }
+}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>XAUUSD Terminal</span></a>
+  <div class="right"><a class="btn sm" href="/help">Help</a><a class="btn sm" href="/login?next=/refer" id="navIn">Sign in</a><button class="btn sm" type="button" id="navOut" hidden>Sign out</button></div>
+</div></nav>
+
+<main class="wrap">
+  <h1>Refer &amp; Earn</h1>
+  <p class="lead" id="lead">Share your link with other traders. Every time a trader you bring pays for XAUUSD Terminal, you earn a bonus. Use it to renew your own plan, or withdraw it in USDT.</p>
+  <p class="msg" id="msg" role="alert" hidden></p>
+
+  <ol class="steps">
+    <li><b>Share your link</b>Join below and get your own link and code. Send it to your group or friends.</li>
+    <li><b>They subscribe</b><span id="stepEarn">You earn 20% of every payment they make, for as long as they stay subscribed.</span></li>
+    <li><b>Use your balance</b><span id="stepUse">Renew your own plan with it, or withdraw it in USDT once you have 20 USDT.</span></li>
+  </ol>
+
+  <!-- signed out -->
+  <section class="card" id="outBox" hidden>
+    <h2>Join with your account</h2>
+    <p class="note" style="margin:0 0 14px">Sign in to get your link. No account yet? Get one first: then you can join.</p>
+    <div class="row"><a class="btn gold" href="/login?next=/refer">Sign in</a><a class="btn" href="/pay">Get an account</a></div>
+  </section>
+
+  <!-- signed in, not a member yet -->
+  <section class="card" id="joinBox" hidden>
+    <h2>Get your referral link</h2>
+    <label class="check"><input type="checkbox" id="agree"><span>I agree to the <a href="/legal#refer">Refer &amp; Earn terms</a>: a bonus counts only on real, confirmed payments; my own link does not work on my own account; fake or abusive referrals can be refused and their bonus taken back.</span></label>
+    <button class="btn gold" type="button" id="join">Join Refer &amp; Earn</button>
+  </section>
+  <p class="msg info" id="pausedBox" hidden></p>
+
+  <!-- a member -->
+  <div id="memberBox" hidden>
+    <p class="msg err" id="holdNote" hidden>Your Refer &amp; Earn account is on hold: your link does not work and your balance cannot be used for now. Please contact support.</p>
+    <section class="card">
+      <span class="lbl">Your link</span>
+      <div class="link"><code id="myLink"></code><button class="btn sm" type="button" id="copyLink">Copy link</button></div>
+      <div class="row">
+        <span class="note" style="margin:0">Your code: <b id="myCode" style="font-family:var(--font-mono);color:var(--fg)"></b></span>
+        <button class="btn sm" type="button" id="copyCode">Copy code</button>
+        <a class="btn sm" id="shareWa" target="_blank" rel="noopener">Share on WhatsApp</a>
+        <a class="btn sm" id="shareTg" target="_blank" rel="noopener">Share on Telegram</a>
+      </div>
+      <p class="note">A trader who opens your link (or types your code at checkout) and pays becomes your customer. Their later payments count for you too.</p>
+    </section>
+
+    <section class="card">
+      <span class="lbl">Your balance</span>
+      <div class="stats">
+        <div class="stat main"><span>Available</span><b id="sAvail">0.00 USDT</b><small id="sAvailNote"></small></div>
+        <div class="stat"><span>On hold (24 hours)</span><b id="sHeld">0.00</b><small id="sHeldNote"></small></div>
+        <div class="stat"><span>Earned in all</span><b id="sEarned">0.00</b></div>
+        <div class="stat"><span>Paying customers</span><b id="sBuyers">0</b><small id="sJoined"></small></div>
+        <div class="stat"><span>Used for plans</span><b id="sSpent">0.00</b></div>
+        <div class="stat"><span>Withdrawn</span><b id="sOut">0.00</b></div>
+      </div>
+      <div class="row"><a class="btn gold" href="/pay?renew=1" id="renewBtn">Renew my plan with the balance</a></div>
+    </section>
+
+    <section class="card" id="wdBox">
+      <h2>Withdraw in USDT</h2>
+      <p class="msg info" id="wdWait" hidden></p>
+      <p class="note" id="wdShort" style="margin:0 0 12px" hidden></p>
+      <form id="wdForm" novalidate>
+        <div class="two">
+          <label class="f"><span>Amount (USDT)</span><input type="number" id="wdUsd" min="1" step="0.01" inputmode="decimal"></label>
+          <label class="f"><span>Network</span><select id="wdNet"><option value="trc20">USDT · TRC20 (Tron)</option><option value="bep20">USDT · BEP20 (BNB Smart Chain)</option></select></label>
+        </div>
+        <label class="f"><span>Your USDT address on that network</span><input type="text" id="wdAddr" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. TQn9Y2… or 0x5aAeb6…"></label>
+        <label class="f"><span>Your password (to confirm it is you)</span><input type="password" id="wdPass" autocomplete="current-password" maxlength="128"></label>
+        <p class="msg" id="wdMsg" role="alert" hidden></p>
+        <button class="btn gold" type="submit" id="wdGo">Ask for the withdrawal</button>
+        <p class="note">Check the address and the network: USDT sent to a wrong address cannot be returned. We send withdrawals by hand to your address; this page shows when it is paid.</p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Your bonuses</h2>
+      <div id="bonusList"></div>
+    </section>
+    <section class="card" id="histBox">
+      <h2>Withdrawals and plans</h2>
+      <div id="histList"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>The rules</h2>
+    <ul class="rules" id="rules"></ul>
+    <p class="note">Full terms: <a href="/legal#refer">Refer &amp; Earn terms</a>. Questions: <a href="/help">Help &amp; Support</a>.</p>
+  </section>
+</main>
+<footer><div class="wrap">XAUUSD Terminal is an analysis tool, not financial advice.<div style="margin-top:6px"><a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#refer">Refer &amp; Earn terms</a> · <a href="/legal#privacy">Privacy</a></div></div></footer>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function meta(name) { try { var m = document.querySelector('meta[name="' + name + '"]'); return m ? JSON.parse(m.getAttribute('content')) : null; } catch (e) { return null; } }
+  var site = meta('aurum-site') || {}, acct = meta('aurum-account'), P = site.refer || { on: true, pct: 20, min: 20, holdHours: 24 };
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function day(s) { var d = new Date(s * 1000); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
+  function when(s) { var d = new Date(s * 1000); return day(s) + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function usdt(v) { return (Math.round((+v || 0) * 100) / 100).toFixed(2); }
+  function say(el, t, kind) { el.textContent = t || ''; el.className = 'msg ' + (kind || 'err'); el.hidden = !t; }
+  var toastT = null;
+  function toast(t) { var e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { e.hidden = true; }, 2500); }
+  function copy(text, what) {
+    var ok = function () { toast(what + ' copied'); }, no = function () { toast('Select it and copy'); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, no); else no(); } catch (e) { no(); }
+  }
+  function api(method, url, body) {
+    var o = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (body) { o.headers['content-type'] = 'application/json'; o.body = JSON.stringify(body); }
+    return fetch(url, o).then(function (r) { return r.json().then(function (j) { j.httpStatus = r.status; return j; }, function () { return { ok: false, error: 'The server answered ' + r.status }; }); },
+      function () { return { ok: false, error: 'No connection. Check the internet and try again.' }; });
+  }
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function table(cols, rows) {
+    return el('table', { class: 'resp' }, [el('thead', null, [el('tr', null, cols.map(function (c) { return el('th', { text: c }); }))]),
+      el('tbody', null, rows.map(function (r) { return el('tr', null, r.map(function (c, i) { var td = el('td', { 'data-k': cols[i] }, [c.node || c.text || '']); if (c.n) td.className = 'n'; return td; })); }))]);
+  }
+  function tag(t, k) { return el('span', { class: 'tag ' + (k || ''), text: t }); }
+
+  // the program's rules, as set by the owner
+  function rules(p) {
+    $('stepEarn').textContent = 'You earn ' + p.pct + '% of every payment they make, for as long as they stay subscribed.';
+    $('stepUse').textContent = 'Renew your own plan with it, or withdraw it in USDT once you have ' + p.min + ' USDT.';
+    var r = ['You earn ' + p.pct + '% of each payment from a trader you brought: their first plan and every renewal.',
+      'A bonus counts only when the payment is confirmed. It stays on hold for ' + p.holdHours + ' hours, then joins your available balance.',
+      'Use the balance to renew your own plan (all of the price or part of it), or withdraw it in USDT from ' + p.min + ' USDT. One withdrawal at a time.',
+      'Your own link or code does not work on your own account.',
+      'A bonus is counted on the USDT the trader paid, not on a part paid from a balance.',
+      'Fake accounts or other abuse: we can refuse a withdrawal, put the account on hold and take the bonus back.'];
+    $('rules').replaceChildren.apply($('rules'), r.map(function (t) { return el('li', { text: t }); }));
+  }
+  rules(P);
+
+  if (acct) { $('navIn').hidden = true; $('navOut').hidden = false; }
+  $('navOut').addEventListener('click', function () { api('POST', '/api/logout', {}).then(function () { location.replace('/'); }); });
+  if (!acct) { $('outBox').hidden = false; if (!P.on) say($('msg'), 'Refer & Earn is paused for new members right now.', 'info'); return; }
+  if (acct.exp && acct.exp * 1000 < Date.now()) say($('msg'), 'Your access has expired. Renew it with your balance or with USDT.', 'info');
+
+  var data = null;
+  function load() {
+    return api('GET', '/api/refer').then(function (j) {
+      if (!j.ok) { if (j.httpStatus === 401) { location.replace('/login?next=/refer'); return; } say($('msg'), j.error || 'Could not load Refer & Earn.'); return; }
+      data = j; rules(j.program);
+      $('joinBox').hidden = true; $('pausedBox').hidden = true; $('memberBox').hidden = true;
+      if (!j.member) {
+        if (j.canJoin) $('joinBox').hidden = false;
+        else say($('pausedBox'), acct.role === 'admin' ? 'Admin accounts do not take part in Refer & Earn. Manage it on the admin page.' : 'Refer & Earn is paused for new members right now. Please check back later.', 'info');
+        return;
+      }
+      show(j);
+    });
+  }
+  function show(j) {
+    var m = j.member;
+    $('memberBox').hidden = false; $('holdNote').hidden = m.active;
+    $('myLink').textContent = j.link; $('myCode').textContent = m.code;
+    var text = 'Gold traders: try XAUUSD Terminal, the gold chart with ready setups. Sign up with my link: ' + j.link;
+    $('shareWa').href = 'https://wa.me/?text=' + encodeURIComponent(text);
+    $('shareTg').href = 'https://t.me/share/url?url=' + encodeURIComponent(j.link) + '&text=' + encodeURIComponent('Gold traders: try XAUUSD Terminal, the gold chart with ready setups.');
+    $('sAvail').textContent = usdt(m.available) + ' USDT';
+    $('sAvailNote').textContent = m.canWithdraw ? 'Ready to withdraw or to renew your plan.' : m.available > 0 ? 'Use it to renew your plan. Withdraw from ' + m.min + ' USDT.' : 'Share your link: bonuses show here.';
+    $('sHeld').textContent = usdt(m.held);
+    $('sHeldNote').textContent = m.nextReady ? 'Next one available ' + when(m.nextReady) : '';
+    $('sEarned').textContent = usdt(m.earned);
+    $('sBuyers').textContent = String(m.buyers);
+    $('sJoined').textContent = m.joined + ' account' + (m.joined === 1 ? '' : 's') + ' from your link';
+    $('sSpent').textContent = usdt(m.spent); $('sOut').textContent = usdt(m.withdrawn);
+    var canRenew = m.active && m.available > 0;
+    $('renewBtn').setAttribute('aria-disabled', String(!canRenew));
+    $('renewBtn').title = canRenew ? '' : 'Your available balance is empty';
+    // withdrawing: one at a time, from the minimum
+    var waiting = (j.withdrawals || []).filter(function (w) { return w.status === 'pending'; })[0];
+    $('wdWait').hidden = !waiting;
+    if (waiting) say($('wdWait'), 'Your withdrawal of ' + usdt(waiting.usd) + ' USDT (' + (waiting.net === 'trc20' ? 'TRC20' : 'BEP20') + ') is waiting to be sent. You can ask for the next one once it is paid.', 'info');
+    var short = !waiting && !m.canWithdraw;
+    $('wdShort').hidden = !short;
+    if (short) $('wdShort').textContent = !m.active ? 'Withdrawals are on hold for your account.' : 'You can withdraw from ' + m.min + ' USDT. Available now: ' + usdt(m.available) + ' USDT.';
+    $('wdForm').hidden = !!waiting || !m.canWithdraw;
+    if (!$('wdUsd').value) $('wdUsd').value = usdt(m.available);
+    $('wdUsd').min = String(m.min); $('wdUsd').max = usdt(m.available);
+    // the bonuses: who (shortened), the payment, the bonus and when it becomes available
+    var now = Date.now() / 1000, b = j.bonuses || [];
+    $('bonusList').replaceChildren(b.length ? table(['Date', 'Customer', 'Payment', 'Bonus', 'Status'], b.map(function (x) {
+      var ready = x.readyAt <= now;
+      return [{ text: day(x.paidAt) }, { text: x.who }, { text: x.plan + (x.kind === 'new' ? ' (new)' : ' (renewal)') + ' · ' + usdt(x.usd) + ' USDT' },
+        { text: '+' + usdt(x.bonus) + ' (' + x.pct + '%)', n: true }, { node: ready ? tag('Available', 'ok') : tag('On hold until ' + when(x.readyAt), 'hold') }];
+    })) : el('p', { class: 'empty', text: 'No bonuses yet. When a trader you brought pays, it shows here.' }));
+    // withdrawals and what the balance paid for
+    var h = [].concat((j.withdrawals || []).map(function (w) {
+      return { at: w.at, row: [{ text: day(w.at) }, { text: 'Withdrawal · ' + (w.net === 'trc20' ? 'TRC20' : 'BEP20') + ' · ' + w.address.slice(0, 6) + '…' + w.address.slice(-4) },
+        { text: '−' + usdt(w.usd), n: true }, { node: w.status === 'paid' ? tag('Paid', 'ok') : w.status === 'rejected' ? el('span', null, [tag('Refused', 'bad'), w.note ? el('div', { class: 'note', style: 'margin:4px 0 0', text: w.note }) : null]) : tag('Waiting', 'hold') }] };
+    }), (j.spends || []).map(function (s) {
+      return { at: s.at, row: [{ text: day(s.at) }, { text: 'Plan · ' + s.plan }, { text: '−' + usdt(s.credit), n: true },
+        { node: s.status === 'paid' ? tag('Paid', 'ok') : s.status === 'pending' ? tag('Waiting for the USDT part', 'hold') : tag('Being checked', 'hold') }] };
+    })).sort(function (a, b) { return b.at - a.at; });
+    $('histList').replaceChildren(h.length ? table(['Date', 'What', 'USDT', 'Status'], h.map(function (x) { return x.row; })) : el('p', { class: 'empty', text: 'Nothing yet.' }));
+  }
+  $('renewBtn').addEventListener('click', function (e) { if ($('renewBtn').getAttribute('aria-disabled') === 'true') { e.preventDefault(); toast('Your available balance is empty'); } });
+  $('copyLink').addEventListener('click', function () { if (data) copy(data.link, 'Link'); });
+  $('copyCode').addEventListener('click', function () { if (data) copy(data.member.code, 'Code'); });
+  $('join').addEventListener('click', function () {
+    if (!$('agree').checked) { $('agree').focus(); return say($('msg'), 'Tick the box to agree to the terms first.'); }
+    $('join').disabled = true; say($('msg'), '');
+    api('POST', '/api/refer/join', { agree: true }).then(function (j) {
+      $('join').disabled = false;
+      if (!j.ok) return say($('msg'), j.error || 'Could not join.');
+      toast('Welcome to Refer & Earn'); load();
+    });
+  });
+  $('wdForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var m = data && data.member, v = Math.round(+$('wdUsd').value * 100) / 100, addr = $('wdAddr').value.trim(), net = $('wdNet').value;
+    if (!m) return;
+    if (!(v >= m.min)) { $('wdUsd').focus(); return say($('wdMsg'), 'The least you can withdraw is ' + m.min + ' USDT.'); }
+    if (v > m.available) { $('wdUsd').focus(); return say($('wdMsg'), 'You have ' + usdt(m.available) + ' USDT available.'); }
+    if (net === 'trc20' ? !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(addr) : !/^0x[0-9a-fA-F]{40}$/.test(addr)) {
+      $('wdAddr').focus(); return say($('wdMsg'), net === 'trc20' ? 'A Tron (TRC20) address starts with T and has 34 characters.' : 'A BEP20 address starts with 0x and has 42 characters.');
+    }
+    if (!$('wdPass').value) { $('wdPass').focus(); return say($('wdMsg'), 'Enter your password.'); }
+    $('wdGo').disabled = true; say($('wdMsg'), '');
+    api('POST', '/api/refer/withdraw', { usd: v, net: net, address: addr, password: $('wdPass').value }).then(function (j) {
+      $('wdGo').disabled = false; $('wdPass').value = '';
+      if (!j.ok) { var f = { usd: 'wdUsd', address: 'wdAddr', password: 'wdPass', net: 'wdNet' }[j.field]; if (f) $(f).focus(); return say($('wdMsg'), j.error || 'Could not ask for it.'); }
+      $('wdUsd').value = ''; $('wdAddr').value = '';
+      toast('Withdrawal asked'); load();
+    });
+  });
+  load();
+})();
+</script>
+</body>
+</html>

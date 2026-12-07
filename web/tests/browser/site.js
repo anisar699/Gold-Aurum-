@@ -314,12 +314,12 @@ const frame = m => JSON.stringify(m) + '\x1e';
       ok('chart audit TA2: a demo recorded while its newest minute was open shows the recording time (19:44), not the minute\'s end (19:45)', /recorded up to 27 Nov, 19:44 UTC$/.test(ev.age) && /recorded up to 27 Nov, 19:44 UTC/.test(ev.banner), ev);
     }
   }
-  // the legal page: four sections, no script, no CSP problems
+  // the legal page: five sections, no script, no CSP problems
   {
     const L2 = await open('legal'); await L2.p.waitForTimeout(300);
     const lg2 = await L2.p.evaluate(() => ({ ids: [...document.querySelectorAll('main section')].map(s => s.id), scripts: document.scripts.length, h: document.querySelector('h1').textContent }));
-    ok('the legal page has the Terms, Privacy, Refund and Risk sections, runs no script and has no CSP problems',
-      lg2.ids.join() === 'terms,privacy,refunds,risk' && lg2.scripts === 0 && L2.log.violations.length === 0 && L2.log.errors.length === 0, lg2);
+    ok('the legal page has the Terms, Privacy, Refund, Refer & Earn and Risk sections, runs no script and has no CSP problems',
+      lg2.ids.join() === 'terms,privacy,refunds,refer,risk' && lg2.scripts === 0 && L2.log.violations.length === 0 && L2.log.errors.length === 0, lg2);
     await L2.p.close();
   }
   // the landing page's trial buttons lead to /trial

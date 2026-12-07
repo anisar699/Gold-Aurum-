@@ -368,7 +368,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     if (site.turnstile && !tsToken) return say($('msg'), !window.turnstile ? 'The security check could not load. Check the connection or any content blocker, then reload.'
       : !$('tsMsg').hidden ? 'The security check above did not pass: see the note under it.' : 'Wait a moment for the security check above to finish.');
     $('go').disabled = true; say($('msg'), '');
-    api('POST', '/api/pay/order', { plan: +plan.value, net: net ? net.value : undefined, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), ref: ref || undefined,
+    api('POST', '/api/pay/order', { plan: +plan.value, net: net && !all ? net.value : undefined, kind: kind, username: user, password: kind === 'new' ? $('pass').value : undefined, contact: $('contact').value.trim(), ref: ref || undefined,
       useBalance: bal || undefined, turnstile: tsToken || undefined })
       .then(function (j) {
         $('go').disabled = false;

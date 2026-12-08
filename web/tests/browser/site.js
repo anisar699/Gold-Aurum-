@@ -408,6 +408,23 @@ const frame = m => JSON.stringify(m) + '\x1e';
       notice.every(n => n.n === 1 && n.text === 'unvalidated' && n.target === '_blank' && /noopener/.test(n.rel) && n.sw <= n.iw) && card.length === 1 && /^How setups are tested\|Setup analyzer$/.test(card[0]) && faq.length === 1 && faq[0] === 'Methodology',
       { notice, card, faq });
   }
+  // the link from "unvalidated" lands on its section with the heading in view, on a computer and a phone (the page keeps
+  // settling for a moment after a jump, so the heading needs room above it)
+  {
+    const landed = [];
+    for (const [name, opts] of [['computer', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+      const ctx = await browser.newContext(opts), p = await ctx.newPage();
+      await p.route(/fonts\.(googleapis|gstatic)\.com|cloudflareinsights/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      await p.goto(url + 'methodology#setups', { waitUntil: 'load' });
+      // the jump is a smooth scroll of about a second: wait until the position has not moved for three samples
+      let prev = -1, still = 0;
+      for (let i = 0; i < 40 && still < 3; i++) { const y = await p.evaluate(() => Math.round(scrollY)); still = (y === prev && y > 0) ? still + 1 : 0; prev = y; await p.waitForTimeout(300); }
+      landed.push({ name, ...await p.evaluate(() => { const r = document.getElementById('setups').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), ih: innerHeight, y: Math.round(scrollY) }; }) });
+      await ctx.close();
+    }
+    ok('the methodology link from "unvalidated" lands on "Setups and how they are tested" with its heading fully in view (computer and phone)',
+      landed.every(l => l.y > 0 && l.top >= 0 && l.bottom <= l.ih * 0.5), landed);
+  }
   // Turnstile fails (Cloudflare cannot confirm the browser): the checkout says why and what to do, with a retry
   async function tsFailPage(ctxOpts) {
     const ctx = await browser.newContext(ctxOpts), p = await ctx.newPage(), log = { violations: [], errors: [] }, calls = [];

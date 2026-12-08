@@ -4,7 +4,7 @@ For an independent review of the AI search discovery work. Background is in [`BA
 crawler policy, content inventory, owner tasks and rollback are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 - **Branch:** `ccr-05b9fa79-o8s8br` (Cloudflare Workers Builds deploys each push).
-- **Commits:** the one that adds this file (code, content, tests, docs), and a follow-up that records the live checks in section 4. `git log --stat -- docs/ai-discovery` lists both.
+- **Commits:** `53b711d` (code, content, tests, docs) and a docs-only follow-up that records the live checks (sections 4 and 5). Review with `git show 53b711d --stat`.
 - **Status words:** PASS = tested, with the evidence named. FAIL = tested and wrong. BLOCKED = needs something this session cannot reach. DEFERRED = left out on purpose, with the reason. External results (indexing, citations) are never marked PASS because code exists.
 
 ## 1. Acceptance matrix
@@ -20,7 +20,7 @@ crawler policy, content inventory, owner tasks and rollback are in [`IMPLEMENTAT
 | T07 | Structured data valid, truthful, matching visible content | PASS (rules), owner check advised | Unit: the WebApplication offers equal the plans with a dollar price, plus the trial, and a plan without one is left out. The methodology is a TechArticle with its breadcrumb. JSON-LD can't close its tag. Dev server: the live HTML's offers match the admin's plan. Not run: Google's Rich Results Test (owner: paste `/` and `/methodology`). |
 | T08 | Public market information shows correct instrument, source, freshness, outage states | PASS (no new live data) | No public live price was added. The methodology and the how-to guide describe the status signs as `tickStatus()` in `web/xau-live.html` sets them (Live, Delayed, Waiting, Reconnecting/Offline, Market closed). The existing stream and demo tests cover the states. |
 | T09 | Terminal, charts, mobile, login, billing, admin not regressed | PASS | Full `npm test` (16 suites) and `npm run worker-dev` (wrangler dev): results in section 3. |
-| T10 | Performance/accessibility not materially worse | PASS | Section 5: before/after LCP, CLS, load time. Contrast check (axe) on Learn pages unchanged and passing. |
+| T10 | Performance/accessibility not materially worse | PASS | Section 5: before/after LCP, CLS, load time, within run-to-run noise. Contrast check (axe) on Learn pages passing. One older problem found and left for the owner: desktop CLS 0.224 on `/` (section 5). |
 | T11 | Analytics accurate, consent-aware, privacy-safe | PASS (no change) | No tracker added (IMPLEMENTATION 2.8). Cloudflare Web Analytics is cookieless. Nothing new is collected. |
 | T12 | IndexNow deduplicates, retries safely, has a kill switch | PASS (code), external acceptance not claimed | Unit: send only changed pages; nothing for an unchanged build; wait after a refusal; removed pages sent once; bad saved keys ignored. Dev server: one send across cron runs, the first engine refusing (429) and the next taking it. `INDEXNOW_OFF` returns before any read or send (`worker/index.mjs`, `indexNow`). An engine's 200/202 means received, not indexed. |
 | T13 | Public API licensed, documented, rate-limited | DEFERRED | Feed rights not confirmed (IMPLEMENTATION 8.4, 9). |
@@ -54,12 +54,13 @@ npm test            # all 16 suites, about 10–15 minutes
 npm run worker-dev  # the Worker under wrangler dev with D1, cron and stand-in engines
 ```
 
-Results on 2026-12-08, before the push:
+Results on 2026-12-08, before the push of `53b711d`:
 
 | Run | Result |
 |---|---|
-| `npm test` | ALL PASSED in each suite |
+| `npm test` | exit 0. The 16 suites: 15 print ALL PASSED, and the marking audit prints `ISSUES (0)`. |
 | `npm run worker-dev` | ALL PASSED |
+| `node worker.test.js`, again after the last text edit to the methodology | ALL PASSED |
 
 New and changed checks, by file:
 
@@ -89,7 +90,28 @@ New and changed checks, by file:
 
 ## 4. Live checks after deploy
 
-Recorded in the follow-up commit.
+`53b711d` was live 70 seconds after the push (2026-12-08, about 13:48 UTC). Checked from the build sandbox.
+
+**Raw HTTP (curl):**
+
+| Check | Result |
+|---|---|
+| `/robots.txt` | 200 `text/plain`; `User-agent: *`, `Allow: /api/public/`, `Disallow: /api/`, the sitemap line |
+| `/sitemap.xml` | 16 URLs: `/`, `/demo`, `/help`, `/legal`, `/methodology`, `/learn` and the 10 guides |
+| `/llms.txt` | 200 `text/plain`, `X-Robots-Tag: noindex`, 16 links, `Prices: Monthly: $10 per month. 3 Months: $27 every 3 months. Yearly: $90 per year. Paid in USDT on TRC20 or BEP20. A free 1-day trial needs no payment.` |
+| `/` raw HTML | three plan cards ($10, $27, $90); the same sentence in `#faqPrice`; one `WebApplication` block whose offers are the three plans (USD, `/pay?plan=0..2`) and the trial (0, `/trial`) |
+| Redirects | `/index.html` → 301 `/`; `/index.html?a=1` → 301 `/?a=1`; `/help/`, `/learn/`, `/methodology/`, `/learn/gold-market-hours/` → 301 without the slash; `/login/` and `/nope` → 404 |
+| `X-Robots-Tag` | `noindex` on `/api/public/status`, `/api/session`, `/llms.txt`; none on `/`, `/methodology`, `/robots.txt`, `/sitemap.xml` |
+| New pages | `/methodology` and the four guides 200, one `h1`, canonical on the main host; `/demo` now has one `h1` |
+| Crawler user-agent strings | Googlebot, bingbot, OAI-SearchBot, ChatGPT-User, GPTBot, PerplexityBot, Perplexity-User, ClaudeBot, Claude-SearchBot and Claude-User get 200 on `/methodology` and `/llms.txt`. This tests the string only, not real crawler access. |
+
+**Headless Chromium:**
+
+- `/` at 390 px and 1366 px: three plan cards after the script ran, no duplicates, no console or CSP errors, no broken picture, no sideways scroll.
+- `/methodology`, the four new guides, `/learn` and `/demo` at 390 px: no console or CSP errors, no broken picture, no sideways scroll.
+
+**Not checked (external):** whether Google, Bing or any assistant has crawled, indexed or cited the new pages. This
+takes days to weeks and is the owner's to watch (IMPLEMENTATION 7 and 8).
 
 ## 5. Performance, before and after
 
@@ -113,16 +135,35 @@ Before (2026-12-08, the code at `0c9214c`):
 | desktop | `/learn/support-and-resistance` | 428 | 0.014 | 654 |
 | desktop | `/help` | 364 | 0.004 | 516 |
 
-After: recorded in the follow-up commit.
+After (2026-12-08, `53b711d`, same method):
 
-Raw sizes before (uncompressed HTML):
+| View | Page | LCP ms | CLS | Load ms |
+|---|---|---|---|---|
+| phone | `/` | 416 | 0 | 690 |
+| phone | `/learn/support-and-resistance` | 344 | 0 | 474 |
+| phone | `/help` | 564 | 0 | 694 |
+| desktop | `/` | 652 | 0.224 | 1149 |
+| desktop | `/learn/support-and-resistance` | 296 | 0.014 | 544 |
+| desktop | `/help` | 388 | 0.004 | 491 |
 
-| Page | Bytes |
-|---|---|
-| `/` | 31,581 |
-| `/help` | 58,562 |
-| `/learn` | 12,319 |
-| `/learn/support-and-resistance` | 18,072 |
+The differences go both ways. They are within the run-to-run spread of a network test from one place: the phone `/`
+LCP fell by 800 ms, and the desktop `/` rose by 200 ms. CLS is unchanged on every page.
+
+**An older problem, not caused by this change:** desktop `/` has CLS 0.224 both before and after. Google counts
+over 0.1 as "needs improvement".
+
+- The browser's layout-shift entry, at about 590 ms, shows the hero text moving up about 75 px and the demo frame growing.
+- That pattern fits the web font replacing the fallback font in the large heading, which then wraps onto fewer lines.
+- It was not fixed here: font loading affects every page and is outside this change. It is listed for the owner.
+
+Raw sizes (uncompressed HTML):
+
+| Page | Before | After | Why |
+|---|---|---|---|
+| `/` | 31,581 | 36,784 | the plan cards, the price answer, the WebApplication block and two questions |
+| `/help` | 58,562 | 58,604 | footer link |
+| `/learn` | 12,319 | 14,965 | four more guide cards |
+| `/learn/support-and-resistance` | 18,072 | 18,720 | four more "More guides" links, footer link |
 
 Before the change, `/methodology`, `/llms.txt` and `/help/` were 404, and `/index.html` was 200 (a duplicate).
 

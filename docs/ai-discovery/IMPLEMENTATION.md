@@ -248,6 +248,7 @@ Only the owner can do these:
 | Training-bot policy | owner decision (owner action 1) |
 | Other languages | English only, by the owner's choice |
 | New analytics events (demo start, CTA clicks) | the existing counts cover sign-ups and sales; adding events needs a consent review |
+| Desktop layout shift on `/` (CLS 0.224, older than this work) | likely the web font swapping in the hero heading; font loading touches every page, so it is a separate change (CODEX_AUDIT_HANDOFF 5) |
 
 ## 10. Rollback
 

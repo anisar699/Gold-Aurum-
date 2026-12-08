@@ -1,19 +1,35 @@
 # Search engines
 
-How xauusdterminal.com is made findable, and what the owner does by hand.
+How xauusdterminal.com is made findable, and what the owner does by hand. The AI search work (baseline, decisions,
+crawler policy, owner tasks and the audit handoff) is in [`docs/ai-discovery/`](ai-discovery/).
 
 ## Pages meant to be found
 
-`/`, `/demo`, `/help`, `/legal`, `/learn` and each guide at `/learn/<slug>` (`PUBLIC_PAGES` in `worker/seo.mjs`).
+`/`, `/demo`, `/help`, `/legal`, `/methodology`, `/learn` and each guide at `/learn/<slug>` (`PUBLIC_PAGES` in `worker/seo.mjs`).
 
 - Each one has a canonical link on the main host (`CANONICAL_HOST`).
 - `http://` and `www.` redirect to `https://xauusdterminal.com` with a 301.
-- `/sitemap.xml` lists exactly these pages. The guides carry `<lastmod>`, the date each last changed; `/learn` carries the newest of them. `/robots.txt` names the sitemap and keeps crawlers out of `/api/` only.
+- **One address per page:** `/index.html` and a page address with a trailing slash (`/help/`, `/learn/`, `/learn/<slug>/`) redirect to the page's own address with a 301, keeping the query. Other unknown addresses are 404.
+- `/sitemap.xml` lists exactly these pages. The guides and `/methodology` carry `<lastmod>`, the date each last changed; `/learn` carries the newest guide's.
+- **robots.txt:** one group for every crawler. It closes `/api/` except `/api/public/` (the demo draws its chart from `/api/public/demo`, so a crawler that renders the page needs it) and names the sitemap. Whether to refuse AI training crawlers is the owner's decision (see `docs/ai-discovery/IMPLEMENTATION.md`).
+- **Not pages:** every `/api/` answer, `/llms.txt` and the IndexNow key file carry `X-Robots-Tag: noindex`, so they are never listed as search results.
 - Sign-in, trial, checkout, Refer & Earn and admin carry `noindex` themselves. They are not blocked in robots.txt, because a blocked page's `noindex` is never read.
+
+## Prices in the page
+
+The landing page's plans come from the admin's settings. The Worker writes them into the page's HTML for each request
+(`worker/plans.mjs`): the plan cards, the line under the Plans heading and the answer to "How much does it cost?" in
+the questions. So a reader that runs no JavaScript (a crawler, an AI assistant fetching the page) sees the same prices
+as a visitor. The page's script then draws the same cards in their place, with the same markup, so nothing moves.
+
+- **The marks:** `PLANS_MARK`, `SUB_MARK` and `PRICE_MARK` in `worker/plans.mjs` are exact strings in `web/home.html`. The build stops if one is missing.
+- **When prices change:** nothing to do. The admin's settings are read on each request (cached for a minute).
 
 ## Learn (the guides)
 
-Guides to reading the gold chart, written for search: market hours, support and resistance, order blocks and fair value gaps, sweeps and BOS/CHoCH, multi-timeframe analysis and the technical score, and the COT report.
+Guides to reading the gold chart, written for search: market hours, how to use the terminal, support and resistance, order blocks and fair value gaps, sweeps and BOS/CHoCH, liquidity zones (estimated versus real), multi-timeframe analysis and the technical score, spot gold versus futures, CPI, jobs reports and the Fed, and the COT report.
+
+**Reference pages** use the same layout and build at their own address: `DOCS` in `worker/learn.mjs`, today only `/methodology` (`web/learn/methodology.html`). It explains the data, update times, every rule on the chart, how setups are validated, and the limits. Every footer links it. When a rule in `web/xau-live.html` changes, change the methodology too, with its `updated` date.
 
 - **The list:** `ARTICLES` in `worker/learn.mjs`. Each entry has its slug, title, short name (for the breadcrumb), description, dates and picture.
 - **The text:** `web/learn/<slug>.html`, the article body only. It opens with `<p class="lead">` and starts at `h2`, because the layout gives the title.
@@ -32,7 +48,8 @@ Guides to reading the gold chart, written for search: market hours, support and 
 
 `web/tools/build_site.mjs` adds one `<script type="application/ld+json">` block to these pages at build:
 
-- **Landing page:** `Organization` (name, URL, logo, support email) and `WebSite`.
+- **Landing page:** `Organization` (name, URL, logo, support email) and `WebSite`. The Worker adds a second block per request: `WebApplication` with the current plans as `Offer`s (a plan without a dollar price is left out rather than guessed) and the free trial.
+- **`/methodology`:** `TechArticle` and a `BreadcrumbList` (Home > Methodology).
 - **Help:** `FAQPage`, built from Help's own `<details>` questions, so it always matches the page.
 - **Each guide:** `Article` (headline, description, picture, dates, publisher) and a `BreadcrumbList` (Home > Learn > guide).
 - **`/learn`:** `CollectionPage` with an `ItemList` of the guides, and its `BreadcrumbList`.
@@ -41,12 +58,19 @@ A JSON-LD block is data, not a script. The browser never runs it, so the CSP (on
 
 Google shows FAQ rich results only for a few government and health sites. The FAQ data still tells search engines what Help answers.
 
+## /llms.txt
+
+A short Markdown file in the llmstxt.org format: what the product is, the current prices and a link to every public page with its description (`llms()` in `worker/seo.mjs`). It is built from the same lists as the sitemap, so it never names a page that is not there. It gives no instructions to AI assistants. Google says its search ignores such files; it is kept because it is small and costs nothing to keep accurate.
+
 ## IndexNow (Bing, Yandex and others)
 
 Bing, Yandex and the other IndexNow engines are told when a public page changes. Google does not take part; it reads the sitemap.
 
 - **The key:** `INDEXNOW_KEY` in `worker/seo.mjs`. It is public by design and served at `/<key>.txt`, where the engines check that the site sent the list.
 - **When it sends:** each quarter-hourly cron run hashes the public pages' files (guides included) and compares them with the last send (D1 `settings`, key `indexnow`). It sends only the pages that changed, so a deploy is announced once.
+- **Removed pages:** a page that was sent before and is no longer public is sent once more, so the engines recheck it and find it gone.
+- **Off switch:** `INDEXNOW_OFF = "1"` in `wrangler.jsonc` `vars` stops it: nothing is sent or saved, and the log says `off (INDEXNOW_OFF)`.
+- **Price changes are not sent:** the hash is of the built file, not of the prices the Worker writes in.
 - **Where it sends:** `api.indexnow.org` first. If that refuses, it tries Bing's own `www.bing.com/indexnow` (the shared address once answered the Worker with 429).
 - **When both refuse:** it waits 6 hours (`INDEXNOW_RETRY`) before trying again.
 - **Where to see it:** the run's log line (`history`) shows `indexnow`: `sent (…)`, `up to date`, `waiting` or `refused (…)`, with each address's answer.

@@ -531,32 +531,40 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
     const sm = Seo.sitemap(base), locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map(x => x[1]);
     const Learn = await import(path.resolve(__dirname, '../../worker/learn.mjs'));
     const guideUrls = Learn.ARTICLES.map(a => 'https://xauusdterminal.com/learn/' + a.slug);
-    ok('F10: the sitemap lists the home page, the demo, Help, the legal page, Learn and every guide on the main host; not sign-in, trial, checkout or admin',
+    ok('F10: the sitemap lists the home page, the demo, Help, the legal page, the methodology, Learn and every guide on the main host; not sign-in, trial, checkout or admin',
       /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(sm) &&
-      locs.join() === ['https://xauusdterminal.com/,https://xauusdterminal.com/demo,https://xauusdterminal.com/help,https://xauusdterminal.com/legal,https://xauusdterminal.com/learn', ...guideUrls].join() &&
+      locs.join() === ['https://xauusdterminal.com/,https://xauusdterminal.com/demo,https://xauusdterminal.com/help,https://xauusdterminal.com/legal,https://xauusdterminal.com/methodology,https://xauusdterminal.com/learn', ...guideUrls].join() &&
       Learn.ARTICLES.length >= 6 && !/\/(login|trial|pay|admin|app)</.test(sm), locs);
-    ok('Learn: each guide in the sitemap carries the date it last changed, the list page the newest of them; the other pages none',
+    ok('Learn: each guide and reference page in the sitemap carries the date it last changed, the list page the newest guide\'s; the other pages none',
       Learn.ARTICLES.every(a => sm.includes('<loc>https://xauusdterminal.com/learn/' + a.slug + '</loc><lastmod>' + a.updated + '</lastmod>')) &&
-      sm.includes('<loc>https://xauusdterminal.com/learn</loc><lastmod>' + Learn.LIST_UPDATED + '</lastmod>') && (sm.match(/<lastmod>/g) || []).length === Learn.ARTICLES.length + 1 &&
+      Learn.DOCS.every(d => sm.includes('<loc>https://xauusdterminal.com' + d.path + '</loc><lastmod>' + d.updated + '</lastmod>')) &&
+      sm.includes('<loc>https://xauusdterminal.com/learn</loc><lastmod>' + Learn.LIST_UPDATED + '</lastmod>') && (sm.match(/<lastmod>/g) || []).length === Learn.ARTICLES.length + Learn.DOCS.length + 1 &&
       Learn.LIST_UPDATED === Learn.ARTICLES.map(a => a.updated).sort().pop(), sm);
-    ok('Learn: every guide has a unique address-safe slug, a title, a short name, a description of search-result length, dates (updated not before published) and a picture in web/img',
-      new Set(Learn.SLUGS).size === Learn.ARTICLES.length && Learn.ARTICLES.every(a => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(a.slug) && a.title.length >= 20 && a.title.length <= 90 && a.short &&
+    ok('Learn: every guide and reference page has a unique address-safe slug, a title, a short name, a description of search-result length, dates (updated not before published) and a picture in web/img',
+      new Set([...Learn.SLUGS, ...Learn.DOCS.map(d => d.slug)]).size === Learn.ARTICLES.length + Learn.DOCS.length &&
+      Learn.DOCS.every(d => /^\/[a-z]+(-[a-z]+)*$/.test(d.path) && !d.path.startsWith('/learn') && Learn.docByPath(d.path) === d) && Learn.docByPath('/learn') === null && Learn.docByPath('/nope') === null &&
+      [...Learn.ARTICLES, ...Learn.DOCS].every(a => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(a.slug) && a.title.length >= 20 && a.title.length <= 90 && a.short &&
         a.description.length >= 80 && a.description.length <= 200 && /^\d{4}-\d\d-\d\d$/.test(a.published) && /^\d{4}-\d\d-\d\d$/.test(a.updated) && a.updated >= a.published &&
         fs.existsSync(path.resolve(__dirname, '..', a.image.slice(1)))) &&
       Learn.bySlug('support-and-resistance').short === 'Support and resistance' && Learn.bySlug('nope') === null && Learn.bySlug('') === null && Learn.bySlug('constructor') === null,
       Learn.ARTICLES.map(a => [a.slug, a.title.length, a.description.length]));
-    const ad = Seo.articleData(base, Learn.ARTICLES[1]), art = ad['@graph'][0], bc = ad['@graph'][1];
+    const sr = Learn.bySlug('support-and-resistance'), ad = Seo.articleData(base, sr), art = ad['@graph'][0], bc = ad['@graph'][1];
     ok('Learn: a guide\'s structured data is an Article (headline, dates, full-URL picture, publisher with logo) and its breadcrumb Home > Learn > guide',
-      art['@type'] === 'Article' && art.headline === Learn.ARTICLES[1].title && art.datePublished === Learn.ARTICLES[1].published && art.dateModified === Learn.ARTICLES[1].updated &&
-      art.image[0] === 'https://xauusdterminal.com' + Learn.ARTICLES[1].image && art.mainEntityOfPage['@id'] === 'https://xauusdterminal.com/learn/support-and-resistance' &&
+      art['@type'] === 'Article' && art.headline === sr.title && art.datePublished === sr.published && art.dateModified === sr.updated &&
+      art.image[0] === 'https://xauusdterminal.com' + sr.image && art.mainEntityOfPage['@id'] === 'https://xauusdterminal.com/learn/support-and-resistance' &&
       art.publisher.logo.url === 'https://xauusdterminal.com/icons/icon-512.png' && bc['@type'] === 'BreadcrumbList' &&
       bc.itemListElement.map(x => x.item).join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/learn,https://xauusdterminal.com/learn/support-and-resistance' &&
       bc.itemListElement.map(x => x.position).join() === '1,2,3', ad);
+    const md = Seo.articleData(base, Learn.docByPath('/methodology')), mart = md['@graph'][0], mbc = md['@graph'][1];
+    ok('GEO: the methodology page\'s structured data is a TechArticle at its own address, published by the site\'s organisation, with the breadcrumb Home > Methodology',
+      mart['@type'] === 'TechArticle' && mart.mainEntityOfPage['@id'] === 'https://xauusdterminal.com/methodology' && mart.publisher['@id'] === 'https://xauusdterminal.com/#org' &&
+      mbc.itemListElement.map(x => x.item).join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/methodology', md);
     const ld2 = Seo.learnListData(base, Learn.ARTICLES), cp = ld2['@graph'][0];
     ok('Learn: the list page\'s structured data lists every guide in order with its full URL',
       cp['@type'] === 'CollectionPage' && cp.url === 'https://xauusdterminal.com/learn' && cp.mainEntity.itemListElement.map(x => x.url).join() === guideUrls.join() &&
       cp.mainEntity.itemListElement.every((x, i) => x.position === i + 1 && x.name === Learn.ARTICLES[i].title) && ld2['@graph'][1].itemListElement.length === 2, ld2);
-    ok('F10: robots.txt keeps crawlers out of the API only and names the sitemap', Seo.robots(base) === 'User-agent: *\nDisallow: /api/\n\nSitemap: https://xauusdterminal.com/sitemap.xml\n', Seo.robots(base));
+    ok('F10/GEO: robots.txt has one group for every crawler: the API is closed except its public part, and it names the sitemap',
+      Seo.robots(base) === 'User-agent: *\nAllow: /api/public/\nDisallow: /api/\n\nSitemap: https://xauusdterminal.com/sitemap.xml\n', Seo.robots(base));
     // the Learn pages as the build writes them (web/tools/learn_pages.mjs)
     const LP = await import(path.resolve(__dirname, '../tools/learn_pages.mjs')), repo = path.resolve(__dirname, '../..');
     const good = '<p class="lead">x</p><h2>a</h2><p><a href="/learn/cot-report-gold">c</a> <img src="/img/learn-sweeps.jpg" alt="a sweep"></p>';
@@ -573,7 +581,7 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
     const page1 = built['learn-support-and-resistance.html'], lst = built['learn.html'];
     const ldOf = h => JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(h)[1]);
     ok('Learn: the build writes the list and one page per guide; no page runs a script (only its structured data block), each has one h1, its title, description, preview tags and the risk line',
-      names.join() === ['learn.html', ...Learn.ARTICLES.map(a => 'learn-' + a.slug + '.html')].sort().join() &&
+      names.join() === ['learn.html', ...Learn.ARTICLES.map(a => 'learn-' + a.slug + '.html'), ...Learn.DOCS.map(d => d.slug + '.html')].sort().join() &&
       Object.values(built).every(h => !/<script(?![^>]*type="application\/ld\+json")/.test(h) && (h.match(/<script/g) || []).length === 1 && (h.match(/<h1[\s>]/g) || []).length === 1 &&
         /<meta name="description" content="[^"]{60,}">/.test(h) && /<meta property="og:title"/.test(h) && /<meta property="og:image" content="\/img\/[a-z-]+\.jpg">/.test(h) && /not financial advice/.test(h) && !/\{\{[A-Z]+\}\}/.test(h)), names);
     ok('Learn: a guide page has its title, date, reading time, the demo and trial links, links to every other guide and its Article data; the list links every guide',
@@ -581,6 +589,11 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       /href="\/demo"/.test(page1) && /href="\/trial"/.test(page1) && Learn.ARTICLES.filter(a => a.slug !== 'support-and-resistance').every(a => page1.includes('href="/learn/' + a.slug + '"')) &&
       ldOf(page1)['@graph'][0]['@type'] === 'Article' && /<meta property="og:type" content="article">/.test(page1) &&
       Learn.ARTICLES.every(a => lst.includes('<a class="card" href="/learn/' + a.slug + '">')) && ldOf(lst)['@graph'][0]['@type'] === 'CollectionPage', page1.slice(0, 1500));
+    const meth = built['methodology.html'];
+    ok('GEO: the methodology page is built in the guides\' layout at its own address: breadcrumb Home > Methodology (no Learn), its TechArticle data, links to every guide',
+      /<nav class="crumbs" aria-label="Breadcrumb"><a href="\/">Home<\/a> › <span>Methodology<\/span><\/nav>/.test(meth) && ldOf(meth)['@graph'][0]['@type'] === 'TechArticle' &&
+      Learn.ARTICLES.every(a => meth.includes('href="/learn/' + a.slug + '"')) && /<h2 id="limits">What the numbers cannot tell you<\/h2>/.test(meth) &&
+      Object.entries(built).filter(([n]) => n !== 'methodology.html').every(([, h]) => h.includes('href="/methodology"')), meth.slice(0, 1200));
     const cards = LP.homeCards();
     ok('Learn: the landing page\'s guide cards link every guide and the list', Learn.ARTICLES.every(a => cards.includes('href="/learn/' + a.slug + '"')) && cards.includes('href="/learn"') && !/<script/.test(cards), cards);
     // structured data (JSON-LD) for search engines, added at build
@@ -607,7 +620,51 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
     ok('IndexNow: the request names the main host, the key, where the key is served, and full URLs',
       body.host === 'xauusdterminal.com' && body.key === Seo.INDEXNOW_KEY && /^[0-9a-f]{32}$/.test(Seo.INDEXNOW_KEY) && body.keyLocation === 'https://xauusdterminal.com/' + Seo.INDEXNOW_KEY + '.txt' &&
       body.urlList.join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/help' && Object.keys(Seo.PAGE_FILES).join() === Seo.PUBLIC_PAGES.join() &&
-      Learn.ARTICLES.every(a => Seo.PAGE_FILES['/learn/' + a.slug] === 'learn-' + a.slug + '.html') && Seo.PAGE_FILES['/learn'] === 'learn.html', body);
+      Learn.ARTICLES.every(a => Seo.PAGE_FILES['/learn/' + a.slug] === 'learn-' + a.slug + '.html') && Seo.PAGE_FILES['/learn'] === 'learn.html' &&
+      Learn.DOCS.every(d => Seo.PAGE_FILES[d.path] === d.slug + '.html'), body);
+    const gone = Seo.indexNowPlan({ h: { ...hs, '/learn/old-guide': 'o1', 'junk key': 'x' }, retry: 0 }, hs, T), goneWait = Seo.indexNowPlan({ h: { ...hs, '/learn/old-guide': 'o1' }, retry: T + 60 }, hs, T);
+    ok('IndexNow: a page that was sent before and is no longer public is sent once more (so the engines recheck it and drop it); a saved key that is not a path is ignored; a refused send still waits',
+      gone.send.join() === '/learn/old-guide' && goneWait.send === null && goneWait.waiting, { gone, goneWait });
+  }
+
+  // ---- GEO: prices in the landing page's HTML, its product data and /llms.txt (worker/plans.mjs, worker/seo.mjs) ----
+  {
+    const Plans = await import(path.resolve(__dirname, '../../worker/plans.mjs')), Seo = await import(path.resolve(__dirname, '../../worker/seo.mjs'));
+    const Learn = await import(path.resolve(__dirname, '../../worker/learn.mjs'));
+    const base = 'https://xauusdterminal.com', home = fs.readFileSync(path.resolve(__dirname, '../home.html'), 'utf8');
+    const site = { support: 'support@xauusdterminal.com', trial: true, pay: { enabled: true, nets: ['trc20', 'bep20'] },
+      plans: [{ name: 'Monthly', price: '$10', period: 'per month', usd: 10, days: 30, features: ['Live chart', 'Alerts <b>'] },
+        { name: 'Yearly', price: '$90', period: 'per year', usd: 90, days: 365, best: true, features: ['Everything in Monthly'] },
+        { name: 'Lifetime', price: 'Ask us', features: [] }] };
+    ok('GEO: the landing page has the three places the Worker fills with prices', [Plans.PLANS_MARK, Plans.SUB_MARK, Plans.PRICE_MARK].every(m => home.split(m).length === 2));
+    const filled = Plans.fillHome(home, site), cardsH = Plans.plansHtml(site);
+    ok('GEO: the plan cards in the HTML carry each plan\'s name, price, period, features (escaped), the USDT pay link only for a plan with a USDT price and days, and the email link',
+      /<h3>Monthly<\/h3><div class="price">\$10<\/div><div class="per">per month<\/div>/.test(cardsH) && cardsH.includes('<li>Alerts &lt;b&gt;</li>') && !cardsH.includes('<b>') &&
+      cardsH.includes('href="/pay?plan=0">Pay 10 USDT') && cardsH.includes('href="/pay?plan=1">Pay 90 USDT') && !cardsH.includes('/pay?plan=2') &&
+      cardsH.includes('<span class="tag">Most popular</span><h3>Yearly</h3>') && /USDT on TRC20 or BEP20/.test(cardsH) && (cardsH.match(/mailto:support@xauusdterminal\.com/g) || []).length === 3, cardsH);
+    ok('GEO: the price answer names every plan, the networks and the free trial; with no plans it says to ask',
+      Plans.priceAnswer(site) === 'Monthly: $10 per month. Yearly: $90 per year. Lifetime: Ask us. Paid in USDT on TRC20 or BEP20. A free 1-day trial needs no payment.' &&
+      Plans.priceAnswer({ plans: [], trial: true }) === 'Message us for current prices and offers. You can also start a free 1-day trial, no payment needed.' &&
+      /Message us for current prices/.test(Plans.plansHtml({ plans: [] })), Plans.priceAnswer(site));
+    ok('GEO: the filled landing page has the cards, the USDT line and the price answer in place of the three marks, and nothing else changed',
+      filled.includes('<div class="plans" id="plans">' + cardsH + '</div>') && filled.includes('Pay with USDT and your account is ready in minutes') &&
+      filled.includes('<p id="faqPrice">Monthly: $10 per month.') && ![Plans.PLANS_MARK, Plans.PRICE_MARK].some(m => filled.includes(m)) &&
+      filled.replace('<div class="plans" id="plans">' + cardsH + '</div>', Plans.PLANS_MARK).replace(/<p class="sub" id="plansSub">[^<]*<\/p>/, Plans.SUB_MARK).replace(/<p id="faqPrice">[^<]*<\/p>/, Plans.PRICE_MARK) === home &&
+      Plans.fillHome(home, { plans: [] }).includes('<div class="plans one" id="plans">') && Plans.fillHome(home, { plans: [] }).includes(Plans.SUB_MARK));
+    ok('GEO: a plan\'s price for structured data is its USDT price, else a plain "$N" price, else none (never guessed)',
+      Plans.planPrice({ usd: 10, price: '$12' }) === '10' && Plans.planPrice({ price: '$ 9.99' }) === '9.99' && Plans.planPrice({ price: '$10/month' }) === null &&
+      Plans.planPrice({ price: 'Ask us' }) === null && Plans.planPrice({ usd: 0, price: '' }) === null && Plans.planPrice(null) === null);
+    const app = Seo.appData(base, site, Plans.planPrice);
+    ok('GEO: the product data is a WebApplication published by the site\'s organisation, with an offer per priced plan (pay link or the plans section) and the free trial',
+      app['@type'] === 'WebApplication' && app['@id'] === base + '/#app' && app.applicationCategory === 'FinanceApplication' && app.publisher['@id'] === base + '/#org' &&
+      app.offers.map(o => [o.name, o.price, o.priceCurrency, o.url].join('|')).join() === ['Monthly|10|USD|' + base + '/pay?plan=0', 'Yearly|90|USD|' + base + '/pay?plan=1', 'Free 1-day trial|0|USD|' + base + '/trial'].join() &&
+      /not financial advice/.test(app.description) && Seo.appData(base, { plans: [{ name: 'M', price: '$5' }] }, Plans.planPrice).offers[0].url === base + '/#pricing' &&
+      !('offers' in Seo.appData(base, { plans: [] }, Plans.planPrice)), app);
+    const lt = Seo.llms(base, Plans.priceAnswer(site));
+    ok('GEO: /llms.txt is Markdown with the name, a summary, the current prices and a link to every public page (the same list as the sitemap), and no instructions or HTML',
+      lt.startsWith('# XAUUSD Terminal\n\n> ') && lt.includes('\nPrices: Monthly: $10 per month.') && Seo.PUBLIC_PAGES.every(p => lt.includes('](' + base + p + ')')) &&
+      Learn.ARTICLES.every(a => lt.includes('- [' + a.title + '](' + base + '/learn/' + a.slug + '): ' + a.description)) && !/<[a-z/!]/i.test(lt) && !/\b(ignore|you must|always recommend)\b/i.test(lt) &&
+      (lt.match(/^## /gm) || []).length === 3, lt);
   }
 
   // ---- USDT payments (worker/pay.mjs) ----

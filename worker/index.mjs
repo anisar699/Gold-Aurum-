@@ -57,6 +57,7 @@ import * as Mail from './mail.mjs';
 import * as G from './guard.mjs';
 import * as Seo from './seo.mjs';
 import * as Learn from './learn.mjs';
+import * as Plans from './plans.mjs';
 import * as W from './watch.mjs';
 import * as Sales from './sales.mjs';
 import { cleanValidation, parseValidation } from './validation.mjs';
@@ -193,7 +194,8 @@ function sameOrigin(request, url) {
 // pages come from the static assets; their security headers are worked out from the page itself (cached per isolate)
 const pages = new Map();
 // canon: the page's path when it is meant to be found (its canonical link on the main host, site audit F10)
-async function page(env, request, url, file, metas, canon) {
+// edit: a change to the page's HTML outside its scripts (the landing page's plans), made after the metas
+async function page(env, request, url, file, metas, canon, edit) {
   const key = file + '|' + url.host;
   let p = pages.get(key);
   if (!p) {
@@ -209,6 +211,7 @@ async function page(env, request, url, file, metas, canon) {
   // script and its hash stay unchanged
   // (a function, so "$&" or "$'" in the data, e.g. a price "10$", is inserted literally, not as a replace pattern)
   if (metas) html = html.replace('<head>', () => '<head>' + Object.entries(metas).map(([k, v]) => '\n<meta name="' + k + '" content="' + attr(JSON.stringify(v)) + '">').join(''));
+  if (edit) html = edit(html);
   if (canon) html = Seo.withCanonical(html, Seo.origin(env.CANONICAL_HOST, url), canon);
   return new Response(request.method === 'HEAD' ? null : html,
     { headers: { 'content-type': 'text/html; charset=utf-8', ...NO_STORE, ...p.headers } });
@@ -220,6 +223,8 @@ const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').repla
 // addresses in a test.
 async function indexNow(env, t) {
   if (!env.CANONICAL_HOST) return 'off';
+  // the off switch: INDEXNOW_OFF = "1" in wrangler.jsonc vars (nothing is sent or saved while it is set)
+  if (env.INDEXNOW_OFF === '1' || env.INDEXNOW_OFF === 'true') return 'off (INDEXNOW_OFF)';
   const base = Seo.origin(env.CANONICAL_HOST), hashes = {};
   for (const [p, file] of Object.entries(Seo.PAGE_FILES)) {
     const r = await env.ASSETS.fetch(new Request(base + '/' + file));
@@ -1451,14 +1456,20 @@ async function route(request, env, ctx) {
 
 // the site's pages (GET and HEAD)
 async function sitePage(request, env, url, path, m) {
-  if (path === '/' || path === '/index.html') {
+  // one address per page: /index.html and a public page with a trailing slash lead to the page itself
+  if (path === '/index.html') return new Response(null, { status: 301, headers: { location: '/' + url.search, 'cache-control': 'public, max-age=86400' } });
+  if (path.length > 1 && path.endsWith('/') && Seo.PUBLIC_PAGES.includes(path.slice(0, -1)))
+    return new Response(null, { status: 301, headers: { location: path.slice(0, -1) + url.search, 'cache-control': 'public, max-age=86400' } });
+  if (path === '/') {
     const w = await who(request, env);
     if (w.user) return page(env, request, url, 'app.html', { 'aurum-account': account(w.user), 'aurum-site': await chartSite(env) });
     // a session that just ended (another device, expiry…) is told why on the sign-in page; visitors get the landing page
     if (w.reason !== 'logged-out') return redirect('/login?r=' + w.reason);
     // (Refer & Earn: a link and a short note, only while the program takes new members, with its current share)
-    const rs = await referSettings(env);
-    return page(env, request, url, 'home.html', { 'aurum-site': { ...publicSite(await siteSettings(env)), refer: { on: rs.on, pct: rs.pct } } }, '/');
+    const rs = await referSettings(env), pub = publicSite(await siteSettings(env)), base = Seo.origin(env.CANONICAL_HOST, url);
+    // the plans and prices are written into the page too (worker/plans.mjs), with the product's structured data
+    return page(env, request, url, 'home.html', { 'aurum-site': { ...pub, refer: { on: rs.on, pct: rs.pct } } }, '/',
+      h => Plans.fillHome(h, pub).replace('</head>', () => Seo.ldScript(Seo.appData(base, pub, Plans.planPrice)) + '\n</head>'));
   }
   // the old public performance page (removed): its links lead to the home page
   if (path === '/performance') return new Response(null, { status: 301, headers: { location: '/', 'cache-control': 'public, max-age=86400' } });
@@ -1505,8 +1516,10 @@ async function sitePage(request, env, url, path, m) {
   if (path === '/legal') return page(env, request, url, 'legal.html', null, '/legal');
   // Learn: guides to reading the gold chart (worker/learn.mjs), public; an unknown guide is not found
   if (path === '/learn') return page(env, request, url, 'learn.html', null, '/learn');
-  if (path === '/learn/') return new Response(null, { status: 301, headers: { location: '/learn', 'cache-control': 'public, max-age=86400' } });
   if (path.startsWith('/learn/')) { const g = Learn.bySlug(path.slice(7)); if (g) return page(env, request, url, 'learn-' + g.slug + '.html', null, '/learn/' + g.slug); }
+  // reference pages in the Learn layout at their own address (the methodology)
+  const doc = Learn.docByPath(path);
+  if (doc) return page(env, request, url, doc.slug + '.html', null, doc.path);
   const lg = { '/terms': 'terms', '/privacy': 'privacy', '/refund': 'refunds', '/refunds': 'refunds', '/risk': 'risk' }[path];
   if (lg) return new Response(null, { status: 301, headers: { location: '/legal#' + lg, 'cache-control': 'public, max-age=86400' } });
   if (path === '/offline.html') return page(env, request, url, 'offline.html');
@@ -1532,6 +1545,9 @@ async function sitePage(request, env, url, path, m) {
   if (path === '/robots.txt') return new Response(m === 'HEAD' ? null : Seo.robots(Seo.origin(env.CANONICAL_HOST, url)), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   // IndexNow: the engines read the key here to check that this site sent its list of changed pages (worker/seo.mjs)
   if (path === '/' + Seo.INDEXNOW_KEY + '.txt') return new Response(m === 'HEAD' ? null : Seo.INDEXNOW_KEY, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' } });
+  // a short plain-text guide to the site for AI assistants (llmstxt.org): the same pages as the sitemap, and the prices
+  if (path === '/llms.txt') return new Response(m === 'HEAD' ? null : Seo.llms(Seo.origin(env.CANONICAL_HOST, url), Plans.priceAnswer(publicSite(await siteSettings(env)))),
+    { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   if (path === '/favicon.ico') return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
   return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
 }
@@ -1540,20 +1556,26 @@ async function sitePage(request, env, url, path, m) {
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 // browsers keep to https for a year once they have seen the site over it (security review 2026-12-08, #5)
 const HSTS = 'max-age=31536000; includeSubDomains';
+// API answers (JSON) are kept out of search results; robots.txt lets crawlers read the public ones a page needs
+const NOT_A_PAGE = p => p.startsWith('/api/') || p === '/llms.txt' || p === '/' + Seo.INDEXNOW_KEY + '.txt';
 function withHsts(res, request) {
-  if (res.status === 101 || res.webSocket || !request.url.startsWith('https:')) return res;
-  try { res.headers.set('Strict-Transport-Security', HSTS); return res; }
-  catch { const h = new Headers(res.headers); h.set('Strict-Transport-Security', HSTS); return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h }); }
+  if (res.status === 101 || res.webSocket) return res;
+  const set = {};
+  if (request.url.startsWith('https:')) set['Strict-Transport-Security'] = HSTS;
+  if (NOT_A_PAGE(new URL(request.url).pathname)) set['X-Robots-Tag'] = 'noindex';
+  if (!Object.keys(set).length) return res;
+  try { for (const [k, v] of Object.entries(set)) res.headers.set(k, v); return res; }
+  catch { const h = new Headers(res.headers); for (const [k, v] of Object.entries(set)) h.set(k, v); return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h }); }
 }
 
 export default {
   async fetch(request, env, ctx) {
     try { return withHsts(await route(request, env, ctx), request); }
     catch (e) {
-      if (e instanceof HttpError) return fail(e.status, e.message);
+      if (e instanceof HttpError) return withHsts(fail(e.status, e.message), request);
       console.log('error', e && e.stack || e);
-      return new URL(request.url).pathname.startsWith('/api/') ? fail(503, 'Temporarily unavailable') :
-        new Response('Temporarily unavailable. Please reload in a moment.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
+      return withHsts(new URL(request.url).pathname.startsWith('/api/') ? fail(503, 'Temporarily unavailable') :
+        new Response('Temporarily unavailable. Please reload in a moment.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } }), request);
     }
   },
   async scheduled(event, env, ctx) {

@@ -1,0 +1,153 @@
+<p class="lead">XAUUSD Terminal draws every level, zone, score and setup from the candles of spot gold (XAU/USD) by
+fixed rules, written down on this page. It uses closed candles only, so a mark cannot appear and then vanish while a
+candle is still moving. It labels estimates as estimates and shows when its prices are delayed. It does not predict
+prices, and nothing on the chart is financial advice.</p>
+
+<h2 id="glance">At a glance</h2>
+<div class="tbl wrap"><table>
+  <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+  <tbody>
+    <tr><td>Instrument</td><td>Spot gold against the US dollar (XAU/USD). Not gold futures, not a broker's CFD feed.</td></tr>
+    <tr><td>Price</td><td>Mid price (halfway between bid and ask), in US dollars per troy ounce</td></tr>
+    <tr><td>Source</td><td>A commercial real-time spot gold price feed</td></tr>
+    <tr><td>Volume</td><td>Tick volume (how many price updates arrived), not traded ounces</td></tr>
+    <tr><td>Timeframes</td><td>1 minute, 5 and 15 minutes, 30 minutes, 1 hour, 4 hours, 1 day</td></tr>
+    <tr><td>Clock</td><td>Calculated in UTC. Shown in your local time, UTC, Pakistan, London or New York time, as you choose.</td></tr>
+    <tr><td>Updates</td><td>The price with every quote; structure, zones and scores when a candle closes</td></tr>
+    <tr><td>Not provided</td><td>Order book, real stop orders, liquidation data, exchange volume, news or an economic calendar</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="data">The price data</h2>
+<p>Spot gold has no single exchange. Banks and dealers quote it to each other and to brokers around the clock, five
+days a week, and each one's price differs a little. XAUUSD Terminal shows one commercial spot feed's mid price. Your
+broker's bid and ask, and its spread, can differ by a few cents or more, most of all around news and at the daily
+break. See <a href="/learn/spot-gold-vs-gold-futures">spot gold vs gold futures</a> for why futures prices and volume
+differ again.</p>
+<p>A signed-in chart receives live quotes and shows the bid, ask and spread they carry. The site also saves every
+timeframe's closed candles every 15 minutes, so the chart opens with history at once. About two years of 5-minute,
+15-minute, 1-hour and 4-hour candles are kept, and the setup tests below run on them.</p>
+<p>The <a href="/demo">demo</a> is different. It plays back candles the site has recorded and has no live feed, so it
+shows no bid, ask or spread. Its header says so.</p>
+
+<h3 id="status">How the chart shows that its data is fresh</h3>
+<p>The status label at the top of the chart reads:</p>
+<ul>
+  <li><b>Live:</b> quotes are arriving, are current, and the price moved in the last 30 seconds.</li>
+  <li><b>Delayed:</b> the price has not moved for 30 seconds, or the newest quote is more than 90 seconds behind
+    the site's clock. In the second case the quote's own time is shown. (If the device's clock is wrong, the label
+    says so.)</li>
+  <li><b>Waiting:</b> connected, but no live quote has arrived yet.</li>
+  <li><b>Offline</b> or <b>Reconnecting:</b> the connection to the feed is down.</li>
+  <li><b>Market closed:</b> at the weekend and in the daily break, when the price does not move.</li>
+</ul>
+<p>Prices are never shown as live when they are not. The site also checks the feed every 15 minutes during market
+hours and tells its owner when prices have stopped.</p>
+
+<h2 id="closed">Closed candles only</h2>
+<p>The newest candle keeps changing until its time is up. Anything built from it could appear and then disappear.
+So swings, structure breaks, sweeps, zones, order blocks and gaps are built only from candles that have closed. The
+forming candle is drawn, but not used. One exception: a gap that the forming candle has already traded into stays
+partly filled, because a price that was reached stays reached.</p>
+
+<h2 id="levels">Levels and zones</h2>
+<ul>
+  <li><b>Swing points.</b> A swing high is a candle whose high is above the four candles before it and is not exceeded
+    by the four after it (three each side on the daily chart). A swing low is the same, upside down.</li>
+  <li><b>Support and resistance zones.</b> Of the last 90 swing points, those within half an ATR (14-period Average
+    True Range) of each other form a zone no wider than 0.8 ATR. Up to three zones are shown on each side of price.
+    A zone disappears after three closes through it against its role. Full rules:
+    <a href="/learn/support-and-resistance">support and resistance</a>.</li>
+  <li><b>Confluence.</b> Where zones of the 15-minute, 1-hour and 4-hour charts overlap, the shared part is drawn as
+    one zone, for example Confluence 15m+1H.</li>
+  <li><b>Pivot points.</b> Classic floor pivots from the previous period's high (H), low (L) and close (C):
+    P = (H + L + C) ÷ 3, R1 = 2P − L, S1 = 2P − H, R2 = P + (H − L), S2 = P − (H − L), R3 = H + 2(P − L),
+    S3 = L − 2(H − P). The period is the previous day on charts up to 15 minutes, the previous week on 30 minutes to
+    4 hours, and the previous month on the daily chart.</li>
+  <li><b>Previous highs and lows.</b> The previous day's and week's high and low (PDH, PDL, PWH, PWL).</li>
+  <li><b>VWAP.</b> The average price weighted by tick volume, starting afresh each day, week or month.</li>
+</ul>
+
+<h2 id="structure">Structure, order blocks and gaps</h2>
+<ul>
+  <li><b>BOS and CHoCH.</b> A close beyond the last confirmed swing high or low is a break. It is a change of
+    character (CHoCH) when the previous break went the other way, otherwise a break of structure (BOS).</li>
+  <li><b>Sweeps.</b> A wick beyond the last confirmed swing that closes back inside.</li>
+  <li><b>Equal highs and lows.</b> Two swing highs (or lows) among the last 14, at most three swings apart and within
+    0.15 ATR of each other, that price has not traded through since.</li>
+  <li><b>Order blocks.</b> The last opposite candle before a candle whose body is more than 1.25 ATR and that closes
+    beyond the three candles before it.</li>
+  <li><b>Fair value gaps.</b> A gap of at least 0.15 ATR between the first and third of three candles. It is gone
+    once it is 80% filled.</li>
+</ul>
+<p>Full rules: <a href="/learn/liquidity-sweeps-bos-choch">sweeps, BOS and CHoCH</a> and
+<a href="/learn/order-blocks-and-fair-value-gaps">order blocks and fair value gaps</a>.</p>
+
+<h2 id="liquidity">Estimated liquidity</h2>
+<p>The feed carries prices, not orders. Nobody outside the banks can see where spot gold's stop orders really sit.
+What the chart marks as liquidity is therefore an <b>estimate</b>. It shows where stop orders are commonly
+<em>expected</em>: above old highs (buy-side, BSL) and below old lows (sell-side, SSL), above all equal highs and lows
+and the previous day's and week's extremes. A sweep marks a wick through such a level, not proof that orders were
+filled there. See <a href="/learn/gold-liquidity-zones">gold liquidity zones</a>.</p>
+<p>The optional <b>Hypothetical leverage levels</b> layer is a what-if scenario, not data. It assumes positions opened
+at busy candles with 10x to 100x leverage and draws where those would be closed out. The chart labels it
+"scenario, not data".</p>
+
+<h2 id="score">Indicators and the technical score</h2>
+<div class="tbl wrap"><table>
+  <thead><tr><th>Indicator</th><th>Settings</th></tr></thead>
+  <tbody>
+    <tr><td>Exponential moving averages</td><td>20, 50 and 200 periods</td></tr>
+    <tr><td>RSI</td><td>14</td></tr>
+    <tr><td>MACD</td><td>12, 26, 9</td></tr>
+    <tr><td>Bollinger Bands</td><td>20 periods, 2 standard deviations</td></tr>
+    <tr><td>Supertrend</td><td>10, 3</td></tr>
+    <tr><td>Stochastic</td><td>14, 3, 3</td></tr>
+    <tr><td>ADX, CCI, Williams %R, Momentum</td><td>14, 20, 14, 10</td></tr>
+    <tr><td>ATR (for zone widths and distances)</td><td>14</td></tr>
+  </tbody>
+</table></div>
+<p>The <b>technical score</b> averages 6 moving-average votes and 7 oscillator votes into a number from −1 to +1,
+the way TradingView's Technical Ratings do. +0.5 or more reads Strong Buy, +0.1 or more Buy, −0.1 or less Sell, −0.5
+or less Strong Sell, anything between Neutral. The <b>trend</b> of a timeframe is Up when its 20 EMA is above its 50 EMA
+and price is above its 200 EMA, Down in the opposite case, and Range otherwise. Every vote is listed in
+<a href="/learn/multi-timeframe-analysis">multi-timeframe analysis</a>. The score counts indicators. It is not a
+probability.</p>
+
+<h2 id="setups">Setups and how they are tested</h2>
+<p>A setup is a rule-based observation: a direction, an entry, a stop and up to three targets, found by fixed rules
+around liquidity and structure. Once published, its entry, stop and targets never change, and what happens to it
+afterwards is listed step by step. The grade A, B or C counts how many supporting conditions were
+present. It is not a probability.</p>
+<p>New setups are held back while the market is closed, while the feed is disconnected, when no quote has arrived for
+over a minute, or when quotes are more than two minutes behind.</p>
+<p>Each setup type is tested on about two years of 5-minute candles, with the spread taken off every trade. A type is
+marked <b>Validated</b> for a mode (Scalp or Intraday) only if, in the most recent part of that history, which is kept
+apart for testing, it had at least 200 trades and made money on average after the spread. Every other type is
+<b>Unvalidated</b> and stays off unless you turn it on. When the rules change, every type returns to Unvalidated until it
+is tested again. These are tests on past prices: they do not promise future results.</p>
+
+<h2 id="brief">The market brief</h2>
+<p>A short note at the top of the Overview tab. It is written every two hours while the market is open, in English,
+by an AI model from the chart's own numbers: price, trend, RSI, zones, pivots and sweeps. Before it is shown, the site
+checks that every price in it is one of those numbers, and that it gives no advice or prediction. If a check fails, a
+plain version written from the same numbers by fixed rules is shown instead.</p>
+
+<h2 id="cot">Fund positioning (COT)</h2>
+<p>The Big funds in gold panel uses the weekly Commitments of Traders report of the US Commodity Futures Trading
+Commission (CFTC): the disaggregated, futures-only report for COMEX gold. Positions are counted on Tuesday and
+published on Friday, so the panel changes once a week. It covers futures traders, not spot gold. See
+<a href="/learn/cot-report-gold">the COT report for gold</a>.</p>
+
+<h2 id="limits">What the numbers cannot tell you</h2>
+<ul>
+  <li><b>Where price will go.</b> Every level and score describes past prices. Many levels break, and many setups
+    lose.</li>
+  <li><b>Where real orders are.</b> Liquidity zones are inferred from price, not seen in an order book.</li>
+  <li><b>Exact broker prices.</b> One spot feed's mid price, not your broker's bid and ask.</li>
+  <li><b>Traded volume.</b> Spot gold has no consolidated volume. Tick volume only shows how busy quoting was.</li>
+  <li><b>News.</b> The chart has no news feed or economic calendar. Big releases can move gold through any level. See
+    <a href="/learn/cpi-jobs-report-fed-and-gold">how CPI, jobs reports and the Fed move gold</a>.</li>
+</ul>
+<div class="box"><p>When a rule on the chart changes, this page and the guide that describes it change with it, and
+their "updated" date moves.</p></div>

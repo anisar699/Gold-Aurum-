@@ -21,6 +21,7 @@ import { writeEngine } from './gen_engine.mjs';
 import { ldScript, homeData, faqData } from '../../worker/seo.mjs';
 import { SUPPORT_EMAIL } from '../../worker/site.mjs';
 import { buildLearn, homeCards } from './learn_pages.mjs';
+import { PLANS_MARK, SUB_MARK, PRICE_MARK } from '../../worker/plans.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
@@ -64,7 +65,9 @@ for (const [name, srcName] of Object.entries(PAGES)) {
   if (name === 'app.html' && !src.includes('<script src="' + LIB + '"')) throw new Error('the chart library URL changed: update LIB in worker/security.mjs');
   if (!src.includes('<head>')) throw new Error(srcName + ': the Worker adds its data to <head>, which is missing');
   // the landing page lists the Learn guides (web/tools/learn_pages.mjs)
-  if (name === 'home.html') { if (!src.includes('<!--LEARN-->')) throw new Error('home.html: the <!--LEARN--> marker is missing'); src = src.replace('<!--LEARN-->', () => homeCards()); }
+  if (name === 'home.html') { if (!src.includes('<!--LEARN-->')) throw new Error('home.html: the <!--LEARN--> marker is missing'); src = src.replace('<!--LEARN-->', () => homeCards());
+    // the places the Worker writes the plans and prices into (worker/plans.mjs)
+    for (const mark of [PLANS_MARK, SUB_MARK, PRICE_MARK]) if (!src.includes(mark)) throw new Error('home.html: the Worker\'s plans marker is missing: ' + mark.slice(0, 50)); }
   if (MINIFY.has(name)) src = await minifyPage(src, name);
   if (LD[name]) {
     const data = LD[name](src);
@@ -91,7 +94,9 @@ for (const [name, srcName] of Object.entries(PAGES)) {
   // the recorded-mode words are in the page itself, before any data arrives (audit U2): never "Live spot feed"
   const fixed = [['<span id="srcNote">Live spot feed</span>', '<span id="srcNote">Demo · recorded candles</span>'],
     ['<span id="statusText">Connecting</span>', '<span id="statusText">Loading</span>'],
-    ['<span id="loadingText">Connecting to the gold feed…</span>', '<span id="loadingText">Loading the demo…</span>']];
+    ['<span id="loadingText">Connecting to the gold feed…</span>', '<span id="loadingText">Loading the demo…</span>'],
+    // the page's main heading, for screen readers and search engines (the chart's header shows the same words as text)
+    ['<body>\n<div class="term">', '<body>\n<h1 style="position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">XAUUSD Terminal demo: the gold (XAU/USD) chart on recorded candles</h1>\n<div class="term">']];
   for (const [from, to] of fixed) { if (!demo.includes(from)) throw new Error('demo: label not found in the chart page: ' + from); demo = demo.replace(from, to); }
   demo = region(demo, 'CONSTS', "var SYMBOL = 'XAUUSD', BQ = '', HUB = '';");
   demo = region(demo, 'ACCOUNT', 'var ACCOUNT = null;');

@@ -1,0 +1,120 @@
+<p class="lead">A liquidity zone is a price area where many stop and pending orders are likely to be waiting, usually
+just beyond an obvious high or low. On spot gold (XAU/USD), nobody outside the dealing banks can see those orders. Every
+gold liquidity map, including XAUUSD Terminal's, is therefore an <b>estimate inferred from price</b>, not a picture of
+real orders. This guide explains where those zones come from, how to read them, and how they differ from order books
+and liquidation data.</p>
+
+<h2 id="what">What liquidity means on a chart</h2>
+<p>To buy, someone has to sell to you, and the other way round. Large traders need many orders on the other side to
+fill a big position without moving price against themselves. Those orders gather in predictable places:</p>
+<ul>
+  <li><b>Above highs:</b> stop-losses of traders who are short, and buy-stop orders of traders waiting for a breakout.
+    Both are buy orders. This is <b>buy-side liquidity</b> (BSL).</li>
+  <li><b>Below lows:</b> stop-losses of traders who are long, and sell-stop orders of breakout sellers. Both are sell
+    orders. This is <b>sell-side liquidity</b> (SSL).</li>
+</ul>
+<p>When price reaches such a level, those orders trigger together. Price often moves fast through it for a moment.
+After that it either keeps going, or turns back once the orders are used up.</p>
+
+<h2 id="where">Where stops tend to gather</h2>
+<ul>
+  <li><b>Clear swing highs and lows</b>, above all recent ones that many traders can see.</li>
+  <li><b>Equal highs and equal lows:</b> two or more tops (or bottoms) at almost the same price. Many traders put their
+    stop just beyond the pair, so the pool behind it is larger.</li>
+  <li><b>The previous day's and week's high and low</b> (PDH, PDL, PWH, PWL).</li>
+  <li><b>Session ranges:</b> the high and low of the Asia session, and the first hour of London and New York.</li>
+  <li><b>Round numbers</b>, such as a price ending in 00 or 50. Many traders place orders there. (XAUUSD Terminal does
+    not draw round numbers.)</li>
+</ul>
+
+<h2 id="estimate">Estimated liquidity versus real order data</h2>
+<p>Several kinds of data are called "liquidity". They are very different, and only some of them exist for gold:</p>
+<div class="tbl wrap"><table>
+  <thead><tr><th>Kind</th><th>What it is</th><th>For spot gold?</th></tr></thead>
+  <tbody>
+    <tr><td>Estimated liquidity zones</td><td>Prices where stops are <em>expected</em>, inferred from highs, lows and
+      ranges</td><td>Yes: this is what a spot gold chart can show</td></tr>
+    <tr><td>Order book (market depth)</td><td>Limit orders actually resting on one exchange</td><td>No consolidated book.
+      Gold futures exchanges show depth for their own contracts. A broker shows only its own prices.</td></tr>
+    <tr><td>Liquidation data</td><td>Positions an exchange actually closed out for lack of margin</td><td>Not
+      published. Brokers' and exchanges' margin close-outs of gold positions are private.</td></tr>
+    <tr><td>Liquidation "heatmaps"</td><td>A model of where leveraged positions <em>would</em> be closed out, from
+      assumed entries and leverage</td><td>Only as a model. It is a scenario, not data.</td></tr>
+    <tr><td>COT positions</td><td>Large traders' futures positions, counted weekly</td><td>Yes, for COMEX futures, once
+      a week (see <a href="/learn/cot-report-gold">the COT report</a>)</td></tr>
+  </tbody>
+</table></div>
+<p>Crypto exchanges publish forced liquidations, so "liquidation maps" are common for bitcoin. Gold has no public
+equivalent. A tool that shows "gold liquidations" is showing a model. It should say so.</p>
+
+<h2 id="read">How to read a liquidity zone</h2>
+<ol>
+  <li><b>As a target, not a signal.</b> Price is often drawn toward nearby pools, because that is where larger orders
+    can be filled. A pool above price is a place a rally may reach. It is not a reason to buy.</li>
+  <li><b>Watch what happens there.</b>
+    <ul>
+      <li>A wick through the level that closes back inside is a <b>sweep</b>: the stops were probably taken and the
+        move ran out.</li>
+      <li>Candles that close beyond it and stay there are a <b>break</b>: the move continues.</li>
+    </ul>
+    See <a href="/learn/liquidity-sweeps-bos-choch">sweeps, BOS and CHoCH</a>.</li>
+  <li><b>Bigger pools matter more.</b> The previous week's high, or equal highs touched three times, gather more orders
+    than a small 1-minute swing.</li>
+  <li><b>Use the higher timeframe.</b> A 4-hour pool usually matters more than a 5-minute one nearby.</li>
+  <li><b>Expect them to be taken around news.</b> At US data releases gold often runs the pools on both sides within
+    minutes. See <a href="/learn/cpi-jobs-report-fed-and-gold">CPI, jobs reports and the Fed</a>.</li>
+</ol>
+
+<figure>
+  <img src="/img/chart-liquidity.jpg" width="1440" height="900" loading="lazy" alt="XAUUSD Terminal's liquidity view on the gold chart: estimated buy-side liquidity above recent highs and sell-side liquidity below recent lows, with swept levels marked">
+  <figcaption>The liquidity view: estimated buy-side (BSL) and sell-side (SSL) liquidity, and the levels already swept.</figcaption>
+</figure>
+
+<h2 id="terminal">How XAUUSD Terminal estimates liquidity</h2>
+<p>All of these come from closed candles of the timeframe you are looking at. None of them comes from order data,
+because the spot price feed carries none.</p>
+<ul>
+  <li><b>Liquidity map (BSL / SSL).</b> A chart layer with lines above highs (BSL) and below lows (SSL), each named
+    after what it is:
+    <ul>
+      <li>a swing high or low;</li>
+      <li>equal highs or lows (EQH×3 means three touches);</li>
+      <li>the previous day's or week's high or low;</li>
+      <li>the Asia range;</li>
+      <li>the first hour of London and New York (London OR, NY OR).</li>
+    </ul>
+    Equal levels touched three times or more, and the previous day's, week's and Asia's highs and lows, count as the
+    strongest.</li>
+  <li><b>Potential liquidity</b> (Liquidity tab). The three nearest swing highs above price and swing lows below it
+    that price has not traded beyond since they formed.</li>
+  <li><b>Sweeps</b> (Liquidity tab and chart). A wick beyond the last confirmed swing high or low that closes back
+    inside. It marks where stops could have been, not proof that they were filled.</li>
+  <li><b>Hypothetical leverage levels</b> (off unless you turn it on). A what-if model:
+    <ul>
+      <li>It assumes positions opened at the typical price of busy candles and swing candles.</li>
+      <li>It uses leverage of 10x, 25x, 50x and 100x and a 0.5% maintenance margin, and draws where those positions
+        would be closed out.</li>
+      <li>A level drops once price trades through it.</li>
+    </ul>
+    The chart labels it "scenario, not data", because spot gold publishes no liquidation data.</li>
+</ul>
+<p>The exact rules behind swings, equal levels and sweeps are on the <a href="/methodology">methodology</a> page.</p>
+
+<h2 id="mistakes">Common mistakes</h2>
+<ul>
+  <li><b>Treating an estimate as fact.</b> "Liquidity at 2,650" means "many traders would likely have stops near
+    2,650", not "there are orders at 2,650".</li>
+  <li><b>Expecting every pool to be taken.</b> Many are never reached, and markets can trend for days away from
+    them.</li>
+  <li><b>Trading every sweep.</b> A sweep against a strong higher-timeframe trend is often just a pause.</li>
+  <li><b>Ignoring the spread.</b> Your own stop sits inside your broker's prices. A stop placed exactly at an obvious
+    level is in the pool itself.</li>
+</ul>
+
+<h2 id="summary">In short</h2>
+<ul>
+  <li>Liquidity zones are where stop orders are likely to rest: beyond highs, lows, equal levels and session
+    extremes.</li>
+  <li>For spot gold they can only be estimated from price. There is no public order book or liquidation feed.</li>
+  <li>Use them as targets and as places to watch for a sweep or a break, never as a signal on their own.</li>
+</ul>

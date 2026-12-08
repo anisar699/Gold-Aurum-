@@ -351,6 +351,15 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const siteMeta = meta && JSON.parse(meta[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
     ok('the landing page carries the settings intact, "$" in a price included', siteMeta && siteMeta.support === 'help@example.com' && !('whatsapp' in siteMeta) && siteMeta.plans[0].price === "Rs 3,000 $& $' $1" &&
       (land.match(/<head>/g) || []).length === 1, siteMeta);
+    // GEO: the prices are in the page's HTML for readers that run no script, written by the Worker from the same settings
+    const ldAll = [...land.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => { try { return JSON.parse(m[1]); } catch { return null; } });
+    const appLd = ldAll.find(x => x && x['@type'] === 'WebApplication');
+    ok('GEO: the landing page\'s HTML has the plan card ("$" kept), the USDT line, the price answer and the product data with the plan and the trial as offers; its script still matches the CSP',
+      land.includes('<h3>Monthly</h3><div class="price">Rs 3,000 $&amp; $\' $1</div><div class="per">per month</div>') && land.includes('href="/pay?plan=0">Pay 10 USDT') &&
+      land.includes('<p id="faqPrice">Monthly: Rs 3,000 $&amp; $\' $1 per month. Paid in USDT on TRC20 or BEP20. A free 1-day trial needs no payment.</p>') &&
+      /id="plansSub">One account, one device at a time\. Pay with USDT/.test(land) && appLd && appLd.offers.map(o => o.name + ':' + o.price + ':' + o.url).join() ===
+        'Monthly:10:https://xauusdterminal.com/pay?plan=0,Free 1-day trial:0:https://xauusdterminal.com/trial' &&
+      ldAll.length === 2 && ldAll[0]['@graph'][0]['@type'] === 'Organization', { app: appLd, n: ldAll.length });
     ok('the public pages say which networks are on, but not the addresses', siteMeta.pay && siteMeta.pay.enabled && siteMeta.pay.nets.join() === 'trc20,bep20' && !land.includes(TRON) && !land.includes(BEP) &&
       (await get('/pay')).status === 200);
 
@@ -584,8 +593,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     // a sitemap of the public pages, robots.txt naming it; the checkout gets no canonical link (it is noindex)
     const smx = await get('/sitemap.xml'), rbt = await get('/robots.txt'), hm0 = await get('/'), dm0 = await get('/demo'), py0 = await get('/pay');
     const locs = [...(smx.text || '').matchAll(/<loc>([^<]+)<\/loc>/g)].map(x => x[1]);
-    const Learn = await import(path.join(root, 'worker/learn.mjs')), allPages = ['/', '/demo', '/help', '/legal', '/learn', ...Learn.ARTICLES.map(a => '/learn/' + a.slug)];
-    ok('F10: /sitemap.xml lists /, /demo, /help, /legal, /learn and every guide on the main host (the guides with their date); robots.txt names it; public pages carry their canonical link, the landing page a full-URL preview image',
+    const Learn = await import(path.join(root, 'worker/learn.mjs')), allPages = ['/', '/demo', '/help', '/legal', ...Learn.DOCS.map(d => d.path), '/learn', ...Learn.ARTICLES.map(a => '/learn/' + a.slug)];
+    ok('F10: /sitemap.xml lists /, /demo, /help, /legal, /methodology, /learn and every guide on the main host (the guides with their date); robots.txt names it; public pages carry their canonical link, the landing page a full-URL preview image',
       smx.status === 200 && /application\/xml/.test(smx.headers.get('content-type') || '') && locs.join() === allPages.map(x => 'https://xauusdterminal.com' + x).join() &&
       Learn.ARTICLES.every(a => smx.text.includes('/learn/' + a.slug + '</loc><lastmod>' + a.updated + '</lastmod>')) &&
       rbt.status === 200 && /Sitemap: https:\/\/xauusdterminal\.com\/sitemap\.xml/.test(rbt.text) && /Disallow: \/api\//.test(rbt.text) &&
@@ -622,6 +631,22 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       { list: lrn.status, guides });
     ok('Learn: /learn/ leads to /learn; an unknown guide and the built file\'s own name are not found',
       lrnSlash.status === 301 && lrnSlash.headers.get('location') === '/learn' && g404.status === 404 && gFile.status === 404, { slash: [lrnSlash.status, lrnSlash.headers.get('location')], g404: g404.status, file: gFile.status });
+    // GEO: the methodology page, one address per page, /llms.txt, and no search listing for what is not a page
+    const mth = await get('/methodology'), mthLd = ldOf(mth.text), idx = await get('/index.html?ref=x'), hSlash = await get('/help/'), mSlash = await get('/methodology/'), gSlash = await get('/learn/gold-market-hours/');
+    const lt = await get('/llms.txt'), st0 = await get('/api/public/status'), rb0 = await get('/robots.txt'), nope = await get('/methodology-x');
+    ok('GEO: /methodology is a public page with its canonical link, TechArticle data, breadcrumb Home > Methodology, no inline script allowed, no framing; every footer links it',
+      mth.status === 200 && /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/methodology">/.test(mth.text) && mthLd && mthLd['@graph'][0]['@type'] === 'TechArticle' &&
+      mthLd['@graph'][1].itemListElement.length === 2 && !/sha256-/.test(mth.headers.get('content-security-policy') || '') && mth.headers.get('x-frame-options') === 'DENY' &&
+      [hm0, hlp0, lgl, lrn].every(r => r.text.includes('href="/methodology"')) && nope.status === 404, { status: mth.status, ld: mthLd });
+    ok('GEO: /index.html and a page address with a trailing slash lead to the one address (the query kept); other addresses are not redirected',
+      idx.status === 301 && idx.headers.get('location') === '/?ref=x' && hSlash.status === 301 && hSlash.headers.get('location') === '/help' &&
+      mSlash.status === 301 && mSlash.headers.get('location') === '/methodology' && gSlash.status === 301 && gSlash.headers.get('location') === '/learn/gold-market-hours' &&
+      (await get('/login/')).status !== 301, { idx: [idx.status, idx.headers.get('location')], help: hSlash.headers.get('location'), m: mSlash.headers.get('location'), g: gSlash.headers.get('location') });
+    ok('GEO: /llms.txt is plain text naming the product, the current prices and every public page; it and the public API are kept out of search listings, robots.txt and the pages are not',
+      lt.status === 200 && /^text\/plain/.test(lt.headers.get('content-type') || '') && lt.text.startsWith('# XAUUSD Terminal\n\n> ') && lt.text.includes('Prices: Monthly: Rs 3,000') &&
+      allPages.every(p => lt.text.includes('](https://xauusdterminal.com' + p + ')')) && lt.headers.get('x-robots-tag') === 'noindex' && st0.headers.get('x-robots-tag') === 'noindex' &&
+      !rb0.headers.get('x-robots-tag') && !hm0.headers.get('x-robots-tag') && !mth.headers.get('x-robots-tag') && /^User-agent: \*\nAllow: \/api\/public\/\nDisallow: \/api\/\n/.test(rb0.text),
+      { llms: lt.status, type: lt.headers.get('content-type'), robots: rb0.text, tags: [lt.headers.get('x-robots-tag'), st0.headers.get('x-robots-tag')] });
     ok('Learn: the landing page lists every guide; Help, the legal page and the guides link to /learn',
       Learn.ARTICLES.every(a => hm0.text.includes('href="/learn/' + a.slug + '"')) && /<section id="learn">/.test(hm0.text) && /href="\/learn"/.test(hlp0.text) && /href="\/learn"/.test(lgl.text) &&
       /href="\/learn\/gold-market-hours"/.test(hlp0.text));

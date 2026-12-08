@@ -28,6 +28,12 @@ const frame = m => JSON.stringify(m) + '\x1e';
   const guideFiles = fs.readdirSync(out).filter(f => /^learn-[a-z0-9-]+\.html$/.test(f)).sort();
   other['/learn'] = 'learn.html';
   for (const f of guideFiles) other['/learn/' + f.slice(6, -5)] = f;
+  other['/methodology'] = 'methodology.html';
+  // the Worker writes the plans and prices into the landing page's HTML (worker/plans.mjs); this server does the same
+  const Plans = await import(path.resolve(__dirname, '../../../worker/plans.mjs'));
+  const siteMeta = site => '<meta name="aurum-site" content="' + JSON.stringify(site).replace(/"/g, '&quot;') + '">';
+  const mailSite = { plans: [{ name: 'Pro Plan', price: '$10', period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
+    pay: { enabled: true, nets: ['trc20', 'bep20'] }, trial: true, support: 'help@example.com', refer: { on: true, pct: 25 } };
   const files = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'], '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
   // the demo's data in the Worker's shape (built later than the newest candle; the quote is that candle's close)
@@ -54,8 +60,9 @@ const frame = m => JSON.stringify(m) + '\x1e';
     // the Worker adds the support email to the sign-in page (here: when asked with ?sup=1)
     if (pg === 'login.html' && /[?&]sup=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="{&quot;support&quot;:&quot;help@example.com&quot;}">');
     // the landing page with a support email, a plan and payments on (here: when asked with ?mail=1)
-    if (pg === 'home.html' && /[?&]mail=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ plans: [{ name: 'Pro Plan', price: '$10', period: 'per month', features: ['Live chart'], usd: 10, days: 30 }],
-      pay: { enabled: true, nets: ['trc20', 'bep20'] }, trial: true, support: 'help@example.com', refer: { on: true, pct: 25 } }).replace(/"/g, '&quot;') + '">');
+    if (pg === 'home.html' && /[?&]mail=1/.test(q.url)) body = Plans.fillHome(body.replace('<head>', () => '<head>\n' + siteMeta(mailSite)), mailSite);
+    // the same with the script blocked: what a reader that runs no JavaScript gets (here: when asked with ?raw=1)
+    if (pg === 'home.html' && /[?&]raw=1/.test(q.url)) body = Plans.fillHome(body.replace('<head>', () => '<head>\n' + siteMeta(mailSite)), mailSite).replace(/<script>[\s\S]*?<\/script>/g, '');
     // the help page with a support email, trials, payments and Turnstile
     if (pg === 'help.html') body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="' + JSON.stringify({ support: 'help@example.com', trial: true, pay: { enabled: true, nets: ['trc20'] }, turnstile: 'test-site-key' }).replace(/"/g, '&quot;') + '">');
     // the trial page with trials on, a support email and Turnstile
@@ -518,7 +525,22 @@ const frame = m => JSON.stringify(m) + '\x1e';
     hmail.trial.length === 0 &&
     hmail.buttons.some(b => /^Pay 10 USDT · instant access \/pay\?plan=0$/.test(b)) && hmail.buttons.some(b => /^Or email us mailto:help@example\.com\?subject=Pro%20Plan/.test(b)) &&
     /help@example\.com/.test(hmail.foot) && / at help@example\.com/.test(hmail.faq) && !hmail.wa && Hmail.log.violations.length === 0 && Hmail.log.errors.length === 0, hmail);
+  // GEO: the page's script draws the same cards the Worker wrote into the HTML, in their place (no second set)
+  const hfill = await Hmail.p.evaluate(() => ({ n: document.querySelectorAll('#plans .plan').length, html: document.getElementById('plans').innerHTML, price: document.getElementById('faqPrice').textContent }));
+  ok('GEO: with the script running the landing page shows one card per plan, the same markup the Worker wrote, and the price answer in the questions',
+    hfill.n === 1 && hfill.html === Plans.plansHtml(mailSite) && hfill.price === Plans.priceAnswer(mailSite), { hfill, server: Plans.plansHtml(mailSite) });
   await Hmail.p.close();
+  const Hraw = await open('home?raw=1');
+  const hraw = await Hraw.p.evaluate(() => ({ scripts: [...document.scripts].filter(x => x.type !== 'application/ld+json').length, cards: [...document.querySelectorAll('#plans .plan')].map(x => x.innerText.replace(/\s+/g, ' ')),
+    faq: [...document.querySelectorAll('#faq summary')].map(x => x.textContent.trim()), price: document.getElementById('faqPrice').textContent,
+    app: [...document.querySelectorAll('script[type="application/ld+json"]')].map(x => JSON.parse(x.textContent)['@type'] || JSON.parse(x.textContent)['@graph'][0]['@type']) }));
+  ok('GEO: without JavaScript the landing page still shows the plan with its price and period, the "How much does it cost?" answer with the price, and the question "What is XAUUSD Terminal?"',
+    hraw.scripts === 0 && hraw.cards.length === 1 && /Pro Plan/.test(hraw.cards[0]) && /\$10/.test(hraw.cards[0]) && /per month/.test(hraw.cards[0]) && /Pay 10 USDT/.test(hraw.cards[0]) &&
+    hraw.faq.includes('How much does it cost?') && hraw.faq.includes('What is XAUUSD Terminal?') && /^Pro Plan: \$10 per month\./.test(hraw.price) && hraw.app.includes('Organization'), hraw);
+  await Hraw.p.close();
+  // the demo has one heading for readers and search engines, hidden from view (the chart is the page)
+  const demoH1 = fs.readFileSync(path.join(out, 'demo.html'), 'utf8').match(/<h1[^>]*>[^<]*<\/h1>/g) || [];
+  ok('GEO: the demo has one h1 naming it, visually hidden', demoH1.length === 1 && /XAUUSD Terminal demo/.test(demoH1[0]) && /position:absolute;width:1px/.test(demoH1[0]), demoH1);
   // Refer & Earn on the landing page: while the program takes new members, a link in the top bar ("Earn 25%" on a
   // phone), a short note under the trial box and a footer link, with the owner's share (not a fixed 20%); nothing while
   // it is off or without settings; the top bar stays one row on small phones
@@ -566,7 +588,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
   // Learn: the list and every guide load under their policy (no script of their own) with no errors, every picture
   // loads, and they fit a phone (no sideways scrolling, the top bar on one row); the landing page lists the guides
   {
-    const rels = ['learn', ...guideFiles.map(f => 'learn/' + f.slice(6, -5))], res = [];
+    const rels = ['learn', ...guideFiles.map(f => 'learn/' + f.slice(6, -5)), 'methodology'], res = [];
     for (const rel of rels) {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), p = await ctx.newPage(), log = { violations: [], errors: [] };
       p.on('pageerror', e => log.errors.push(e.message));
@@ -583,8 +605,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
       }) });
       await ctx.close();
     }
-    ok('Learn: the list and every guide load under their policy with no errors or blocked items, every picture loads (the list one per guide), one h1 each, no script of their own, and they fit a 390 px phone with the top bar on one row',
-      res.length === guideFiles.length + 1 && guideFiles.length >= 6 && blocks['/learn.html'] && !/sha256-/.test(blocks['/learn.html']['Content-Security-Policy']) &&
+    ok('Learn: the list, every guide and the methodology load under their policy with no errors or blocked items, every picture loads (the list one per guide), one h1 each, no script of their own, and they fit a 390 px phone with the top bar on one row',
+      res.length === guideFiles.length + 2 && guideFiles.length >= 10 && blocks['/learn.html'] && !/sha256-/.test(blocks['/learn.html']['Content-Security-Policy']) &&
       res.every(r => r.log.violations.length === 0 && r.log.errors.length === 0 && r.broken.length === 0 && (r.rel !== 'learn' || r.imgs === guideFiles.length) && r.h1 === 1 && r.scripts === 0 && r.sw <= r.w && r.barOne),
       res.filter(r => !(r.log.violations.length === 0 && r.log.errors.length === 0 && r.broken.length === 0 && (r.rel !== 'learn' || r.imgs === guideFiles.length) && r.h1 === 1 && r.scripts === 0 && r.sw <= r.w && r.barOne)));
     const H = await open('home');

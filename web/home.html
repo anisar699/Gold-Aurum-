@@ -259,6 +259,8 @@ footer .wrap { display: grid; gap: 10px; }
 <section id="faq">
   <div class="wrap" style="max-width:820px">
     <h2>Questions</h2>
+    <details><summary>What is XAUUSD Terminal?</summary><p>A web-based analysis terminal for spot gold (XAU/USD). It shows a live gold chart with support and resistance zones, market structure (BOS and CHoCH), order blocks, fair value gaps, estimated liquidity zones, a technical score across timeframes and rule-based setups, on a phone or a computer. It is an analysis tool: it places no trades and gives no financial advice. How each part is worked out is on the <a href="/methodology">methodology</a> page.</p></details>
+    <details><summary>How much does it cost?</summary><p id="faqPrice">See Plans above for the current prices.</p></details>
     <details><summary>How do I get access?</summary><p id="faqAccess">Start a free 1-day trial in a minute: choose a username and password, and the chart opens at once, no payment needed. To keep using it, pay with USDT under Plans and your account is ready in minutes (or extended, if you had a trial). Sign in on your phone or computer.</p></details>
     <details><summary>How do I contact you?</summary><p>By email<span id="faqMail"></span>. We usually answer within a few hours.</p></details>
     <details><summary>Can I try it before paying?</summary><p>Yes. <a href="/demo">Preview the Terminal</a> to use the full chart on recorded candles, no sign-up needed, or <a href="/trial">start a free 1-day trial</a> for live prices.</p></details>
@@ -271,7 +273,7 @@ footer .wrap { display: grid; gap: 10px; }
 
 <footer>
   <div class="wrap">
-    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/login">Sign in</a> · <a href="/learn">Learn</a> · <a href="/help">Help</a><span id="footEarn" hidden> · <a href="/refer">Refer &amp; Earn</a></span> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
+    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/login">Sign in</a> · <a href="/learn">Learn</a> · <a href="/methodology">Methodology</a> · <a href="/help">Help</a><span id="footEarn" hidden> · <a href="/refer">Refer &amp; Earn</a></span> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
     <div>XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss. Past results do not guarantee future results.</div>
     <div>© <span id="year"></span> XAUUSD Terminal</div>
   </div>
@@ -310,8 +312,9 @@ footer .wrap { display: grid; gap: 10px; }
     if (!site.trial) $('earn').classList.remove('earn-sec');   // no trial box above it: a section's usual space
   }
 
-  // plans
+  // plans (the Worker wrote the same cards into the page for readers without JavaScript; drawn again here)
   var plans = $('plans');
+  plans.textContent = '';
   if (site.pay && site.pay.enabled) $('plansSub').textContent = 'One account, one device at a time. Pay with USDT and your account is ready in minutes, or email us.';
   if (!site.plans || site.plans.length <= 1) plans.classList.add('one');
   if (site.plans && site.plans.length) {

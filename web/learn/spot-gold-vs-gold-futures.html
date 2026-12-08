@@ -1,0 +1,97 @@
+<p class="lead">Spot gold (XAU/USD) and gold futures (such as COMEX GC) follow the same metal, but they are different
+markets. Their prices differ by a few dollars or more, their volume means different things, and only futures have an
+exchange order book, official volume and the weekly COT report. This guide explains the differences, so you know what
+a chart, a volume bar or a "liquidity" figure is really measuring.</p>
+
+<h2 id="spot">Spot gold: a dealer market</h2>
+<p>Spot gold is traded over the counter, mainly between banks and large dealers, with London as its centre. There is
+no single exchange and no single official price at any moment. Each dealer quotes its own bid and ask in US dollars per
+troy ounce, and brokers pass those quotes on, often with their own spread added.</p>
+<ul>
+  <li><b>Hours:</b> almost around the clock, Sunday evening to Friday evening New York time, with a short daily
+    break. See <a href="/learn/gold-market-hours">gold market hours</a>.</li>
+  <li><b>No expiry:</b> a spot position does not expire. A broker's spot or CFD position held overnight is charged or
+    paid a daily swap (rollover) instead.</li>
+  <li><b>No consolidated volume:</b> nobody publishes how many ounces changed hands. The volume bars on a spot chart
+    are usually <b>tick volume</b>, the number of price updates in each candle. It rises when the market is busy, but
+    it does not count ounces or contracts.</li>
+  <li><b>No consolidated order book:</b> resting orders are spread over many dealers and brokers, and none of them
+    publishes the whole picture.</li>
+</ul>
+<p>A gold CFD or "XAUUSD" at a retail broker is priced from spot. Its price is close to other spot quotes, but its
+spread, swaps and execution are the broker's own.</p>
+
+<h2 id="futures">Gold futures: an exchange market</h2>
+<p>A gold future is a contract on an exchange to buy or sell gold at a set price on a later date. The best known is the
+COMEX gold contract (symbol GC) of CME Group, for 100 troy ounces. Smaller contracts, such as the 10-ounce micro gold
+future (MGC), exist too.</p>
+<ul>
+  <li><b>Central exchange:</b> all orders meet in one place, so the exchange publishes real traded volume, open interest
+    (contracts still open) and market depth (the visible limit orders).</li>
+  <li><b>Expiry and rolling:</b> each contract has a delivery month. Traders move ("roll") to the next month before
+    expiry. A futures chart may jump at the roll unless it is a back-adjusted continuous chart.</li>
+  <li><b>Weekly positioning:</b> the CFTC's Commitments of Traders report counts who holds those futures. See
+    <a href="/learn/cot-report-gold">the COT report for gold</a>.</li>
+</ul>
+
+<h2 id="price">Why the prices differ</h2>
+<p>A future usually trades <b>above</b> spot. Owning gold for delivery later means not paying for it now. The seller
+holds the gold meanwhile and wants to be paid the interest they could have earned instead, less the small return from
+lending the gold out. This difference is called the <b>basis</b>, or cost of carry.</p>
+<ul>
+  <li><b>Higher interest rates:</b> the gap is larger.</li>
+  <li><b>Further delivery month:</b> the gap is larger.</li>
+  <li><b>As delivery comes closer:</b> the gap shrinks toward zero.</li>
+</ul>
+<p>So the same moment can show gold at one price on a spot chart and several dollars, or a few tens of dollars, higher on
+a futures chart.</p>
+<div class="box"><p><b>Moving a level between charts:</b> a support drawn at a round number on a futures chart is not at
+that number on a spot chart. To compare, take the current difference between the two prices and subtract it from the
+futures level.</p></div>
+
+<h2 id="table">Side by side</h2>
+<div class="tbl wrap"><table>
+  <thead><tr><th></th><th>Spot gold (XAU/USD)</th><th>Gold futures (e.g. COMEX GC)</th></tr></thead>
+  <tbody>
+    <tr><td>Where</td><td>Over the counter, between dealers</td><td>One exchange</td></tr>
+    <tr><td>Price</td><td>Each dealer's own quote</td><td>One traded price per contract</td></tr>
+    <tr><td>Volume</td><td>Not published; charts show tick volume</td><td>Real contracts traded, published</td></tr>
+    <tr><td>Open interest</td><td>None</td><td>Published daily</td></tr>
+    <tr><td>Order book</td><td>None for the whole market</td><td>Exchange market depth</td></tr>
+    <tr><td>Expiry</td><td>None (daily swap at brokers)</td><td>Monthly contracts that roll</td></tr>
+    <tr><td>Positioning data</td><td>None</td><td>Weekly COT report</td></tr>
+    <tr><td>Liquidation data</td><td>Not published</td><td>Not published</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="liquidity">What this means for "liquidity" figures</h2>
+<ul>
+  <li><b>Futures market depth</b> shows real orders, but only for that exchange's contract, and only the orders traders
+    chose to show. Large orders are often hidden or split.</li>
+  <li><b>Spot liquidity zones</b> are estimates: where stops are likely to sit, inferred from highs, lows and ranges.
+    See <a href="/learn/gold-liquidity-zones">gold liquidity zones</a>.</li>
+  <li><b>Liquidation figures</b> for gold, from any source, are models, because neither market publishes close-outs.</li>
+</ul>
+
+<h2 id="which">Which one should you watch?</h2>
+<ul>
+  <li><b>If you trade spot or CFDs:</b> draw your levels on a spot chart, so they sit at the prices your broker shows.</li>
+  <li><b>Futures data for context:</b> real volume around a breakout, open interest rising or falling with a trend, and
+    the weekly COT positioning.</li>
+  <li><b>If you trade futures:</b> use the futures chart of the contract you hold, and watch the roll dates.</li>
+</ul>
+
+<h2 id="terminal">What XAUUSD Terminal uses</h2>
+<p>The chart shows <b>spot</b> XAU/USD mid prices from a commercial real-time feed, with tick volume. Its levels, zones
+and setups are all built on spot prices, so they line up with spot and CFD brokers (allowing for each broker's
+spread). The <b>Big funds in gold</b> panel adds the weekly COT report, which counts futures positions. The terminal
+shows no futures prices, futures volume or order book. Details are on the <a href="/methodology">methodology</a>
+page.</p>
+
+<h2 id="summary">In short</h2>
+<ul>
+  <li>Spot gold is a dealer market with no central volume or order book. Futures trade on one exchange that publishes
+    both.</li>
+  <li>Futures usually trade above spot by the cost of carry, which grows with interest rates and time to delivery.</li>
+  <li>Spot chart volume is tick volume. Gold liquidity and liquidation maps for spot are estimates or models.</li>
+</ul>

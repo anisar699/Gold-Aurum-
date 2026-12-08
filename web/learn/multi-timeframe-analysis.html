@@ -1,0 +1,121 @@
+<p class="lead">The same gold chart can look bullish on 15 minutes and bearish on the daily. Neither is wrong: they
+answer different questions. Multi-timeframe analysis is the habit of reading them together, from the top down. This
+guide shows how to do that, what to make of timeframes that disagree, and exactly how XAUUSD Terminal's trend column
+and technical score are worked out.</p>
+
+<h2 id="why">Why one timeframe is not enough</h2>
+<p>Each timeframe shows a different crowd. The daily and 4-hour charts show where funds and swing traders are taking
+gold over days and weeks. The 1-hour and 15-minute charts show the day's swings. The 5-minute and 1-minute charts show
+the noise inside them. A move that looks huge on 1 minute is often a small pullback on 4 hours. Reading only one
+timeframe is like looking at a street through a keyhole.</p>
+
+<h2 id="topdown">Reading from the top down</h2>
+<ol>
+  <li><b>Direction from the higher timeframe.</b> Is the daily or 4-hour chart making higher highs and higher lows, lower
+    highs and lower lows, or going sideways?</li>
+  <li><b>Areas from the middle timeframe.</b> On 1 hour, where are the support and resistance zones, order blocks and
+    old highs and lows that price is moving between?</li>
+  <li><b>Timing from the lower timeframe.</b> On 15 or 5 minutes, what is price doing now that it has reached one of
+    those areas?</li>
+</ol>
+<p>A common pairing is a factor of about three to six between steps. For example:</p>
+<ul>
+  <li><b>Swing trading:</b> daily, 4 hours, 1 hour.</li>
+  <li><b>Day trading:</b> 4 hours, 1 hour, 15 minutes.</li>
+  <li><b>Scalping:</b> 1 hour, 15 minutes, 5 or 1 minute.</li>
+</ul>
+
+<h2 id="conflict">When the timeframes disagree</h2>
+<p>They often do. Say the daily trend is down while 4 hours, 1 hour and 15 minutes are all up. Usually that means one
+of two things: a bounce inside a larger fall, or the start of a turn that the daily chart has not shown yet. The chart
+alone cannot tell which. Many traders either wait until the timeframes line up, or treat moves against the higher
+timeframe as smaller and less reliable. Disagreement is information too: it says the market is undecided.</p>
+
+<h2 id="mtf">The multi-timeframe table</h2>
+<p>At the bottom of the <b>Overview</b> tab, XAUUSD Terminal shows one row for each timeframe from 1 minute to 1 day,
+worked out from that timeframe's own candles:</p>
+<ul>
+  <li><b>Trend</b> comes from three exponential moving averages. It is <b>Up</b> when the 20-period EMA is above the
+    50-period EMA and price is above the 200-period EMA. It is <b>Down</b> when the 20 is below the 50 and price is
+    below the 200. Anything else is <b>Range</b>. (Until a timeframe has 200 candles, the 200 EMA is left out.)</li>
+  <li><b>RSI</b> is the 14-period Relative Strength Index: above 50 means recent gains have outweighed losses.</li>
+  <li><b>MACD</b> shows ▲ when the MACD line (12, 26) is above its 9-period signal line, ▼ when below.</li>
+  <li><b>Rating</b> is that timeframe's technical score (below).</li>
+</ul>
+<p>The trend column reacts slowly: it describes the order of the averages. The rating reacts faster, because most of
+its votes ask where price is <em>now</em>. That is why a row can read "Up" and "Sell" at the same time: the averages
+are still in rising order, but price has just dropped below the shorter ones.</p>
+
+<h2 id="score">How the technical score works</h2>
+<p>The score sums up 13 indicators into one number between −1 and +1, the same way as TradingView's Technical
+Ratings. Each indicator votes <b>Buy</b> (+1), <b>Sell</b> (−1) or <b>Neutral</b> (0).</p>
+<h3>Moving averages (6 votes)</h3>
+<div class="tbl"><table>
+  <thead><tr><th>Indicator</th><th>Buy when</th><th>Sell when</th></tr></thead>
+  <tbody>
+    <tr><td>EMA 20, EMA 50, EMA 200</td><td>price is above it</td><td>price is below it</td></tr>
+    <tr><td>VWAP (daily below 1H, weekly on 1H–4H, monthly on 1D)</td><td>price is above it</td><td>price is below it</td></tr>
+    <tr><td>EMA 20 vs 50</td><td>EMA 20 is above EMA 50</td><td>EMA 20 is below EMA 50</td></tr>
+    <tr><td>Supertrend (10, 3)</td><td>it points up</td><td>it points down</td></tr>
+  </tbody>
+</table></div>
+<h3>Oscillators (7 votes)</h3>
+<div class="tbl"><table>
+  <thead><tr><th>Indicator</th><th>Buy when</th><th>Sell when</th></tr></thead>
+  <tbody>
+    <tr><td>RSI 14</td><td>below 30 and rising</td><td>above 70 and falling</td></tr>
+    <tr><td>Stochastic 14, 3, 3</td><td>%K below 20 and above %D</td><td>%K above 80 and below %D</td></tr>
+    <tr><td>MACD 12, 26, 9</td><td>MACD above its signal line</td><td>MACD below its signal line</td></tr>
+    <tr><td>ADX 14</td><td>ADX above 20 and +DI above −DI</td><td>ADX above 20 and −DI above +DI</td></tr>
+    <tr><td>CCI 20</td><td>below −100 and rising</td><td>above +100 and falling</td></tr>
+    <tr><td>Momentum 10</td><td>rising</td><td>falling</td></tr>
+    <tr><td>Williams %R 14</td><td>below −80 and rising</td><td>above −20 and falling</td></tr>
+  </tbody>
+</table></div>
+<p>Every other case is Neutral. The moving-average votes are averaged, the oscillator votes are averaged, and the
+score is the average of those two. Then:</p>
+<ul>
+  <li><b>Strong Buy</b>: +0.5 or more</li>
+  <li><b>Buy</b>: +0.1 to +0.5</li>
+  <li><b>Neutral</b>: between −0.1 and +0.1</li>
+  <li><b>Sell</b>: −0.1 to −0.5</li>
+  <li><b>Strong Sell</b>: −0.5 or less</li>
+</ul>
+
+<h3>A worked example</h3>
+<figure class="narrow">
+  <img src="/img/learn-score.jpg" width="720" height="1752" loading="lazy" alt="XAUUSD Terminal's Overview tab: the technical score gauge reading Sell with 4 buy, 3 neutral and 6 sell votes, the list of moving average and oscillator votes, and the multi-timeframe table">
+  <figcaption>The Overview tab on the 15-minute chart. (The demo's recorded candles, 8 Dec 2026, 12:45 UTC.)</figcaption>
+</figure>
+<p>In the picture above, on the 15-minute chart:</p>
+<ul>
+  <li><b>Moving averages:</b> EMA 20 Sell, EMA 50 Sell, EMA 200 Buy, VWAP Sell, EMA 20 vs 50 Buy, Supertrend Sell.
+    That is −1 −1 +1 −1 +1 −1 = −2 out of 6, or <b>−0.33</b>.</li>
+  <li><b>Oscillators:</b> RSI Neutral, Stochastic Neutral, MACD Sell, ADX Neutral, CCI Buy, Momentum Sell, Williams %R
+    Buy. That is 0 out of 7, or <b>0.00</b>.</li>
+  <li><b>Score:</b> (−0.33 + 0.00) ÷ 2 = <b>−0.17</b>, which is between −0.1 and −0.5: <b>Sell</b>.</li>
+</ul>
+<p>Look at the table below the score in the same picture: 15 minutes reads Trend <b>Up</b> but Rating <b>Sell</b>.
+The 20 EMA is still above the 50 and price above the 200, but price has fallen below the 20 and 50 EMAs, so those
+votes turned to Sell.</p>
+
+<h2 id="limits">What the score is not</h2>
+<ul>
+  <li><b>Not a probability.</b> "Strong Buy" means most indicators lean one way. It does not mean price is likely to
+    rise by any amount.</li>
+  <li><b>Lagging.</b> Every indicator is built from past prices. After a sharp turn the score catches up a few candles
+    later.</li>
+  <li><b>Often Neutral in strong trends.</b> Most oscillators only vote at extremes and when they turn, so in a steady
+    trend they sit at Neutral and pull the score toward zero.</li>
+  <li><b>Different per timeframe.</b> Compare rows, do not average them in your head. A Strong Buy on 1 minute and a
+    Sell on 4 hours are both true.</li>
+</ul>
+
+<h2 id="summary">In short</h2>
+<ul>
+  <li>Take direction from the higher timeframe, areas from the middle one and timing from the lower one.</li>
+  <li>Timeframes that disagree tell you the market is undecided.</li>
+  <li>The trend column follows the order of the 20, 50 and 200 EMAs. The score averages 6 moving-average votes and 7
+    oscillator votes into a number from −1 to +1.</li>
+  <li>Both summarise the indicators. Neither is a trade signal.</li>
+</ul>

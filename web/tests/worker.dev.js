@@ -584,8 +584,10 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     // a sitemap of the public pages, robots.txt naming it; the checkout gets no canonical link (it is noindex)
     const smx = await get('/sitemap.xml'), rbt = await get('/robots.txt'), hm0 = await get('/'), dm0 = await get('/demo'), py0 = await get('/pay');
     const locs = [...(smx.text || '').matchAll(/<loc>([^<]+)<\/loc>/g)].map(x => x[1]);
-    ok('F10: /sitemap.xml lists /, /demo, /help and /legal on the main host; robots.txt names it; public pages carry their canonical link, the landing page a full-URL preview image',
-      smx.status === 200 && /application\/xml/.test(smx.headers.get('content-type') || '') && locs.join() === ['/', '/demo', '/help', '/legal'].map(x => 'https://xauusdterminal.com' + x).join() &&
+    const Learn = await import(path.join(root, 'worker/learn.mjs')), allPages = ['/', '/demo', '/help', '/legal', '/learn', ...Learn.ARTICLES.map(a => '/learn/' + a.slug)];
+    ok('F10: /sitemap.xml lists /, /demo, /help, /legal, /learn and every guide on the main host (the guides with their date); robots.txt names it; public pages carry their canonical link, the landing page a full-URL preview image',
+      smx.status === 200 && /application\/xml/.test(smx.headers.get('content-type') || '') && locs.join() === allPages.map(x => 'https://xauusdterminal.com' + x).join() &&
+      Learn.ARTICLES.every(a => smx.text.includes('/learn/' + a.slug + '</loc><lastmod>' + a.updated + '</lastmod>')) &&
       rbt.status === 200 && /Sitemap: https:\/\/xauusdterminal\.com\/sitemap\.xml/.test(rbt.text) && /Disallow: \/api\//.test(rbt.text) &&
       /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/legal">/.test(lgl.text) && /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/">/.test(hm0.text) &&
       /<meta property="og:image" content="https:\/\/xauusdterminal\.com\/img\/chart-desktop\.jpg">/.test(hm0.text) && /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/demo">/.test(dm0.text) &&
@@ -599,11 +601,30 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('SEO: the landing page and Help carry structured data (the site and its owner; every Help question), and their one inline script still matches the CSP',
       ldHome && ldHome['@graph'][0]['@type'] === 'Organization' && ldHome['@graph'][0].url === 'https://xauusdterminal.com/' && ldHelp && ldHelp['@type'] === 'FAQPage' &&
       ldHelp.mainEntity.length === (hlp0.text.match(/<details>/g) || []).length && (hlp0.headers.get('content-security-policy') || '').split("'sha256-").length === 2, { home: ldHome, help: ldHelp && ldHelp.mainEntity.length });
-    ok('IndexNow: the cron runs sent the four public pages once (the first address refused, the next took them), with the key and where it is served; the key file answers with the key',
+    ok('IndexNow: the cron runs sent the public pages and guides once (the first address refused, the next took them), with the key and where it is served; the key file answers with the key',
       indexNowBusy === 1 && indexNowSent.length === 1 && indexNowSent[0].host === 'xauusdterminal.com' && indexNowSent[0].key === Seo.INDEXNOW_KEY &&
       indexNowSent[0].keyLocation === 'https://xauusdterminal.com/' + Seo.INDEXNOW_KEY + '.txt' &&
-      indexNowSent[0].urlList.join() === ['/', '/demo', '/help', '/legal'].map(x => 'https://xauusdterminal.com' + x).join() &&
+      indexNowSent[0].urlList.join() === allPages.map(x => 'https://xauusdterminal.com' + x).join() &&
       keyTxt.status === 200 && keyTxt.text === Seo.INDEXNOW_KEY && /text\/plain/.test(keyTxt.headers.get('content-type') || ''), { sent: indexNowSent, busy: indexNowBusy, key: keyTxt.status });
+    // Learn: the list and each guide are public pages with their canonical link, structured data and a policy that runs
+    // no inline script; signed in they are the same; /learn/ leads to /learn; an unknown guide or the built file's own
+    // name is not found
+    const lrn = await get('/learn'), lrnSigned = await get('/learn', trOk.cookie), lrnSlash = await get('/learn/'), g404 = await get('/learn/no-such-guide'), gFile = await get('/learn-cot-report-gold.html');
+    const guides = {};
+    for (const a of Learn.ARTICLES) { const r = await get('/learn/' + a.slug); guides[a.slug] = { status: r.status, canon: (/<link rel="canonical" href="([^"]+)">/.exec(r.text) || [])[1], ld: ldOf(r.text),
+      csp: r.headers.get('content-security-policy') || '', title: (/<h1>([^<]*)<\/h1>/.exec(r.text) || [])[1], img: (/<meta property="og:image" content="([^"]+)">/.exec(r.text) || [])[1], frame: r.headers.get('x-frame-options') }; }
+    ok('Learn: /learn and every guide are public pages on the main host: canonical link, full-URL preview image, Article data, no inline script allowed, no framing',
+      lrn.status === 200 && /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/learn">/.test(lrn.text) && ldOf(lrn.text)['@graph'][0]['@type'] === 'CollectionPage' &&
+      !/sha256-|unsafe-eval/.test(lrn.headers.get('content-security-policy') || '') && /script-src https:\/\/static\.cloudflareinsights\.com;/.test(lrn.headers.get('content-security-policy') || '') &&
+      lrnSigned.status === 200 && lrnSigned.text === lrn.text &&
+      Learn.ARTICLES.every(a => { const g = guides[a.slug]; return g.status === 200 && g.canon === 'https://xauusdterminal.com/learn/' + a.slug && g.ld && g.ld['@graph'][0]['@type'] === 'Article' &&
+        g.ld['@graph'][0].headline === a.title && g.title === a.title.replace(/&/g, '&amp;') && g.img === 'https://xauusdterminal.com' + a.image && !/sha256-/.test(g.csp) && /object-src 'none'/.test(g.csp) && g.frame === 'DENY'; }),
+      { list: lrn.status, guides });
+    ok('Learn: /learn/ leads to /learn; an unknown guide and the built file\'s own name are not found',
+      lrnSlash.status === 301 && lrnSlash.headers.get('location') === '/learn' && g404.status === 404 && gFile.status === 404, { slash: [lrnSlash.status, lrnSlash.headers.get('location')], g404: g404.status, file: gFile.status });
+    ok('Learn: the landing page lists every guide; Help, the legal page and the guides link to /learn',
+      Learn.ARTICLES.every(a => hm0.text.includes('href="/learn/' + a.slug + '"')) && /<section id="learn">/.test(hm0.text) && /href="\/learn"/.test(hlp0.text) && /href="\/learn"/.test(lgl.text) &&
+      /href="\/learn\/gold-market-hours"/.test(hlp0.text));
     // ---- the sales dashboard, the new-admin alert, the price data watchdog ----
     const sd = (await get('/api/admin/sales', A)).json;
     ok('the sales dashboard counts the paid orders and their USDT, this month and in all, and the free trials (none paid yet); users cannot see it',

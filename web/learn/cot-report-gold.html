@@ -1,0 +1,87 @@
+<p class="lead">Every week the US futures regulator publishes how the big players are positioned in gold futures: how
+many contracts hedge funds hold long and short, and how many the producers and banks on the other side hold. This
+is the Commitments of Traders (COT) report. It will not tell you what gold does tomorrow, but it shows who is already
+in the trade. This guide explains how to read it and what it can and cannot tell you.</p>
+
+<h2 id="what">What the COT report is</h2>
+<p>The CFTC (Commodity Futures Trading Commission) collects the positions of every large trader in US futures markets
+and publishes a summary each week. For gold, the market that counts is the 100-ounce gold contract on COMEX (CFTC code
+088691). Its price moves almost one for one with spot gold (XAU/USD), so who holds it says a lot about the spot
+market too.</p>
+<p>The report comes in several versions. The most useful for gold is the <b>disaggregated</b> report, which splits
+traders into groups:</p>
+<ul>
+  <li><b>Producers and merchants</b>: miners, refiners, jewellers and others who produce or use physical gold and
+    hedge with futures.</li>
+  <li><b>Swap dealers</b>: mostly banks, which take the other side of their clients' over-the-counter gold trades and
+    hedge them in futures.</li>
+  <li><b>Managed money</b>: hedge funds, commodity trading advisers and other professional speculators. This is the
+    group most traders watch.</li>
+  <li><b>Other reportables</b>: other large traders who do not fit the groups above.</li>
+  <li><b>Non-reportable</b>: everyone too small to report, often read as "small traders".</li>
+</ul>
+<p>The older <b>legacy</b> report uses only two groups, "commercial" and "non-commercial". When people say "large
+speculators", they usually mean its non-commercial group or, in the disaggregated report, managed money.</p>
+
+<h2 id="when">When it comes out</h2>
+<p>Positions are counted on <b>Tuesday</b> and published on <b>Friday at 15:30 New York time</b>. That is 19:30 UTC
+while New York is on daylight saving time and 20:30 UTC in winter: 00:30 or 01:30 on Saturday in Pakistan. When a US
+holiday falls in the week, it usually comes out on the following Monday instead. When the US government is shut
+down, the CFTC stops publishing and catches up afterwards.</p>
+<p>So the report is always at least three days old when you see it, and gold can move a long way between Tuesday and
+Friday.</p>
+
+<h2 id="read">How to read it</h2>
+<h3>Net position</h3>
+<p>The <b>net position</b> of a group is its long contracts minus its short contracts. If managed money holds 180,000
+contracts long and 40,000 short, it is net long 140,000 contracts. In gold, managed money is net long most of the
+time, so a "bearish" reading usually means "much less long than usual", not "net short".</p>
+<h3>The change</h3>
+<p>The week's change shows what the funds did since the last report. A rise in net long can come from new buying, from
+shorts being closed, or from both. The long and short numbers show which.</p>
+<h3>Extremes</h3>
+<p>Many traders compare the net position with its range over the past one to three years. When funds are near their
+most long in years, a lot of buying has already happened: there are fewer new buyers left, and many holders who could
+sell if the price turns. When they are near their least long, the opposite is true. Extremes can last for months,
+though, so they are a background warning, not a timing signal.</p>
+<h3>The other side</h3>
+<p>Producers and swap dealers are usually net short gold: they hedge physical metal and clients' trades. Their net
+position tends to mirror managed money's. Small traders are a minor part of the market and are rarely read on their
+own.</p>
+
+<h2 id="terminal">The COT panel in XAUUSD Terminal</h2>
+<p>At the end of the <b>Overview</b> tab, the <b>Big funds in gold</b> panel shows the latest report for managed money
+in COMEX gold (the disaggregated, futures-only report):</p>
+<ul>
+  <li>contracts held <b>long</b> and <b>short</b>, the <b>net position</b>, and how each changed since the week
+    before,</li>
+  <li>the net position as a share of all open contracts (open interest), and how the funds' positions split between
+    long and short,</li>
+  <li>a <b>meter</b> showing where this week's net position sits between the funds' least long and most long week of
+    the last three years (0 is the least long, 100 the most long), with the dates of those two weeks and the same
+    reading over the last year,</li>
+  <li>a <b>bar for each week</b> of the last year, and</li>
+  <li>the net position of the hedgers (producers and swap dealers together) with its change, and of small
+    traders.</li>
+</ul>
+<p>The site checks for a new report every hour while one is due and missing, and keeps three years of weeks. The
+panel changes once a week.</p>
+
+<h2 id="limits">What the COT report cannot tell you</h2>
+<ul>
+  <li><b>Timing.</b> It is three days old when it comes out and moves slowly. It says nothing about the next hour.</li>
+  <li><b>The whole market.</b> It covers US futures only, not spot gold traded between banks in London, gold ETFs or
+    options (in the futures-only report).</li>
+  <li><b>Why.</b> A fund's short position may be a hedge against something else, not a bet on lower gold.</li>
+  <li><b>Direction by itself.</b> Funds can stay very long while gold keeps rising for months. Positioning tells you
+    how crowded a trade is, not when the crowd will leave.</li>
+</ul>
+
+<h2 id="summary">In short</h2>
+<ul>
+  <li>The COT report shows weekly positions in COMEX gold futures, counted on Tuesday and published on Friday.</li>
+  <li>Managed money (hedge funds and other speculators) is the group to watch. Its net long position is usually what
+    people mean by "fund positioning".</li>
+  <li>Compare the net position with its range over past years: extremes show a crowded trade.</li>
+  <li>Use it as background on who is already in the market, not as a signal for when to trade.</li>
+</ul>

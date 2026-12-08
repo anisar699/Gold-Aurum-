@@ -1,0 +1,92 @@
+<p class="lead">Gold often runs just past an obvious high or low and then turns. Traders call this a liquidity sweep, or
+a stop hunt. This guide explains where stop orders tend to rest, what a sweep looks like, why equal highs and lows
+matter, and how to tell a real break of structure (BOS) from a change of character (CHoCH). It also gives the exact
+rules XAUUSD Terminal uses to mark each one.</p>
+
+<h2 id="liquidity">Where the liquidity is</h2>
+<p>In trading, <b>liquidity</b> means orders waiting to be filled. Many of them sit in predictable places:</p>
+<ul>
+  <li><b>Above swing highs</b>: the stop-losses of traders who sold short below the high, and the buy orders of
+    traders waiting for a breakout. This is called <b>buy-side liquidity</b> (BSL), because those orders are buys.</li>
+  <li><b>Below swing lows</b>: the stops of buyers and the sell orders of breakout sellers. This is <b>sell-side
+    liquidity</b> (SSL).</li>
+  <li><b>Above and below obvious reference prices</b>: the previous day's and week's high and low, the Asia session's
+    range, the first hour of London and New York, and round numbers like 3,800.</li>
+</ul>
+<p>Large traders need the other side of their orders. A trader who wants to sell a large amount needs buyers, and a
+cluster of buy stops above a high is a ready supply of them. That is one explanation of why price so often pokes
+through a high, fills those orders, and then falls.</p>
+
+<h2 id="sweep">What a sweep is</h2>
+<p>A <b>sweep</b> is a candle that trades beyond a swing high or low and then closes back on the other side of it. The
+wick took out the level, the close did not accept it. For example, a swing high at 3,790.00, then a candle that
+reaches 3,792.40 but closes at 3,788.90: the stops above 3,790 were likely triggered, and price is back below.</p>
+<p>A close beyond the level is different: then price has accepted the new area, and the level is broken, not swept.</p>
+<figure>
+  <img src="/img/learn-sweeps.jpg" width="1046" height="810" loading="lazy" alt="A 15-minute gold chart in XAUUSD Terminal's Sweeps view with SWEEP markers under and over wicks, buy-side and sell-side liquidity lines labelled BSL and SSL, and the Asia low">
+  <figcaption>The Sweeps view on 15 minutes: <b>SWEEP</b> markers where a wick ran a swing and closed back, and the liquidity still resting above highs (BSL) and below lows (SSL). (The demo's recorded candles, 8 Dec 2026.)</figcaption>
+</figure>
+
+<h2 id="equal">Equal highs and lows</h2>
+<p>When price makes two highs at almost the same price, the area above them is an especially obvious place for stops:
+two failed attempts invite traders to sell short with a stop just above. These <b>equal highs</b> (EQH), and the
+<b>equal lows</b> (EQL) below price, are among the most watched liquidity on a chart. The more times a level is
+touched without breaking, the more orders tend to gather behind it.</p>
+
+<h2 id="structure">Market structure: BOS and CHoCH</h2>
+<p>A rising market makes <b>higher highs</b> (HH) and <b>higher lows</b> (HL). A falling market makes <b>lower highs</b>
+(LH) and <b>lower lows</b> (LL). Two kinds of breaks describe how that changes:</p>
+<ul>
+  <li><b>Break of structure (BOS)</b>: price closes beyond the last swing in the direction of the trend. In an uptrend,
+    a close above the last swing high. It says the trend is continuing.</li>
+  <li><b>Change of character (CHoCH)</b>: the first close beyond the last swing <em>against</em> the trend. In an
+    uptrend, a close below the last swing low. It is the first sign that the trend may be turning.</li>
+</ul>
+<p>A sweep and a break can look alike while the candle is forming. The close decides: a wick through the level that
+closes back is a sweep, a close through it is a break.</p>
+
+<h2 id="terminal">How XAUUSD Terminal marks them</h2>
+<ul>
+  <li><b>Swings.</b> A swing high is a candle whose high is above the four candles before it and is not exceeded by the
+    four after it (three each side on the daily chart). It is only confirmed when those four later candles have
+    closed: on the 15-minute chart, an hour after the high. Swings are labelled HH, LH, HL or LL against the one
+    before.</li>
+  <li><b>BOS and CHoCH.</b> When a candle closes above the last confirmed swing high, that is a break up; below the last
+    swing low, a break down. It is labelled <b>CHoCH</b> if the previous break was the other way, and <b>BOS</b>
+    otherwise. Each swing can be broken once.</li>
+  <li><b>Sweeps.</b> When a candle's wick goes beyond the last confirmed swing high or low but the candle closes back
+    inside, the chart marks a <b>SWEEP</b>. The price feed carries no order data, so a sweep marks where stops
+    <em>could</em> have been, not proof that they were hit.</li>
+  <li><b>Equal highs and lows.</b> Two swing highs (or lows) among the last 14, at most three swings apart, within
+    0.15 ATR of each other, with no price beyond them in between and none since. Once price trades through, they are no
+    longer drawn.</li>
+  <li><b>Liquidity lines.</b> The <b>Liquidity map (BSL / SSL)</b> layer draws where liquidity still rests: <b>BSL</b> above highs and
+    <b>SSL</b> below lows, each named after what it is: a swing high on a timeframe, equal highs (EQH×3 means three
+    touches), the previous day or week high or low (PDH, PDL, PWH, PWL), the Asia range, or the first hour of London
+    and New York (London OR, NY OR). Equal levels touched three times or more, and the previous day's, week's and
+    Asia's highs and lows, count as the strongest.</li>
+</ul>
+<p>Only closed candles are used for all of these, so a sweep or a break cannot appear and then vanish while a candle
+is still moving.</p>
+<h3>Alerts</h3>
+<p>In the Alerts box, <b>New BOS / CHoCH</b> and <b>New sweep</b> tell you when one appears on the chart's timeframe.
+With notifications on, these alerts also reach your phone or computer while the app is closed.</p>
+
+<h2 id="use">Reading sweeps and breaks well</h2>
+<ul>
+  <li><b>Sweeps of bigger levels matter more.</b> A sweep of the previous day's high, or of equal highs touched three
+    times, is a larger event than a sweep of a small 1-minute swing.</li>
+  <li><b>Look at what happens next.</b> A sweep followed by a CHoCH the other way is a stronger sign of a turn than a
+    sweep alone. A sweep followed by a close back through the level was just a failed sweep.</li>
+  <li><b>Use the higher timeframe.</b> A 5-minute CHoCH against a clean 4-hour uptrend is often just a pullback.</li>
+  <li><b>Expect noise around news.</b> At US data releases gold can sweep both sides of the range within minutes.</li>
+</ul>
+
+<h2 id="summary">In short</h2>
+<ul>
+  <li>Stops and breakout orders gather above highs (buy-side) and below lows (sell-side), most of all at equal highs
+    and lows and at the previous day's and week's extremes.</li>
+  <li>A sweep is a wick through such a level that closes back. A close through it is a break.</li>
+  <li>BOS is a break with the trend, CHoCH the first break against it.</li>
+  <li>All of these describe what price did. None of them is a signal on its own.</li>
+</ul>

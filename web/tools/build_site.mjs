@@ -6,6 +6,7 @@
 //   OUTDIR/login.html     sign-in and first-admin setup;  OUTDIR/admin.html  the admin page
 //   OUTDIR/trial.html     the visitor's own free trial;  help.html  Help & Support;  legal.html  terms, privacy…
 //   OUTDIR/refer.html     Refer & Earn (web/refer.html), at /refer: a customer's own link, bonuses and balance
+//   OUTDIR/learn.html, learn-<slug>.html   the Learn guides (web/learn/, worker/learn.mjs), at /learn and /learn/<slug>
 //   OUTDIR/offline.html   what the installed app shows without a connection (no script)
 //   OUTDIR/manifest.webmanifest, sw.js, icons/, img/   the installable app and the landing page's pictures
 //   OUTDIR/_headers       each page's security headers, for reference and the tests (the Worker sends the same
@@ -19,6 +20,7 @@ import { LIB, inlineScripts, pageHeaders } from '../../worker/security.mjs';
 import { writeEngine } from './gen_engine.mjs';
 import { ldScript, homeData, faqData } from '../../worker/seo.mjs';
 import { SUPPORT_EMAIL } from '../../worker/site.mjs';
+import { buildLearn, homeCards } from './learn_pages.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
@@ -61,6 +63,8 @@ for (const [name, srcName] of Object.entries(PAGES)) {
   if (inline.length > 1 || (inline.length === 0 && !NO_SCRIPT.includes(name))) throw new Error(srcName + ': expected exactly one inline <script>, found ' + inline.length);
   if (name === 'app.html' && !src.includes('<script src="' + LIB + '"')) throw new Error('the chart library URL changed: update LIB in worker/security.mjs');
   if (!src.includes('<head>')) throw new Error(srcName + ': the Worker adds its data to <head>, which is missing');
+  // the landing page lists the Learn guides (web/tools/learn_pages.mjs)
+  if (name === 'home.html') { if (!src.includes('<!--LEARN-->')) throw new Error('home.html: the <!--LEARN--> marker is missing'); src = src.replace('<!--LEARN-->', () => homeCards()); }
   if (MINIFY.has(name)) src = await minifyPage(src, name);
   if (LD[name]) {
     const data = LD[name](src);
@@ -101,6 +105,14 @@ for (const [name, srcName] of Object.entries(PAGES)) {
   const dh = await pageHeaders(demo);
   rules.push('/demo.html', ...Object.entries(dh).map(([k, v]) => '  ' + k + ': ' + v), '');
   console.log('built ' + join(out, 'demo.html') + ' (' + demo.length + ' bytes)');
+}
+// the Learn guides and their list (worker/learn.mjs): plain pages, no script
+for (const [name, html] of Object.entries(buildLearn(root, BASE))) {
+  if (inlineScripts(html).length) throw new Error(name + ': a Learn page has no script');
+  writeFileSync(join(out, name), html);
+  const h = await pageHeaders(html);
+  rules.push('/' + name, ...Object.entries(h).map(([k, v]) => '  ' + k + ': ' + v), '');
+  console.log('built ' + join(out, name) + ' (' + html.length + ' bytes)');
 }
 for (const f of FILES) cpSync(join(root, 'web', f), join(out, f));
 for (const d of DIRS) { rmSync(join(out, d), { recursive: true, force: true }); cpSync(join(root, 'web', d), join(out, d), { recursive: true }); }

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{TITLE}} · XAUUSD Terminal</title>
+<meta name="description" content="{{DESC}}">
+<meta name="theme-color" content="#100f0c">
+<meta property="og:title" content="{{TITLE}}">
+<meta property="og:description" content="{{DESC}}">
+<meta property="og:type" content="{{OGTYPE}}">
+<meta property="og:site_name" content="XAUUSD Terminal">
+<meta property="og:image" content="{{IMAGE}}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Learn: the guides to reading the gold chart (/learn and /learn/<slug>). Built from web/learn/*.html by
+   web/tools/build_site.mjs; the guide list lives in worker/learn.mjs. No script. */
+:root {
+  --bg: #090807; --frame: #100f0c; --panel: #131210; --line: #2a261f;
+  --fg: #efebe2; --sub: #aaa497; --muted: #918a7b; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--bg); color: var(--fg); font: 16px/1.72 var(--font-body); -webkit-font-smoothing: antialiased; }
+a { color: var(--gold-soft); }
+.wrap { max-width: 780px; margin: 0 auto; padding: 0 max(18px, env(safe-area-inset-left, 0px)) 0 max(18px, env(safe-area-inset-right, 0px)); }
+nav.top { border-bottom: 1px solid var(--line); }
+nav.top .wrap { max-width: 1100px; display: flex; align-items: center; gap: 14px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--fg); min-width: 0; }
+.au { flex: none; width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--gold-deep); display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 30% 20%, rgba(242,210,122,.22), rgba(212,175,55,.05) 60%, transparent); }
+.au b { font: 700 17px/1 var(--font-display); color: var(--gold); }
+.brand span { font: 700 19px/1 var(--font-display); letter-spacing: .06em; white-space: nowrap; }
+nav.top .right { margin-left: auto; display: flex; gap: 16px; font-size: 14px; }
+nav.top .right a { text-decoration: none; color: var(--fg); white-space: nowrap; }
+nav.top .right a:hover { color: var(--gold-soft); }
+.crumbs { font-size: 13px; color: var(--muted); margin: 22px 0 0; }
+.crumbs a { color: var(--muted); text-decoration: none; }
+.crumbs a:hover { color: var(--gold-soft); }
+h1 { font: 700 clamp(32px, 6vw, 46px)/1.08 var(--font-display); letter-spacing: .02em; margin: 14px 0 8px; }
+h2 { font: 700 30px/1.15 var(--font-display); letter-spacing: .03em; margin: 38px 0 6px; scroll-margin-top: 16px; }
+h3 { font-size: 17px; margin: 26px 0 6px; }
+p, li { color: #c9c3b6; }
+b, strong { color: var(--fg); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+.lead { font-size: 18px; color: var(--fg); }
+.upd { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+.box { background: var(--frame); border: 1px solid var(--gold-deep); border-radius: 12px; padding: 14px 16px; margin: 18px 0; }
+.box p { margin: 0; color: var(--fg); }
+.tbl { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; font-size: 12.5px; background: var(--frame); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { color: var(--fg); }
+figure { margin: 22px 0; }
+figure img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+figure.narrow img { max-width: 380px; }
+figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.cta { margin: 40px 0 10px; padding: 20px; border-radius: 14px; border: 1px solid var(--gold-deep);
+  background: linear-gradient(180deg, rgba(212,175,55,.09), rgba(212,175,55,.02)); }
+.cta h2 { margin: 0 0 4px; font-size: 26px; }
+.cta p { margin: 0 0 14px; }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn { display: inline-flex; align-items: center; height: 42px; padding: 0 18px; border-radius: 9px; font-weight: 600; font-size: 15px;
+  text-decoration: none; background: var(--gold); color: #17140c; }
+.btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+.btn:hover { filter: brightness(1.08); }
+.risk { color: var(--muted); font-size: 13px; }
+.more { border-top: 1px solid var(--line); margin-top: 34px; padding-top: 4px; }
+.more ul { list-style: none; padding: 0; }
+.more li { margin: 10px 0; }
+.cards { display: grid; gap: 16px; margin: 26px 0 10px; }
+.card { display: grid; grid-template-columns: 180px 1fr; gap: 16px; align-items: start; text-decoration: none; color: var(--fg);
+  background: var(--frame); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.card:hover { border-color: var(--gold-deep); }
+.card img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.card h2 { font-size: 24px; margin: 0 0 4px; }
+.card p { margin: 0 0 6px; font-size: 14.5px; }
+.card small { color: var(--muted); font-size: 12.5px; }
+@media (max-width: 560px) { .card { grid-template-columns: 1fr; } nav.top .right { gap: 12px; } .brand span { font-size: 17px; } }
+@media (max-width: 360px) { nav.top .right .opt { display: none; } }
+footer { color: var(--muted); font-size: 12.5px; padding: 26px 0 44px; border-top: 1px solid var(--line); margin-top: 44px; }
+footer a { color: var(--sub); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<nav class="top" aria-label="Main"><div class="wrap">
+  <a class="brand" href="/"><span class="au" aria-hidden="true"><b>Au</b></span><span>XAUUSD Terminal</span></a>
+  <div class="right"><a href="/learn">Learn</a><a class="opt" href="/demo">Demo</a><a href="/login">Sign in</a></div>
+</div></nav>
+
+<main class="wrap">
+{{CONTENT}}
+</main>
+
+<footer><div class="wrap">
+  <div><b style="color:var(--fg)">XAUUSD Terminal</b> · <a href="/">Home</a> · <a href="/learn">Learn</a> · <a href="/demo">Demo</a> · <a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#risk">Risk</a></div>
+  <div style="margin-top:6px">XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss.</div>
+</div></footer>
+</body>
+</html>

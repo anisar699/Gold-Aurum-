@@ -24,6 +24,10 @@ const frame = m => JSON.stringify(m) + '\x1e';
       blocks[k]['X-Content-Type-Options'] === 'nosniff' && blocks[k]['X-Frame-Options'] === 'DENY') && !fs.existsSync(path.join(out, 'index.html')), Object.keys(blocks));
   let html = fs.readFileSync(path.join(out, 'app.html'), 'utf8');
   const other = { '/login': 'login.html', '/admin': 'admin.html', '/home': 'home.html', '/pay': 'pay.html', '/trial': 'trial.html', '/help': 'help.html', '/legal': 'legal.html', '/demo': 'demo.html', '/refer': 'refer.html' };
+  // the Learn list and guides, at the Worker's addresses
+  const guideFiles = fs.readdirSync(out).filter(f => /^learn-[a-z0-9-]+\.html$/.test(f)).sort();
+  other['/learn'] = 'learn.html';
+  for (const f of guideFiles) other['/learn/' + f.slice(6, -5)] = f;
   const files = { '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'], '/sw.js': ['sw.js', 'text/javascript'], '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
   // the demo's data in the Worker's shape (built later than the newest candle; the quote is that candle's close)
@@ -559,12 +563,44 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('the checkout runs under its CSP (QR library pinned with its hash); with payments off it says so', /not available/.test(py.msg) && py.off && py.qrTag &&
     Py.log.violations.length === 0 && Py.log.errors.length === 0, { py, log: Py.log });
   await Py.p.close();
+  // Learn: the list and every guide load under their policy (no script of their own) with no errors, every picture
+  // loads, and they fit a phone (no sideways scrolling, the top bar on one row); the landing page lists the guides
+  {
+    const rels = ['learn', ...guideFiles.map(f => 'learn/' + f.slice(6, -5))], res = [];
+    for (const rel of rels) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), p = await ctx.newPage(), log = { violations: [], errors: [] };
+      p.on('pageerror', e => log.errors.push(e.message));
+      p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+      await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+      await p.route(/fonts\.(googleapis|gstatic)\.com|cloudflareinsights/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      await p.goto(url + rel, { waitUntil: 'load' });
+      await p.evaluate(() => Promise.all([...document.images].map(i => i.loading === 'lazy' ? (i.loading = 'eager', i.decode().catch(() => {})) : i.decode().catch(() => {}))));
+      res.push({ rel, log, ...await p.evaluate(() => {
+        const bar = document.querySelector('nav.top .wrap').getBoundingClientRect(), links = [...document.querySelectorAll('nav.top .right a')].map(a => a.getBoundingClientRect());
+        return { sw: document.documentElement.scrollWidth, w: innerWidth, h1: document.querySelectorAll('h1').length, imgs: document.images.length,
+          broken: [...document.images].filter(i => !i.complete || i.naturalWidth === 0).map(i => i.getAttribute('src')),
+          barOne: links.every(r => r.height < 30 && r.bottom <= bar.bottom), scripts: [...document.scripts].filter(x => x.type !== 'application/ld+json').length };
+      }) });
+      await ctx.close();
+    }
+    ok('Learn: the list and every guide load under their policy with no errors or blocked items, every picture loads (the list one per guide), one h1 each, no script of their own, and they fit a 390 px phone with the top bar on one row',
+      res.length === guideFiles.length + 1 && guideFiles.length >= 6 && blocks['/learn.html'] && !/sha256-/.test(blocks['/learn.html']['Content-Security-Policy']) &&
+      res.every(r => r.log.violations.length === 0 && r.log.errors.length === 0 && r.broken.length === 0 && (r.rel !== 'learn' || r.imgs === guideFiles.length) && r.h1 === 1 && r.scripts === 0 && r.sw <= r.w && r.barOne),
+      res.filter(r => !(r.log.violations.length === 0 && r.log.errors.length === 0 && r.broken.length === 0 && (r.rel !== 'learn' || r.imgs === guideFiles.length) && r.h1 === 1 && r.scripts === 0 && r.sw <= r.w && r.barOne)));
+    const H = await open('home');
+    const lh = await H.p.evaluate(() => { const s = document.getElementById('learn'), faq = document.getElementById('faq');
+      return { cards: s ? s.querySelectorAll('a.card[href^="/learn/"]').length : 0, all: !!(s && s.querySelector('a[href="/learn"]')), beforeFaq: !!(s && faq && (s.compareDocumentPosition(faq) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        foot: !!document.querySelector('footer a[href="/learn"]') }; });
+    ok('Learn: the landing page has a guides section before the questions, a card per guide and a link to all of them; the footer links Learn',
+      lh.cards === guideFiles.length && lh.all && lh.beforeFaq && lh.foot && H.log.violations.length === 0 && H.log.errors.length === 0, { lh, log: H.log });
+    await H.p.close();
+  }
   // colour contrast (site audit F7): axe finds no text under 4.5:1 on a phone, on the landing page, Help, the legal page,
   // the sign-in and trial forms (a password typed, so their Show controls are there), the checkout with its plans, and
   // the demo in both themes (before the fix: 193 such texts on these pages, the Show controls at 3.64:1)
   {
     const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), found = [];
-    for (const [rel, theme] of [['home?mail=1', 'dark'], ['help', 'dark'], ['legal', 'dark'], ['login', 'dark'], ['trial', 'dark'], ['pay?ts=1&plan=0', 'dark'], ['demo', 'dark'], ['demo', 'light']]) {
+    for (const [rel, theme] of [['home?mail=1', 'dark'], ['help', 'dark'], ['legal', 'dark'], ['login', 'dark'], ['trial', 'dark'], ['pay?ts=1&plan=0', 'dark'], ['demo', 'dark'], ['demo', 'light'], ['learn', 'dark'], ['learn/order-blocks-and-fair-value-gaps', 'dark']]) {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: theme, bypassCSP: true }), p = await ctx.newPage();
       await p.route('https://cdn.jsdelivr.net/npm/lightweight-charts**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
       await p.route(/fonts\.(googleapis|gstatic)\.com|biquote\.io|challenges\.cloudflare\.com|qrcode-generator/, r => r.abort());
@@ -577,8 +613,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
       found.push({ page: rel, theme, n: v.length, first: v.slice(0, 4) });
       await ctx.close();
     }
-    ok('contrast (site audit F7): no text under 4.5:1 on the landing page, Help, legal, sign-in and trial (with Show), the checkout and the demo in both themes, on a phone',
-      found.length === 8 && found.every(f => f.n === 0), found.filter(f => f.n));
+    ok('contrast (site audit F7): no text under 4.5:1 on the landing page, Help, legal, sign-in and trial (with Show), the checkout, the demo in both themes and the Learn pages, on a phone',
+      found.length === 10 && found.every(f => f.n === 0), found.filter(f => f.n));
   }
   const man = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
   ok('the app manifest: standalone, start at /, 192 and 512 icons and a maskable one, all in the build',

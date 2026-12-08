@@ -1,0 +1,95 @@
+<p class="lead">Order blocks and fair value gaps come from "smart money concepts" (SMC), a way of reading charts built
+around the idea that large traders leave footprints when they move price fast. Both mark areas that price often
+comes back to. This guide explains what each one is, how to spot it on a gold chart, when it is used up, and the
+exact rules XAUUSD Terminal uses to mark them.</p>
+
+<h2 id="ob">What an order block is</h2>
+<p>An <b>order block</b> is the last candle in the opposite direction before a strong move. In a sharp rise, it is the
+last red (down) candle before the big green ones. In a sharp fall, it is the last green candle before the drop.</p>
+<p>The reasoning behind it: a move that fast needs a lot of orders, and a large trader rarely fills a whole position
+at once. Part of it may be filled in that last opposite candle, and some of what is left may be waiting there. When
+price comes back to the area, those orders can push it away again. Whether that story is true for any single order
+block cannot be known from a chart. In practice, an order block is a price area worth watching, like a support or
+resistance zone.</p>
+<ul>
+  <li>A <b>bullish order block</b> (below price) is the last down candle before a strong rise. Traders watch it as an
+    area where price might turn up again.</li>
+  <li>A <b>bearish order block</b> (above price) is the last up candle before a strong fall.</li>
+</ul>
+
+<h2 id="fvg">What a fair value gap is</h2>
+<p>A <b>fair value gap</b> (FVG), also called an imbalance, is a gap inside a fast move, seen across three candles.
+In a rise, the low of the third candle is above the high of the first. The middle candle moved so fast that, between
+those two prices, it only ever traded one way. On the chart this shows as a space that the first and third candles'
+wicks never covered.</p>
+<p>Price often comes back to such a gap later and trades through it, "filling" it. A gap can be filled in part (price
+reaches into it but not all the way through) or completely.</p>
+
+<h2 id="example">An example with numbers</h2>
+<p>Say the 15-minute ATR (the average candle range) is 6 dollars.</p>
+<ul>
+  <li><b>Order block.</b> A green candle has a body of 8 dollars, more than 1.25 × 6 = 7.50, and closes above the highs
+    of the three candles before it. That is a strong move. The last red candle before it, with a high of 3,766.40 and a
+    low of 3,762.10, becomes a bullish order block from 3,762.10 to 3,766.40.</li>
+  <li><b>Fair value gap.</b> In the same move, candle 1 has a high of 3,770.00 and candle 3 a low of 3,772.50. The gap
+    of 2.50 is more than 0.15 × 6 = 0.90, so 3,770.00–3,772.50 is a bullish fair value gap. If a later candle dips to
+    3,771.00, the gap that is left is 3,771.00–3,772.50, and it is 40% filled.</li>
+</ul>
+
+<h2 id="terminal">How XAUUSD Terminal marks them</h2>
+<figure>
+  <img src="/img/learn-order-blocks.jpg" width="1046" height="810" loading="lazy" alt="A 15-minute gold chart in XAUUSD Terminal's Smart money view showing a bearish order block marked tested, fair value gaps marked 45% and 43% filled, BOS and CHoCH labels and sweeps">
+  <figcaption>The Smart money view on 15 minutes: a bearish order block (marked <b>tested</b>), fair value gaps with how much of each is filled, breaks of structure and sweeps. (The demo's recorded candles, 8 Dec 2026.)</figcaption>
+</figure>
+<h3>Order blocks</h3>
+<ul>
+  <li><b>The strong move.</b> A candle whose body is larger than 1.25 times the 14-period ATR and that closes beyond
+    the highs (for a rise) or lows (for a fall) of the three candles before it.</li>
+  <li><b>The order block.</b> The last candle in the other direction among the four before that move. The block reaches
+    from that candle's low to its high.</li>
+  <li><b>No gaps in between.</b> The candles must follow one another without a break in trading (the weekend or the
+    daily break), so a jump at Monday's open does not count as a strong move.</li>
+  <li><b>Tested.</b> Once price has come back into the block, its label says <b>tested</b>.</li>
+  <li><b>Broken.</b> A bullish block is gone once a candle closes below its low; a bearish block once a candle closes
+    above its high.</li>
+  <li><b>How many.</b> The newest three of each direction that are still in force. A block that lies inside a support
+    or resistance zone is drawn with a dashed outline.</li>
+</ul>
+<h3>Fair value gaps</h3>
+<ul>
+  <li><b>The gap.</b> Three candles in a row where the third's low is above the first's high (a rise), or the third's
+    high is below the first's low (a fall), by at least 0.15 ATR, again with no break in trading between them.</li>
+  <li><b>Filling.</b> Each later candle that trades into the gap trims it, and the label shows the part filled, for
+    example <b>45% filled</b>. The candle that is still forming counts too: a price it has reached stays reached.</li>
+  <li><b>Gone.</b> A gap disappears once it is filled completely, 80% filled, or down to a sliver under 0.15 ATR.</li>
+  <li><b>How many.</b> The newest four open gaps of each direction.</li>
+</ul>
+<p>Both are drawn as boxes with their prices, low to high, written inside. Only closed candles are used, so a block or
+gap cannot appear from a candle that is still moving. In the <b>Smart</b> view, which changes with the timeframe,
+order blocks and gaps appear from the 5-minute chart up; on 1 minute they come and go too fast to be useful. The
+<b>Smart money</b> view shows them on every timeframe, together with structure breaks and sweeps.</p>
+
+<h2 id="use">How traders use them</h2>
+<ul>
+  <li><b>As areas, not exact prices.</b> Price often reacts somewhere inside a block or gap, not exactly at its
+    edge.</li>
+  <li><b>With the bigger picture.</b> A bullish order block below price means more in a market that is making higher
+    highs on the higher timeframes than in one that is falling. See
+    <a href="/learn/multi-timeframe-analysis">multi-timeframe analysis</a>.</li>
+  <li><b>Together with other levels.</b> A block or gap that sits inside a support or resistance zone, or next to an
+    old high or low, has more reasons for price to react there.</li>
+  <li><b>Fresh before used.</b> An untested block, or a gap that is barely filled, is usually watched more closely than
+    one price has already been back to.</li>
+</ul>
+<div class="box"><p><b>Keep in mind.</b> Order blocks and gaps are patterns in past prices. Many are never revisited,
+and many that are revisited do not hold. They describe the chart. They are not a buy or sell signal by
+themselves.</p></div>
+
+<h2 id="summary">In short</h2>
+<ul>
+  <li>An order block is the last opposite candle before a strong move. A fair value gap is a three-candle gap inside a
+    fast move.</li>
+  <li>Both mark areas price often returns to. A block is used up when price closes through it, a gap when it is mostly
+    filled.</li>
+  <li>They work best as one input among others: higher-timeframe direction, support and resistance, and liquidity.</li>
+</ul>

@@ -1,0 +1,99 @@
+<p class="lead">Support is a price area where falling gold has stopped and turned up before. Resistance is an area where
+rising gold has stopped and turned down. They are the most used idea in chart reading, and also the most loosely
+drawn. This guide shows how to find levels that matter, why they are zones and not lines, when a level stops
+working, and the exact rules XAUUSD Terminal uses to draw them for you.</p>
+
+<h2 id="why">Why levels work at all</h2>
+<p>A level is a memory. Traders who sold near a high and saw price fall remember that price. So do those who missed
+the move, and those who bought the high and are now waiting to get out at break-even. When gold comes back, many of
+them act at about the same place, and that shared action is what makes price react again. The more often price has
+turned at an area, and the more traders can see it, the more weight it carries.</p>
+<p>None of this is a law. A level is a place where a reaction is <em>more likely</em> than in empty space, not a
+place where it must happen.</p>
+
+<h2 id="zones">Zones, not lines</h2>
+<p>Gold rarely turns at exactly the same cent twice. One high is at 3,780.10, the next at 3,781.40, the next at
+3,782.00. A single line at any of those prices would be "broken" by the others. Treat the area from the lowest to
+the highest of those turning points as one zone, with a little room on either side.</p>
+<p>How wide? That depends on how much gold is moving. A zone that fits a quiet Asian morning is too thin for a day
+with US data. That is why it helps to measure width with the <b>ATR</b> (Average True Range): the average size of
+recent candles on the timeframe you are reading. If the 15-minute ATR is 6 dollars, turning points within about 3
+dollars of each other belong to the same zone.</p>
+
+<h2 id="find">How to find them by hand</h2>
+<ol>
+  <li><b>Mark swing highs and lows.</b> A swing high is a candle whose high is above the candles on both sides of it.
+    Use a few candles each side, not one, or every wiggle becomes a level.</li>
+  <li><b>Group the ones at similar prices.</b> Two or more swings within about half an ATR of each other make a
+    zone.</li>
+  <li><b>Count the reactions.</b> Each time a candle's wick reached into the zone while its body stayed outside, price
+    was turned away. More reactions, more weight.</li>
+  <li><b>Check the higher timeframes.</b> A 4-hour zone is watched by more traders than a 5-minute one. Where zones from
+    different timeframes overlap, the shared part is the strongest area on the chart.</li>
+  <li><b>Throw out what price ignores.</b> If gold has closed straight through a "resistance" several times, it is not
+    resisting anything.</li>
+</ol>
+
+<h2 id="flip">When support becomes resistance</h2>
+<p>When price breaks through a support zone and stays below it, the zone often becomes resistance on the way back up.
+Buyers who bought there are now losing, and many will sell to get out at break-even when price returns. The same
+happens the other way: broken resistance often turns into support. Traders call this a <b>role reversal</b> or a
+<b>flip</b>.</p>
+
+<h2 id="terminal">How XAUUSD Terminal draws support and resistance</h2>
+<p>Every zone on the chart is worked out from the candles of the timeframe you are looking at, by fixed rules:</p>
+<ul>
+  <li><b>Swing points.</b> A swing high is a candle whose high is above the four candles before it and is not exceeded
+    by the four after it (three each side on the daily chart). A swing low is the same, upside down. A swing is only
+    confirmed when those later candles have closed, and only closed candles are used.</li>
+  <li><b>Grouping.</b> Of the last 90 swing points, a point joins a zone when it is within half an ATR (14-period) of
+    the zone's average price and the zone does not grow wider than 0.8 ATR. The zone reaches from its lowest to its
+    highest point, plus 0.12 ATR on each side.</li>
+  <li><b>Reactions.</b> A test is a candle whose wick enters the zone while its body stays outside. Candles in a row
+    that keep touching the zone count as one test; a new test needs a candle that stayed clear in between.</li>
+  <li><b>×n on the label.</b> How often price turned at the zone, counted two ways, with the larger shown: the swing
+    points inside it, and the separate tests from the side price is on now. Tap a zone to see both.</li>
+  <li><b>When a zone is dropped.</b> Once price has closed through it against its role three or more times since its
+    last swing (closes above a resistance, or below a support), it is no longer respected and disappears.</li>
+  <li><b>Which zones are shown.</b> Up to three on each side of price: always the nearest, and further ones only if
+    price has turned there at least twice. A zone that price is inside right now is labelled <b>Zone (price
+    inside)</b>.</li>
+  <li><b>Flips.</b> A support built mostly from old swing highs, or a resistance built mostly from old lows, has changed
+    role and is labelled <b>Flip support</b> or <b>Flip resistance</b>.</li>
+</ul>
+<figure>
+  <img src="/img/learn-support-resistance.jpg" width="1046" height="810" loading="lazy" alt="A one-hour gold chart in XAUUSD Terminal's Clean view with a resistance zone marked ×7 above price and support zones below, one marked ×12">
+  <figcaption>The Clean view on the 1-hour chart. Red zones are resistance, green zones support; ×n is how often price turned there. (The demo's recorded candles, 8 Dec 2026.)</figcaption>
+</figure>
+
+<h3>Confluence across timeframes</h3>
+<p>The terminal also compares the zones of the 15-minute, 1-hour and 4-hour charts. Where two of them overlap, the
+shared part is drawn as a <b>Confluence</b> zone, for example <b>Confluence 15m+1H</b>. If a third timeframe's zone
+overlaps that part too, it joins, and the confluence narrows to the prices all of them share. The four nearest to
+price are shown.</p>
+
+<h3>The Levels tab</h3>
+<p>The <b>Levels</b> tab lists the nearest support and resistance of every timeframe, each with its distance from the
+current price in dollars and in ATRs. The bell next to a level arms a price alert there. With notifications on, the
+alert reaches your phone or computer even when the app is closed.</p>
+
+<h2 id="read">Reading levels well</h2>
+<ul>
+  <li><b>Distance in ATRs tells you more than distance in dollars.</b> A support 2 dollars away is close on a quiet day
+    and next to nothing on a busy one.</li>
+  <li><b>The first test is often the strongest.</b> Every test uses up some of the orders resting at a level. A zone
+    tested many times in a short period is more likely to give way than one tested twice over a week.</li>
+  <li><b>Wicks into a zone are normal.</b> Judge breaks by closes, not by wicks. A wick through a level that closes back
+    inside is often a sweep of the stops behind it (see
+    <a href="/learn/liquidity-sweeps-bos-choch">liquidity sweeps</a>).</li>
+  <li><b>Higher timeframes win.</b> When a 15-minute support sits just above a 4-hour resistance, the 4-hour level
+    usually matters more.</li>
+</ul>
+
+<h2 id="summary">In short</h2>
+<ul>
+  <li>Support and resistance are zones where price has turned before, sized by how much gold is moving.</li>
+  <li>More turns, higher timeframes and overlap between timeframes make a zone stronger.</li>
+  <li>Repeated closes through a zone mean it no longer works. A broken zone often flips role.</li>
+  <li>A level is a place to watch, not a signal on its own.</li>
+</ul>

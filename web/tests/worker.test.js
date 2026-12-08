@@ -529,10 +529,60 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
     const help = Seo.withCanonical('<!doctype html><html><head><title>x</title></head></html>', base, '/help');
     ok('F10: a page without preview tags gets only its canonical link', /<link rel="canonical" href="https:\/\/xauusdterminal\.com\/help">/.test(help) && !/og:url/.test(help), help);
     const sm = Seo.sitemap(base), locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map(x => x[1]);
-    ok('F10: the sitemap lists the home page, the demo, Help and the legal page on the main host; not sign-in, trial, checkout or admin',
+    const Learn = await import(path.resolve(__dirname, '../../worker/learn.mjs'));
+    const guideUrls = Learn.ARTICLES.map(a => 'https://xauusdterminal.com/learn/' + a.slug);
+    ok('F10: the sitemap lists the home page, the demo, Help, the legal page, Learn and every guide on the main host; not sign-in, trial, checkout or admin',
       /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(sm) &&
-      locs.join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/demo,https://xauusdterminal.com/help,https://xauusdterminal.com/legal', locs);
+      locs.join() === ['https://xauusdterminal.com/,https://xauusdterminal.com/demo,https://xauusdterminal.com/help,https://xauusdterminal.com/legal,https://xauusdterminal.com/learn', ...guideUrls].join() &&
+      Learn.ARTICLES.length >= 6 && !/\/(login|trial|pay|admin|app)</.test(sm), locs);
+    ok('Learn: each guide in the sitemap carries the date it last changed, the list page the newest of them; the other pages none',
+      Learn.ARTICLES.every(a => sm.includes('<loc>https://xauusdterminal.com/learn/' + a.slug + '</loc><lastmod>' + a.updated + '</lastmod>')) &&
+      sm.includes('<loc>https://xauusdterminal.com/learn</loc><lastmod>' + Learn.LIST_UPDATED + '</lastmod>') && (sm.match(/<lastmod>/g) || []).length === Learn.ARTICLES.length + 1 &&
+      Learn.LIST_UPDATED === Learn.ARTICLES.map(a => a.updated).sort().pop(), sm);
+    ok('Learn: every guide has a unique address-safe slug, a title, a short name, a description of search-result length, dates (updated not before published) and a picture in web/img',
+      new Set(Learn.SLUGS).size === Learn.ARTICLES.length && Learn.ARTICLES.every(a => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(a.slug) && a.title.length >= 20 && a.title.length <= 90 && a.short &&
+        a.description.length >= 80 && a.description.length <= 200 && /^\d{4}-\d\d-\d\d$/.test(a.published) && /^\d{4}-\d\d-\d\d$/.test(a.updated) && a.updated >= a.published &&
+        fs.existsSync(path.resolve(__dirname, '..', a.image.slice(1)))) &&
+      Learn.bySlug('support-and-resistance').short === 'Support and resistance' && Learn.bySlug('nope') === null && Learn.bySlug('') === null && Learn.bySlug('constructor') === null,
+      Learn.ARTICLES.map(a => [a.slug, a.title.length, a.description.length]));
+    const ad = Seo.articleData(base, Learn.ARTICLES[1]), art = ad['@graph'][0], bc = ad['@graph'][1];
+    ok('Learn: a guide\'s structured data is an Article (headline, dates, full-URL picture, publisher with logo) and its breadcrumb Home > Learn > guide',
+      art['@type'] === 'Article' && art.headline === Learn.ARTICLES[1].title && art.datePublished === Learn.ARTICLES[1].published && art.dateModified === Learn.ARTICLES[1].updated &&
+      art.image[0] === 'https://xauusdterminal.com' + Learn.ARTICLES[1].image && art.mainEntityOfPage['@id'] === 'https://xauusdterminal.com/learn/support-and-resistance' &&
+      art.publisher.logo.url === 'https://xauusdterminal.com/icons/icon-512.png' && bc['@type'] === 'BreadcrumbList' &&
+      bc.itemListElement.map(x => x.item).join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/learn,https://xauusdterminal.com/learn/support-and-resistance' &&
+      bc.itemListElement.map(x => x.position).join() === '1,2,3', ad);
+    const ld2 = Seo.learnListData(base, Learn.ARTICLES), cp = ld2['@graph'][0];
+    ok('Learn: the list page\'s structured data lists every guide in order with its full URL',
+      cp['@type'] === 'CollectionPage' && cp.url === 'https://xauusdterminal.com/learn' && cp.mainEntity.itemListElement.map(x => x.url).join() === guideUrls.join() &&
+      cp.mainEntity.itemListElement.every((x, i) => x.position === i + 1 && x.name === Learn.ARTICLES[i].title) && ld2['@graph'][1].itemListElement.length === 2, ld2);
     ok('F10: robots.txt keeps crawlers out of the API only and names the sitemap', Seo.robots(base) === 'User-agent: *\nDisallow: /api/\n\nSitemap: https://xauusdterminal.com/sitemap.xml\n', Seo.robots(base));
+    // the Learn pages as the build writes them (web/tools/learn_pages.mjs)
+    const LP = await import(path.resolve(__dirname, '../tools/learn_pages.mjs')), repo = path.resolve(__dirname, '../..');
+    const good = '<p class="lead">x</p><h2>a</h2><p><a href="/learn/cot-report-gold">c</a> <img src="/img/learn-sweeps.jpg" alt="a sweep"></p>';
+    const bad = { script: '<p class="lead">x</p><script>alert(1)</script>', handler: '<p class="lead">x</p><p onclick="x()">y</p>', js: '<p class="lead">x</p><a href="javascript:alert(1)">y</a>',
+      style: '<p class="lead">x</p><style>p{}</style>', h1: '<p class="lead">x</p><h1>t</h1>', lead: '<p>x</p>', link: '<p class="lead">x</p><a href="/learn/no-such-guide">y</a>',
+      img: '<p class="lead">x</p><img src="/img/none.jpg" alt="n">', remote: '<p class="lead">x</p><img src="https://example.com/a.jpg" alt="n">', up: '<p class="lead">x</p><img src="/img/../worker.jpg" alt="n">',
+      alt: '<p class="lead">x</p><img src="/img/learn-sweeps.jpg">' };
+    const found = Object.fromEntries(Object.entries(bad).map(([k, b]) => [k, LP.problems(b, repo)]));
+    ok('Learn: the build refuses a guide with a script, style, event handler or javascript: link, its own h1, no opening paragraph, a link to a missing guide, or a picture that is not in web/img or has no alt text',
+      LP.problems(good, repo).length === 0 && Object.values(found).every(f => f.length === 1), found);
+    ok('Learn: dates read as words and reading time rounds at 220 words a minute (at least 1)',
+      LP.longDate('2026-12-08') === '8 December 2026' && LP.longDate('2027-01-31') === '31 January 2027' && LP.readMinutes('<p>' + 'word '.repeat(660) + '</p>') === 3 && LP.readMinutes('<p>hi</p>') === 1);
+    const built = LP.buildLearn(repo, base), names = Object.keys(built).sort();
+    const page1 = built['learn-support-and-resistance.html'], lst = built['learn.html'];
+    const ldOf = h => JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(h)[1]);
+    ok('Learn: the build writes the list and one page per guide; no page runs a script (only its structured data block), each has one h1, its title, description, preview tags and the risk line',
+      names.join() === ['learn.html', ...Learn.ARTICLES.map(a => 'learn-' + a.slug + '.html')].sort().join() &&
+      Object.values(built).every(h => !/<script(?![^>]*type="application\/ld\+json")/.test(h) && (h.match(/<script/g) || []).length === 1 && (h.match(/<h1[\s>]/g) || []).length === 1 &&
+        /<meta name="description" content="[^"]{60,}">/.test(h) && /<meta property="og:title"/.test(h) && /<meta property="og:image" content="\/img\/[a-z-]+\.jpg">/.test(h) && /not financial advice/.test(h) && !/\{\{[A-Z]+\}\}/.test(h)), names);
+    ok('Learn: a guide page has its title, date, reading time, the demo and trial links, links to every other guide and its Article data; the list links every guide',
+      /<title>Support and resistance on the gold chart: how to find levels that matter[^<]*<\/title>/.test(page1) && /<time datetime="2026-12-08">8 December 2026<\/time> · \d+ min read/.test(page1) &&
+      /href="\/demo"/.test(page1) && /href="\/trial"/.test(page1) && Learn.ARTICLES.filter(a => a.slug !== 'support-and-resistance').every(a => page1.includes('href="/learn/' + a.slug + '"')) &&
+      ldOf(page1)['@graph'][0]['@type'] === 'Article' && /<meta property="og:type" content="article">/.test(page1) &&
+      Learn.ARTICLES.every(a => lst.includes('<a class="card" href="/learn/' + a.slug + '">')) && ldOf(lst)['@graph'][0]['@type'] === 'CollectionPage', page1.slice(0, 1500));
+    const cards = LP.homeCards();
+    ok('Learn: the landing page\'s guide cards link every guide and the list', Learn.ARTICLES.every(a => cards.includes('href="/learn/' + a.slug + '"')) && cards.includes('href="/learn"') && !/<script/.test(cards), cards);
     // structured data (JSON-LD) for search engines, added at build
     const ld = Seo.ldScript(Seo.homeData(base, 'support@xauusdterminal.com')), ldj = JSON.parse(/^<script type="application\/ld\+json">([\s\S]*)<\/script>$/.exec(ld)[1]);
     ok('SEO: the landing page\'s structured data names the site and who runs it, with full URLs on the main host',
@@ -548,15 +598,16 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       q1 && /^Use Forgot your password\? on the sign-in page/.test(q1.acceptedAnswer.text) && qRef && qRef.name === 'How does Refer & Earn work?', faq.mainEntity.slice(0, 3));
     ok('SEO: plain text keeps the words of block elements apart and reads numeric entities', Seo.plainText('<p>a</p><p>b&#39;s &#x2192; c</p><ul><li>x</li><li>y</li></ul>') === "a b's → c x y", Seo.plainText('<p>a</p><p>b&#39;s &#x2192; c</p><ul><li>x</li><li>y</li></ul>'));
     // IndexNow: only the public pages whose file changed are sent; a refused send waits
-    const hs = { '/': 'h1', '/demo': 'd1', '/help': 'p1', '/legal': 'l1' }, T = 1_800_000_000;
+    const hs = { '/': 'h1', '/demo': 'd1', '/help': 'p1', '/legal': 'l1', '/learn/cot-report-gold': 'c1' }, T = 1_800_000_000;
     const first = Seo.indexNowPlan(null, hs, T), same = Seo.indexNowPlan({ h: hs, retry: 0 }, hs, T), one = Seo.indexNowPlan({ h: { ...hs, '/help': 'p0' }, retry: 0 }, hs, T);
     const wait1 = Seo.indexNowPlan({ h: {}, retry: T + 60 }, hs, T), after = Seo.indexNowPlan({ h: {}, retry: T - 1 }, hs, T);
     ok('IndexNow: the first run sends every public page, an unchanged build nothing, a changed page only that page; after a refused send it waits, then tries again',
-      first.send.join() === '/,/demo,/help,/legal' && same.send === null && !same.waiting && one.send.join() === '/help' && wait1.send === null && wait1.waiting && after.send.length === 4, { first, same, one, wait1, after });
+      first.send.join() === '/,/demo,/help,/legal,/learn/cot-report-gold' && same.send === null && !same.waiting && one.send.join() === '/help' && wait1.send === null && wait1.waiting && after.send.length === 5, { first, same, one, wait1, after });
     const body = Seo.indexNowBody(base, ['/', '/help']);
     ok('IndexNow: the request names the main host, the key, where the key is served, and full URLs',
       body.host === 'xauusdterminal.com' && body.key === Seo.INDEXNOW_KEY && /^[0-9a-f]{32}$/.test(Seo.INDEXNOW_KEY) && body.keyLocation === 'https://xauusdterminal.com/' + Seo.INDEXNOW_KEY + '.txt' &&
-      body.urlList.join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/help' && Object.keys(Seo.PAGE_FILES).join() === Seo.PUBLIC_PAGES.join(), body);
+      body.urlList.join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/help' && Object.keys(Seo.PAGE_FILES).join() === Seo.PUBLIC_PAGES.join() &&
+      Learn.ARTICLES.every(a => Seo.PAGE_FILES['/learn/' + a.slug] === 'learn-' + a.slug + '.html') && Seo.PAGE_FILES['/learn'] === 'learn.html', body);
   }
 
   // ---- USDT payments (worker/pay.mjs) ----

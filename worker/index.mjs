@@ -56,6 +56,7 @@ import * as Sup from './support.mjs';
 import * as Mail from './mail.mjs';
 import * as G from './guard.mjs';
 import * as Seo from './seo.mjs';
+import * as Learn from './learn.mjs';
 import * as W from './watch.mjs';
 import * as Sales from './sales.mjs';
 import { cleanValidation, parseValidation } from './validation.mjs';
@@ -1502,6 +1503,10 @@ async function sitePage(request, env, url, path, m) {
   }
   // terms, privacy, refunds and risk on one page
   if (path === '/legal') return page(env, request, url, 'legal.html', null, '/legal');
+  // Learn: guides to reading the gold chart (worker/learn.mjs), public; an unknown guide is not found
+  if (path === '/learn') return page(env, request, url, 'learn.html', null, '/learn');
+  if (path === '/learn/') return new Response(null, { status: 301, headers: { location: '/learn', 'cache-control': 'public, max-age=86400' } });
+  if (path.startsWith('/learn/')) { const g = Learn.bySlug(path.slice(7)); if (g) return page(env, request, url, 'learn-' + g.slug + '.html', null, '/learn/' + g.slug); }
   const lg = { '/terms': 'terms', '/privacy': 'privacy', '/refund': 'refunds', '/refunds': 'refunds', '/risk': 'risk' }[path];
   if (lg) return new Response(null, { status: 301, headers: { location: '/legal#' + lg, 'cache-control': 'public, max-age=86400' } });
   if (path === '/offline.html') return page(env, request, url, 'offline.html');

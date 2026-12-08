@@ -583,9 +583,9 @@ const frame = m => JSON.stringify(m) + '\x1e';
       fast.first.cls < 0.02 && fast.first.font === 'loaded' && fast.first.h < fast.first.fs * 1.3 && fast.viol.length === 0 &&
       late.first.cls < 0.02 && late.viol.length === 0 && late.again.cls < 0.02 && late.again.h < late.again.fs * 1.3, { fast, late });
   }
-  // Refer & Earn on the landing page: while the program takes new members, a link in the top bar ("Earn 25%" on a
-  // phone), a short note under the trial box and a footer link, with the owner's share (not a fixed 20%); nothing while
-  // it is off or without settings; the top bar stays one row on small phones
+  // Refer & Earn on the landing page: while the program takes new members, a link in the top bar (on a computer; a phone
+  // keeps the name, Help and Sign in there), a short note under the trial box and a footer link, with the owner's share
+  // (not a fixed 20%); nothing while it is off or without settings; the top bar stays one row on small phones
   {
     const look = async rel => {
       const H = await open(rel); await H.p.waitForTimeout(300);
@@ -605,7 +605,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
         const r = e => e.getBoundingClientRect(), bar = r(document.querySelector('nav.top')), earn = document.getElementById('navEarn');
         const items = [...document.querySelectorAll('nav.top .brand, nav.top .links a, nav.top .btn')].filter(e => e.getClientRects().length);
         return { w: innerWidth, sw: document.documentElement.scrollWidth, fit: items.every(e => r(e).top >= bar.top && r(e).bottom <= bar.bottom && r(e).right <= innerWidth),
-          earn: earn.innerText.trim(), oneLine: r(earn).height < 30, help: document.querySelector('nav.top .help').getClientRects().length > 0 };
+          earn: earn.getClientRects().length > 0, help: document.querySelector('nav.top .help').getClientRects().length > 0 };
       }));
     }
     ok('Refer & Earn on the landing page: the top-bar link, the note under the trial box (to /refer) and the footer link show the owner\'s 25%; no hype words',
@@ -614,8 +614,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
       on.v.afterTrial === 'earn' && on.v.notePad === 0 && on.H.log.violations.length === 0 && on.H.log.errors.length === 0, { v: on.v, log: on.H.log });
     ok('Refer & Earn on the landing page: nothing while the program is off or without settings; with trials off the note keeps a section\'s space above it',
       !off.v.nav && !off.v.note && !off.v.foot && !none.v.nav && !none.v.note && !none.v.foot && noTrial.v.nav && noTrial.v.note && noTrial.v.notePad > 0, { off: off.v, none: none.v, noTrial: noTrial.v });
-    ok('the landing page\'s top bar stays one row on phones of 320–414 px: the name, "Earn 25%" on one line and Sign in, no sideways scrolling; Help too from 360 px (the footer has it below that)',
-      rows.every(r => r.sw <= r.w && r.fit && r.earn === 'Earn 25%' && r.oneLine && r.help === (r.w > 340)), rows);
+    ok('the landing page\'s top bar on phones of 320–414 px is one row with the name, Help and Sign in, and no sideways scrolling; Refer & Earn is not in it (the note under the trial box and the footer carry it, and the desktop bar keeps it)',
+      rows.every(r => r.sw <= r.w && r.fit && !r.earn && r.help), rows);
     for (const x of [on, off, none, noTrial]) await x.H.p.close();
   }
   // the checkout under its CSP: the QR library is allowed by its integrity hash; without the admin's settings it says
@@ -745,6 +745,38 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('the not-found page: status 404, one clear heading, noindex, no script, a visible way to the home page, demo, guides and help, nothing blocked, and it fits a phone',
       res.every(r => r.status === 404 && /not here/i.test(r.h1) && r.robots === 'noindex' && r.scripts === 0 && r.back.every(Boolean) && r.sw <= r.w && r.log.violations.length === 0 && r.log.errors.length === 0) &&
       blocks['/notfound.html'] && !/script-src[^;]*'sha256/.test(blocks['/notfound.html']['Content-Security-Policy'] || ''), res);
+  }
+  // small fixes after the visitor review (phone): footer links have a tap area of about 44 px (and a computer's footer is
+  // unchanged), the landing page shows three guide cards and the link to all of them (a computer and a tablet show every card)
+  {
+    const pages = ['home?mail=1', 'help', 'legal', 'refer', 'pay?ts=1&plan=0', 'learn/gold-market-hours', 'missing'], res = [];
+    for (const [w, opts] of [[390, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], [320, { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true }], [1280, { viewport: { width: 1280, height: 760 } }]]) {
+      const ctx = await browser.newContext(opts), p = await ctx.newPage();
+      await p.route(/fonts\.(googleapis|gstatic)\.com|cloudflareinsights|biquote\.io|challenges\.cloudflare\.com|qrcode-generator/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      for (const rel of pages) {
+        await p.goto(url + rel, { waitUntil: 'load' });
+        res.push({ w, rel, ...await p.evaluate(() => {
+          const links = [...document.querySelectorAll('.flinks a')].filter(a => a.getClientRects().length);
+          const own = links.filter(a => { a.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = a.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e === a || a.contains(e); }).length;
+          return { n: links.length, minH: Math.round(Math.min(...links.map(a => a.getBoundingClientRect().height))), own, sw: document.documentElement.scrollWidth, iw: innerWidth };
+        }) });
+      }
+      await ctx.close();
+    }
+    const phoneOk = r => r.n >= 4 && r.minH >= 40 && r.own === r.n && r.sw <= r.iw, deskOk = r => r.n >= 4 && r.minH < 25 && r.sw <= r.iw;
+    ok('footer links on a phone (320 and 390 px) are about 44 px tall, every one receives a tap at its centre, nothing scrolls sideways; on a computer they keep their text height',
+      res.filter(r => r.w < 600).every(phoneOk) && res.filter(r => r.w >= 600).every(deskOk), res.filter(r => r.w < 600 ? !phoneOk(r) : !deskOk(r)));
+    const cards = [];
+    for (const [w, opts] of [[390, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], [768, { viewport: { width: 768, height: 900 } }], [1280, { viewport: { width: 1280, height: 760 } }]]) {
+      const ctx = await browser.newContext(opts), p = await ctx.newPage();
+      await p.route(/fonts\.(googleapis|gstatic)\.com|cloudflareinsights/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      await p.goto(url + 'home', { waitUntil: 'load' });
+      cards.push({ w, ...await p.evaluate(() => ({ all: document.querySelectorAll('.guides a.card').length, shown: [...document.querySelectorAll('.guides a.card')].filter(c => c.getClientRects().length).length,
+        link: [...document.querySelectorAll('#learn a[href="/learn"]')].filter(a => a.getClientRects().length).length, sw: document.documentElement.scrollWidth, iw: innerWidth })) });
+      await ctx.close();
+    }
+    ok('the landing page lists three guide cards and the "All guides" link on a phone, and every card on a tablet and a computer (all of them stay in the HTML)',
+      cards.every(c => c.all === guideFiles.length && c.link === 1 && c.sw <= c.iw) && cards[0].shown === 3 && cards[1].shown === guideFiles.length && cards[2].shown === guideFiles.length, cards);
   }
   // colour contrast (site audit F7): axe finds no text under 4.5:1 on a phone, on the landing page, Help, the legal page,
   // the sign-in and trial forms (a password typed, so their Show controls are there), the checkout with its plans, and

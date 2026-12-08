@@ -62,7 +62,6 @@ nav.top .links a { text-decoration: none; }
 nav.top .links a:hover { color: var(--fg); }
 nav.top .links .ref { color: var(--gold-soft); }
 nav.top .links .ref:hover { color: var(--gold); }
-nav.top .links .ref .short { display: none; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 12px 20px; font: 600 15px/1 var(--font-body);
   text-decoration: none; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--fg); white-space: nowrap;
@@ -154,8 +153,13 @@ footer .wrap { display: grid; gap: 10px; }
   nav.top .wrap { gap: 10px; }
   nav.top .links { gap: 12px; }
   nav.top .links a { white-space: nowrap; }
-  nav.top .links .ref .wide { display: none; }
-  nav.top .links .ref .short { display: inline; }
+  /* on a phone the top bar keeps the name, Help and Sign in; Refer & Earn is lower on the page (the note under the trial box) and in the footer */
+  nav.top .links .ref { display: none; }
+  /* the guides: three cards and the link to all of them (the rest are on /learn) */
+  .guides .card:nth-child(n+4) { display: none; }
+  /* footer links: a tap area of about 44 px, the layout unchanged */
+  .flinks { line-height: 44px; }
+  .flinks a { display: inline-block; line-height: 1.2; padding: 14px 5px; margin: -14px -5px; }
   nav.top .btn.sm { padding: 8px 12px; }
   .brand span { font-size: 17px; letter-spacing: .04em; }
   .earn { grid-template-columns: 1fr; padding: 20px; gap: 14px; }
@@ -170,9 +174,8 @@ footer .wrap { display: grid; gap: 10px; }
   .demo-badge .bn { display: inline; }
   .shot .phone { min-width: 96px; }
 }
-/* small phones: the top bar keeps the name, Refer & Earn and Sign in on one row (Help stays in the footer) */
+/* small phones: the top bar keeps the name, Help and Sign in on one row */
 @media (max-width: 370px) { nav.top .wrap { gap: 8px; } nav.top .links { gap: 10px; } }
-@media (max-width: 340px) { nav.top .links .ref:not([hidden]) + .help { display: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
@@ -183,7 +186,7 @@ footer .wrap { display: grid; gap: 10px; }
     <div class="links">
       <a class="opt" href="#features">Features</a>
       <a class="opt" href="#pricing">Pricing</a>
-      <a class="ref" id="navEarn" href="/refer" hidden><span class="wide">Refer &amp; Earn</span><span class="short">Earn <span class="rpct">20</span>%</span></a>
+      <a class="ref" id="navEarn" href="/refer" hidden>Refer &amp; Earn</a>
       <a class="help" href="/help">Help</a>
     </div>
     <a class="btn sm" href="/login">Sign in</a>
@@ -284,7 +287,7 @@ footer .wrap { display: grid; gap: 10px; }
 
 <footer>
   <div class="wrap">
-    <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/login">Sign in</a> · <a href="/learn">Learn</a> · <a href="/methodology">Methodology</a> · <a href="/help">Help</a><span id="footEarn" hidden> · <a href="/refer">Refer &amp; Earn</a></span> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
+    <div class="flinks"><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/login">Sign in</a> · <a href="/learn">Learn</a> · <a href="/methodology">Methodology</a> · <a href="/help">Help</a><span id="footEarn" hidden> · <a href="/refer">Refer &amp; Earn</a></span> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a><span id="footMail"></span></div>
     <div>XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss. Past results do not guarantee future results.</div>
     <div>© <span id="year"></span> XAUUSD Terminal</div>
   </div>

@@ -96,6 +96,7 @@ details .a ol, details .a ul { margin: 0 0 8px; padding-left: 20px; }
 .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
 footer { color: var(--muted); font-size: 12.5px; padding: 26px 0 44px; border-top: 1px solid var(--line); margin-top: 30px; }
 footer a { color: var(--sub); }
+@media (max-width: 600px) { .flinks { line-height: 44px; } .flinks a { display: inline-block; line-height: 1.2; padding: 14px 5px; margin: -14px -5px; } }  /* footer links: a tap area of about 44 px, the layout unchanged */
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (max-width: 560px) { .row2 { grid-template-columns: 1fr; } }
 </style>
@@ -216,7 +217,7 @@ footer a { color: var(--sub); }
 </main>
 
 <footer><div class="wrap">
-  <div><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/">Home</a> · <a href="/learn">Learn</a> · <a href="/methodology">Methodology</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a></div>
+  <div class="flinks"><b style="color:var(--sub)">XAUUSD Terminal</b> · <a href="/">Home</a> · <a href="/learn">Learn</a> · <a href="/methodology">Methodology</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a></div>
   <div style="margin-top:6px">XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss.</div>
 </div></footer>
 

@@ -584,6 +584,7 @@ body.full.idle .handle { display: inline-flex; }
 .sa-tag.st { color: var(--fg); background: var(--raise); }
 .sa-tag.warn { color: var(--warn); border-color: rgba(255,167,38,.45); }
 .sa-tag.ok { color: var(--up-text); border-color: rgba(82,211,196,.5); }
+a.sa-tag { text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .sa-bt { font-size: 12px; display: grid; gap: 8px; }
 .sa-bt h3 { margin: 6px 0 0; font-size: 12px; }
 .sa-bt .caption { margin: 0; }
@@ -945,7 +946,7 @@ details.sa-more summary:hover { color: var(--fg); }
                 </fieldset>
               </form>
             </details>
-            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. Prices are spot mid prices; your broker's prices and spread can differ.</p>
+            <p class="caption" id="saDisc">Setups are rule-based observations from past prices. They are not financial advice and not a guarantee. Check the Stats view before trusting any setup type. <a href="/methodology#setups" target="_blank" rel="noopener">How setups are tested</a>. Prices are spot mid prices; your broker's prices and spread can differ.</p>
           </section>
         </div>
       </div>
@@ -3525,8 +3526,8 @@ details.sa-more summary:hover { color: var(--fg); }
   function btDate(t) { return new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
   function saValTag(s) {
     var r = saVal(s.type, s.mode), v = saValNow(), range = v ? ' (holdout ' + btDate(v.split) + ' – ' + btDate(v.to) + ')' : '';
-    if (r && r.pass) return '<span class="sa-tag ok" title="' + esc('Passed the backtest' + range + ': ' + r.n30 + ' trades, average ' + (r.exp30 >= 0 ? '+' : '') + r.exp30.toFixed(2) + 'R after a $0.30 spread. Past results do not promise future ones.') + '">Validated</span>';
-    return '<span class="sa-tag" title="' + esc(r ? 'Did not pass the backtest' + range + ': ' + r.n30 + ' trades, average ' + (r.exp30 >= 0 ? '+' : '') + r.exp30.toFixed(2) + 'R after a $0.30 spread' : 'This setup type has not passed a backtest yet') + '">Unvalidated</span>';
+    if (r && r.pass) return '<a class="sa-tag ok" href="/methodology#setups" target="_blank" rel="noopener" title="' + esc('Passed the backtest' + range + ': ' + r.n30 + ' trades, average ' + (r.exp30 >= 0 ? '+' : '') + r.exp30.toFixed(2) + 'R after a $0.30 spread. Past results do not promise future ones.') + '">Validated</a>';
+    return '<a class="sa-tag" href="/methodology#setups" target="_blank" rel="noopener" title="' + esc(r ? 'Did not pass the backtest' + range + ': ' + r.n30 + ' trades, average ' + (r.exp30 >= 0 ? '+' : '') + r.exp30.toFixed(2) + 'R after a $0.30 spread' : 'This setup type has not passed a backtest yet') + '">Unvalidated</a>';
   }
   function btFmtR(x) { return (x >= 0 ? '+' : '') + x.toFixed(2); }
   function btView() {
@@ -4261,7 +4262,7 @@ details.sa-more summary:hover { color: var(--fg); }
   // the "Why this setup" panel stays open or closed as the reader left it when the list is rebuilt
   $('saBody').addEventListener('toggle', function (e) { var d = e.target; if (d && d.dataset && d.dataset.why) SA.why[d.dataset.why] = d.open; }, true);
   $('saBody').addEventListener('click', function (e) {
-    if (e.target.closest('.sa-allc') || e.target.closest('.sa-why')) return;
+    if (e.target.closest('.sa-allc') || e.target.closest('.sa-why') || e.target.closest('a[href]')) return;
     var bb = e.target.closest('[data-bt-act],[data-bt-src]');
     if (bb) {
       if (bb.dataset.btSrc) btSet(function (x) { if (!x.busy) { x.src = bb.dataset.btSrc; x.res = null; x.msg = ''; } });

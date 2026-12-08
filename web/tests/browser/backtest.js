@@ -92,6 +92,13 @@ function mt5(rows) {
   const tags = await R.p.evaluate(() => ({ types: review.SA.set.types, scalp: review.saTypesFor('scalp'), intraday: review.saTypesFor('intraday'), aS: review.saValTag({ type: 'A', mode: 'scalp' }), aI: review.saValTag({ type: 'A', mode: 'intraday' }), bS: review.saValTag({ type: 'B', mode: 'scalp' }) }));
   ok('a type that passed shows Validated with its holdout figures; the same type in the other mode and a type that failed show Unvalidated',
     />Validated</.test(tags.aS) && /251 trades, average \+0\.14R/.test(tags.aS) && />Unvalidated</.test(tags.aI) && /not passed a backtest yet/.test(tags.aI) && />Unvalidated</.test(tags.bS) && /Did not pass/.test(tags.bS), tags);
+  // small fixes: "Unvalidated" is not a dead end: both tags and the caption lead to the methodology's section on how setups are tested
+  const tagLinks = await R.p.evaluate(() => { const h = document.createElement('div'); h.innerHTML = review.saValTag({ type: 'A', mode: 'scalp' }) + review.saValTag({ type: 'A', mode: 'intraday' });
+    const cap = document.querySelector('#saDisc a');
+    return { tags: [...h.querySelectorAll('a.sa-tag')].map(a => [a.textContent, a.getAttribute('href'), a.target, a.rel]), cap: cap ? [cap.textContent, cap.getAttribute('href'), cap.target, cap.rel] : null }; });
+  ok('the Validated and Unvalidated tags and the caption link to how setups are tested (the methodology), in a new tab, without handing the opener over',
+    tagLinks.tags.length === 2 && tagLinks.tags.every(t => t[1] === '/methodology#setups' && t[2] === '_blank' && /noopener/.test(t[3])) && tagLinks.tags[0][0] === 'Validated' && tagLinks.tags[1][0] === 'Unvalidated' &&
+    tagLinks.cap && tagLinks.cap[0] === 'How setups are tested' && tagLinks.cap[1] === '/methodology#setups' && tagLinks.cap[2] === '_blank' && /noopener/.test(tagLinks.cap[3]), tagLinks);
   ok('a reader who has not chosen types gets the validated ones switched on (A), the rest stay off', tags.types.A === 'val' && !tags.types.B && !tags.types.C && !tags.types.D, tags.types);
   ok('chart audit TA8: a type that passed only in Scalp runs in Scalp, not in Intraday', tags.scalp.A === true && tags.intraday.A === false && !tags.scalp.B && !tags.intraday.B, { scalp: tags.scalp, intraday: tags.intraday });
   const form = await R.p.evaluate(() => { review.saFillForm(); const el = document.querySelector('#saSet [name="tA"]'); return { checked: el.checked, ind: el.indeterminate, title: el.parentNode.title }; });

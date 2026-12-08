@@ -71,7 +71,7 @@ No new package, no new service, no new tracker, no database change, no Cloudflar
 | `web/learn/methodology.html` and four guides (new) | The text. |
 | `web/tests/worker.test.js`, `worker.dev.js`, `browser/site.js` | Tests (see the handoff). |
 | `web/fonts/` (new), `wrangler.jsonc`, `worker/security.mjs`, `web/tools/build_site.mjs` | Follow-up for the desktop layout shift: the landing page's heading font (Barlow Condensed 700, SIL OFL 1.1) is self-hosted, preloaded and `font-display: optional`. `/fonts/*` is served straight from the assets with a one-year immutable cache. Details in `docs/SEO.md`. |
-| `web/home.html`, `web/img/*.webp`, `web/notfound.html` (new), `worker/index.mjs`, `worker/plans.mjs`, `web/learn/*` | Visitor review 2026-12-08 (see `docs/SEO.md`): hero phone picture hidden over the demo frame on a computer; WebP pictures; branded 404 page for browsers; support address written into the HTML; FAQ answers aligned; guide tables use `tbl fit` and tighten under 400 px. |
+| `web/home.html`, `web/img/*.webp`, `web/notfound.html` (new), `worker/index.mjs`, `worker/plans.mjs`, `web/learn/*` | Visitor review 2026-12-08 (see `docs/SEO.md`): hero phone picture hidden over the demo frame on a computer; WebP pictures; branded 404 page for browsers; support address written into the HTML; FAQ answers aligned; guide tables use `tbl fit` and tighten under 400 px. Small follow-ups: 44 px footer tap targets on phones (`.flinks`), 3 guide cards on a phone, no Refer & Earn in the phone top bar, and the chart's Validated/Unvalidated tags link to `/methodology#setups`. |
 | `docs/SEO.md`, `docs/ai-discovery/*` | Documentation. |
 
 ## 4. Crawler policy

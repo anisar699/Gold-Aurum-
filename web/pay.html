@@ -105,6 +105,7 @@ details { margin-top: 14px; }
 summary { cursor: pointer; color: var(--sub); font-size: 14px; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; font-size: 14px; z-index: 10; }
 footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
+@media (max-width: 600px) { .flinks { line-height: 44px; } .flinks a { display: inline-block; line-height: 1.2; padding: 14px 5px; margin: -14px -5px; } }  /* footer links: a tap area of about 44 px, the layout unchanged */
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (max-width: 520px) { .addr { grid-template-columns: 1fr; } .qr { margin: 0 auto; } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
@@ -194,7 +195,7 @@ footer { color: var(--muted); font-size: 12.5px; padding: 18px 0 40px; }
     <p class="note" id="keep"></p>
   </section>
 </main>
-<footer><div class="wrap">Payments go straight to our wallet on the blockchain; we never ask for your keys or seed phrase. XAUUSD Terminal is an analysis tool, not financial advice.<div style="margin-top:6px"><a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a></div></div></footer>
+<footer><div class="wrap">Payments go straight to our wallet on the blockchain; we never ask for your keys or seed phrase. XAUUSD Terminal is an analysis tool, not financial advice.<div class="flinks" style="margin-top:6px"><a href="/help">Help</a> · <a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a></div></div></footer>
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>

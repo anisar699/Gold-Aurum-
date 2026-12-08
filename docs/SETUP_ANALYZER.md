@@ -174,7 +174,8 @@ their page data (`aurum-site.validation`), and then:
 - a result counts only when its rules version is the page's (`SA_RULES`); change it whenever the analyzer's rules
   change, and every type shows Unvalidated until the backtest is run again and published;
 - each card shows **Validated** (with the holdout N and average R at $0.30) or **Unvalidated** for its type in its
-  mode;
+  mode; the tag is a link to `/methodology#setups` (how setups are tested; new tab), as is "How setups are tested"
+  in the caption under the setups, so "Unvalidated" does not read as a dead end;
 - a reader who has never chosen setup types gets the passing types switched on **only in the modes where they
   passed** (setting `'val'`; a type that passed Scalp stays off in Intraday). A reader's own choice is kept, and a
   ticked box runs the type in both modes;

@@ -50,6 +50,7 @@ p.lead { color: var(--sub); font-size: clamp(16px, 2vw, 18px); max-width: 560px;
 .more a { display: inline-block; padding: 6px 2px; }
 footer { border-top: 1px solid var(--line); padding: 20px 0 28px; color: var(--sub); font-size: 13px; }
 footer p { margin: 0 0 6px; }
+@media (max-width: 600px) { .flinks { line-height: 44px; } .flinks a { display: inline-block; line-height: 1.2; padding: 14px 5px; margin: -14px -5px; } }  /* footer links: a tap area of about 44 px, the layout unchanged */
 @media (max-width: 520px) { .ctas .btn { flex: 1 1 100%; } }
 </style>
 </head>
@@ -76,7 +77,7 @@ footer p { margin: 0 0 6px; }
 </main>
 <footer>
   <div class="wrap">
-    <p><a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a> · <a href="/methodology">Methodology</a></p>
+    <p class="flinks"><a href="/legal#terms">Terms</a> · <a href="/legal#privacy">Privacy</a> · <a href="/legal#refunds">Refunds</a> · <a href="/legal#risk">Risk</a> · <a href="/methodology">Methodology</a></p>
     <p>XAUUSD Terminal is an analysis tool, not financial advice. Trading gold and other leveraged products carries a high risk of loss.</p>
   </div>
 </footer>

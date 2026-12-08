@@ -88,7 +88,7 @@ ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
 | One Durable Object per user, holding its open pages | `worker/session-hub.mjs` (`SessionHub`) |
 | Security headers (CSP from each page's inline script hash) | `worker/security.mjs` (also used by the build) |
 | Pages | `web/xau-live.html` → `dist/app.html`, `web/login.html`, `web/admin.html` (`node web/tools/build_site.mjs`) |
-| Config | `wrangler.jsonc`: `assets.run_worker_first` (every request passes the session check), the `SESSIONS` Durable Object binding with its SQLite migration, D1 `DB` |
+| Config | `wrangler.jsonc`: `assets.run_worker_first` (every request passes the session check, except the public static files `/img`, `/icons`, `/fonts`, the manifest, `/sw.js` and `/offline.html`), the `SESSIONS` Durable Object binding with its SQLite migration, D1 `DB` |
 
 - **Nothing private without a session.** Every request runs the Worker first. `/` serves the chart only to a
   signed-in user; a visitor gets the landing page, and a session that just ended goes to `/login` with its reason. The Worker adds `<meta name="aurum-account">` (username, role, access end) to

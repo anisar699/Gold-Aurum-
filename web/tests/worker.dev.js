@@ -172,8 +172,13 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       /<meta name="aurum-site"/.test(home.text) && /script-src 'sha256-/.test(home.headers.get('content-security-policy') || ''), home.status);
     const pub = {};
     for (const [u, type] of [['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', ''], ['/icons/icon-192.png', 'image/png'],
-      ['/img/chart-desktop.jpg', 'image/jpeg'], ['/offline.html', 'text/html']]) { const r = await fetch(base + u); pub[u] = r.status + ' ' + (r.headers.get('content-type') || ''); await r.arrayBuffer(); if (!(r.status === 200 && (r.headers.get('content-type') || '').startsWith(type))) pub.bad = true; }
+      ['/img/chart-desktop.jpg', 'image/jpeg'], ['/fonts/barlow-condensed-700-v13.woff2', 'font/woff2'], ['/offline.html', 'text/html']]) { const r = await fetch(base + u); pub[u] = r.status + ' ' + (r.headers.get('content-type') || ''); await r.arrayBuffer(); if (!(r.status === 200 && (r.headers.get('content-type') || '').startsWith(type))) pub.bad = true; }
     ok('the installable app\'s files are public, with the right types', !pub.bad && /javascript/.test(pub['/sw.js']), pub);
+    const fontRes = await fetch(base + '/fonts/barlow-condensed-700-v13.woff2'), fontBytes = Buffer.from(await fontRes.arrayBuffer());
+    ok('the landing page\'s heading font is served straight from the assets as a woff2, cached for a year, no sniffing', fontRes.status === 200 && fontBytes.slice(0, 4).toString() === 'wOF2' &&
+      /max-age=31536000/.test(fontRes.headers.get('cache-control') || '') && /immutable/.test(fontRes.headers.get('cache-control') || '') && fontRes.headers.get('x-content-type-options') === 'nosniff' &&
+      (await get('/fonts/nope.woff2')).status === 404 && (await get('/fonts/../app.html')).status === 404,
+      { status: fontRes.status, cc: fontRes.headers.get('cache-control'), len: fontBytes.length });
     const oldPerf = await get('/performance'), perfApi = await get('/api/public/perf');
     ok('the removed performance page sends its old links home; its data is gone', oldPerf.status === 301 && oldPerf.headers.get('location') === '/' && perfApi.status === 401, { page: oldPerf.status, api: perfApi.status });
     ok('other files are not reachable by name', (await get('/img/../app.html')).status === 404 && (await get('/icons/x.svg')).status === 404 && (await get('/home.html')).status === 404);

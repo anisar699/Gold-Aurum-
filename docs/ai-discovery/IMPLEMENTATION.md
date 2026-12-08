@@ -70,6 +70,7 @@ No new package, no new service, no new tracker, no database change, no Cloudflar
 | `web/help.html`, `web/legal.html`, `web/learn/layout.html` | Footer link to Methodology. The layout's table style can wrap long text (`.tbl.wrap`). |
 | `web/learn/methodology.html` and four guides (new) | The text. |
 | `web/tests/worker.test.js`, `worker.dev.js`, `browser/site.js` | Tests (see the handoff). |
+| `web/fonts/` (new), `wrangler.jsonc`, `worker/security.mjs`, `web/tools/build_site.mjs` | Follow-up for the desktop layout shift: the landing page's heading font (Barlow Condensed 700, SIL OFL 1.1) is self-hosted, preloaded and `font-display: optional`. `/fonts/*` is served straight from the assets with a one-year immutable cache. Details in `docs/SEO.md`. |
 | `docs/SEO.md`, `docs/ai-discovery/*` | Documentation. |
 
 ## 4. Crawler policy
@@ -248,7 +249,6 @@ Only the owner can do these:
 | Training-bot policy | owner decision (owner action 1) |
 | Other languages | English only, by the owner's choice |
 | New analytics events (demo start, CTA clicks) | the existing counts cover sign-ups and sales; adding events needs a consent review |
-| Desktop layout shift on `/` (CLS 0.224, older than this work) | likely the web font swapping in the hero heading; font loading touches every page, so it is a separate change (CODEX_AUDIT_HANDOFF 5) |
 
 ## 10. Rollback
 

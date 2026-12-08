@@ -20,7 +20,7 @@ crawler policy, content inventory, owner tasks and rollback are in [`IMPLEMENTAT
 | T07 | Structured data valid, truthful, matching visible content | PASS (rules), owner check advised | Unit: the WebApplication offers equal the plans with a dollar price, plus the trial, and a plan without one is left out. The methodology is a TechArticle with its breadcrumb. JSON-LD can't close its tag. Dev server: the live HTML's offers match the admin's plan. Not run: Google's Rich Results Test (owner: paste `/` and `/methodology`). |
 | T08 | Public market information shows correct instrument, source, freshness, outage states | PASS (no new live data) | No public live price was added. The methodology and the how-to guide describe the status signs as `tickStatus()` in `web/xau-live.html` sets them (Live, Delayed, Waiting, Reconnecting/Offline, Market closed). The existing stream and demo tests cover the states. |
 | T09 | Terminal, charts, mobile, login, billing, admin not regressed | PASS | Full `npm test` (16 suites) and `npm run worker-dev` (wrangler dev): results in section 3. |
-| T10 | Performance/accessibility not materially worse | PASS | Section 5: before/after LCP, CLS, load time, within run-to-run noise. Contrast check (axe) on Learn pages passing. One older problem found and left for the owner: desktop CLS 0.224 on `/` (section 5). |
+| T10 | Performance/accessibility not materially worse | PASS | Section 5: before/after LCP, CLS, load time, within run-to-run noise. Contrast check (axe) on Learn pages passing. One older problem found (desktop CLS 0.224 on `/`) and fixed in a follow-up change by self-hosting the heading font (section 5). |
 | T11 | Analytics accurate, consent-aware, privacy-safe | PASS (no change) | No tracker added (IMPLEMENTATION 2.8). Cloudflare Web Analytics is cookieless. Nothing new is collected. |
 | T12 | IndexNow deduplicates, retries safely, has a kill switch | PASS (code), external acceptance not claimed | Unit: send only changed pages; nothing for an unchanged build; wait after a refusal; removed pages sent once; bad saved keys ignored. Dev server: one send across cron runs, the first engine refusing (429) and the next taking it. `INDEXNOW_OFF` returns before any read or send (`worker/index.mjs`, `indexNow`). An engine's 200/202 means received, not indexed. |
 | T13 | Public API licensed, documented, rate-limited | DEFERRED | Feed rights not confirmed (IMPLEMENTATION 8.4, 9). |
@@ -154,7 +154,15 @@ over 0.1 as "needs improvement".
 
 - The browser's layout-shift entry, at about 590 ms, shows the hero text moving up about 75 px and the demo frame growing.
 - That pattern fits the web font replacing the fallback font in the large heading, which then wraps onto fewer lines.
-- It was not fixed here: font loading affects every page and is outside this change. It is listed for the owner.
+- It was not fixed in the change above, because font loading is a separate change. It was fixed in the follow-up below.
+
+**Follow-up: the font fix.** Cause confirmed by measuring the heading's lines: "Read gold like a professional." is one line in Barlow Condensed 700 (text 785 px in an 820 px box at 72 px) and two lines in any fallback font, from 1920 px down to 900 px wide. So a late font swap moved the page by about 73 px.
+
+- **Change:** Barlow Condensed 700 is now served from the site itself (`web/fonts/barlow-condensed-700-v13.woff2`, 22 KB, with its SIL OFL 1.1 licence beside it), preloaded, with `font-display: optional`. The browser never swaps after first paint, so nothing moves. Inter and JetBrains Mono stay on Google Fonts with `swap`; they do not change a line count. How and why: `docs/SEO.md`, "Fonts and layout shift".
+- **Side effects:** `/fonts/*` is a new public static path (like `/img`), with a one-year immutable cache and `nosniff`. The home page's CSP is unchanged (`font-src 'self'` plus Google's font host, only on pages that link Google Fonts). The sign-in page's CSP now says `font-src 'self' https://fonts.gstatic.com` instead of `'self'` alone, because it also links Google Fonts.
+- **Trade-off:** with `optional`, a first-time visitor on a slow connection keeps the fallback face in the heading for that one view (the page is already at its final size, so no shift). Every later view has the cached font.
+- **Local measurement** (a harness serving the built page, the font delayed by 0, 400 and 1500 ms, no Inter on the machine so the fallback is real): old behaviour CLS 0.218 at 0 and 400 ms, and 0.218 on the first view at 1500 ms; new behaviour CLS 0 in all three, one line when the font was ready, the fallback kept (two lines, no shift) when it was late.
+- **Tests added:** unit (preload, `@font-face`, real woff2, CSP), dev server (served from assets, immutable, 404 for unknown files and `..`), browser (CLS under 0.02 with the font at once and 400 ms late).
 
 Raw sizes (uncompressed HTML):
 

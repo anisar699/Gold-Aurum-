@@ -44,6 +44,17 @@ Guides to reading the gold chart, written for search: market hours, how to use t
 2. Add its entry to `ARTICLES`, with its picture in `web/img`.
 3. Rebuild. The route, sitemap, IndexNow, list page, landing page cards and "More guides" links follow from the entry.
 
+## Fonts and layout shift (CLS)
+
+The landing page's big heading ("Read gold like a professional.") is set in Barlow Condensed 700. It fits on **one line** in that font and wraps onto **two lines** in any fallback font, so a late font swap moved the whole page down or up by about 73 px (desktop CLS 0.224; Google counts over 0.1 as "needs improvement").
+
+- **The file:** `web/fonts/barlow-condensed-700-v13.woff2` (latin subset, 22 KB, the same file Google Fonts serves) with its licence `web/fonts/OFL.txt` (SIL Open Font License 1.1, which allows self-hosting). It is served by the static assets, not the Worker (`!/fonts/*` in `run_worker_first`), with `Cache-Control: public, max-age=31536000, immutable` from `dist/_headers`. Its name carries a version: change the name when the file changes.
+- **The rule:** `@font-face` in `web/home.html` with `font-display: optional`, plus `<link rel="preload" as="font" crossorigin>` in the head. With `optional`, the browser never swaps after first paint: the font is either ready for the first paint (preload, same origin) or the fallback is kept for that view and the font is used on the next one. No swap, no shift.
+- **The trade-off:** a first-time visitor on a slow connection can see the fallback face in the heading for that one view, with the page already at its final size. The font is cached for a year, so every later view has it.
+- **What stays on Google Fonts:** Inter and JetBrains Mono (body text and numbers) keep loading from `fonts.googleapis.com` with `display=swap`. They do not change any line count, so they cause no shift. The page's CSP still allows `fonts.gstatic.com` for them; only pages that link Google Fonts get it.
+- **Tests:** `web/tests/worker.test.js` (preload, `@font-face`, file is a real woff2, no Barlow in the Google URL, CSP), `web/tests/worker.dev.js` (served 200 from assets, immutable, `nosniff`, 404 for unknown files and `..`), and `web/tests/browser/site.js` (CLS under 0.02 with the font arriving at once and 400 ms late, one-line heading when the font is ready, fallback kept when it is late).
+- **If the heading text changes:** check it still fits one line in Barlow at the desktop size (it was 785 px in an 820 px box). If it no longer fits, the heading wraps in both fonts, which also means no shift.
+
 ## Structured data (JSON-LD)
 
 `web/tools/build_site.mjs` adds one `<script type="application/ld+json">` block to these pages at build:

@@ -98,7 +98,7 @@ Confirmed live before the change: `curl -sI http://xauusdterminal.com/login` ans
 - A plain-http GET or HEAD gets a 301 to the same https address. Any other plain-http request is refused with 400.
 - Every https answer carries `Strict-Transport-Security: max-age=31536000; includeSubDomains`. Socket upgrades
   are left as they are.
-- The static files (`/img`, `/icons`, the manifest, `/sw.js`, `/offline.html`) get the same header from
+- The static files (`/img`, `/icons`, `/fonts`, the manifest, `/sw.js`, `/offline.html`) get the same header from
   `dist/_headers` (`web/tools/build_site.mjs`).
 - Local testing (localhost, 127.0.0.1) stays on http.
 

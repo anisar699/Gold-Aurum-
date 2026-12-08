@@ -3,7 +3,7 @@
 //
 //   pages   GET /         the live chart for signed-in users; the public landing page for everyone else
 //           GET /login  sign-in;  GET /admin  admin page;  GET /setup  first admin
-//           /manifest.webmanifest, /sw.js, /icons/*, /img/*, /offline.html  public files
+//           /manifest.webmanifest, /sw.js, /icons/*, /img/*, /fonts/*, /offline.html  public files
 //   auth    POST /api/login, POST /api/logout, GET /api/session, GET /api/session/ws (the page's session socket)
 //           POST /api/login/code  an admin's sign-in finishes with the 6-digit code emailed to the owner (guard.mjs)
 //           POST /api/setup  creates the first admin with the one-time SETUP_TOKEN secret (only while none exists)

@@ -1612,7 +1612,17 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
     const admin = await pol('admin.html'), login = await pol('login.html');
     ok('security review #11: the admin page links no fonts and its policy allows nothing from Google; pages that link Google Fonts allow just that',
       !/fonts\.googleapis|fonts\.gstatic/.test(read('admin.html')) && !/googleapis|gstatic/.test(admin) && /font-src 'self'/.test(admin) &&
-      /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/.test(login) && /font-src https:\/\/fonts\.gstatic\.com/.test(login), { admin, login });
+      /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com/.test(login) && /font-src 'self' https:\/\/fonts\.gstatic\.com/.test(login), { admin, login });
+    // the landing page's heading font is its own file (web/fonts), preloaded; Google Fonts keeps only the other two
+    const homeSrc = read('home.html'), homePol = await pol('home.html'), fontFile = fs.readFileSync(path.resolve(__dirname, '../fonts/barlow-condensed-700-v13.woff2'));
+    const googleFonts = /<link rel="stylesheet" href="(https:\/\/fonts\.googleapis\.com\/css2\?[^"]*)"/.exec(homeSrc);
+    ok('the landing page\'s heading font: its own preloaded file (valid woff2, under 40 KB, with its licence next to it); its @font-face is optional (no swap after the first paint); Google Fonts is asked only for Inter and JetBrains Mono; its policy allows the site\'s own fonts',
+      /<link rel="preload" href="\/fonts\/barlow-condensed-700-v13\.woff2" as="font" type="font\/woff2" crossorigin>/.test(homeSrc) &&
+      /@font-face \{ font-family: "Barlow Condensed"; font-style: normal; font-weight: 700; font-display: optional;\s+src: url\(\/fonts\/barlow-condensed-700-v13\.woff2\) format\("woff2"\)/.test(homeSrc) &&
+      fontFile.slice(0, 4).toString() === 'wOF2' && fontFile.length > 5000 && fontFile.length < 40000 && fs.existsSync(path.resolve(__dirname, '../fonts/OFL.txt')) &&
+      /SIL OPEN FONT LICENSE/.test(fs.readFileSync(path.resolve(__dirname, '../fonts/OFL.txt'), 'utf8')) &&
+      googleFonts && /family=Inter/.test(googleFonts[1]) && /family=JetBrains\+Mono/.test(googleFonts[1]) && !/Barlow/.test(googleFonts[1]) &&
+      /font-src 'self' https:\/\/fonts\.gstatic\.com/.test(homePol) && /default-src 'self'/.test(homePol), { homePol, googleFonts: googleFonts && googleFonts[1], size: fontFile.length });
   }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

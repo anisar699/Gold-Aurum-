@@ -8,7 +8,7 @@
 //   OUTDIR/refer.html     Refer & Earn (web/refer.html), at /refer: a customer's own link, bonuses and balance
 //   OUTDIR/learn.html, learn-<slug>.html   the Learn guides (web/learn/, worker/learn.mjs), at /learn and /learn/<slug>
 //   OUTDIR/offline.html   what the installed app shows without a connection (no script)
-//   OUTDIR/manifest.webmanifest, sw.js, icons/, img/   the installable app and the landing page's pictures
+//   OUTDIR/manifest.webmanifest, sw.js, icons/, img/, fonts/   the installable app, the landing page's pictures and its heading font
 //   OUTDIR/_headers       each page's security headers, for reference and the tests (the Worker sends the same
 //                         headers itself, worked out from the page it serves: worker/security.mjs)
 // Each page with a script must have exactly one inline <script>; the CSP allows it by its SHA-256.
@@ -27,7 +27,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
 const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html', 'help.html': 'help.html', 'legal.html': 'legal.html', 'refer.html': 'refer.html' };
 const NO_SCRIPT = ['offline.html', 'legal.html'];   // plain pages: no inline script
-const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
+const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img', 'fonts'];
 // the site's main address (wrangler.jsonc: CANONICAL_HOST), for the structured data's full URLs
 const conf = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'));
 const BASE = 'https://' + conf.vars.CANONICAL_HOST;
@@ -127,6 +127,8 @@ for (const d of DIRS) { rmSync(join(out, d), { recursive: true, force: true }); 
 const HSTS = '  Strict-Transport-Security: max-age=31536000; includeSubDomains';
 rules.push('/img/*', '  Cache-Control: public, max-age=86400', '  X-Content-Type-Options: nosniff', HSTS, '',
   '/icons/*', '  Cache-Control: public, max-age=604800', '  X-Content-Type-Options: nosniff', HSTS, '',
+  // a font's file name carries its version (barlow-condensed-700-v13.woff2): a new version is a new name
+  '/fonts/*', '  Cache-Control: public, max-age=31536000, immutable', '  X-Content-Type-Options: nosniff', HSTS, '',
   '/manifest.webmanifest', '  Content-Type: application/manifest+json', '  Cache-Control: no-cache', HSTS, '',
   '/sw.js', '  Cache-Control: no-cache', '  X-Content-Type-Options: nosniff', HSTS, '',
   '/offline.html', '  X-Content-Type-Options: nosniff', HSTS, '');

@@ -38,7 +38,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
     '/icons/favicon-32.png': ['icons/favicon-32.png', 'image/png'], '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'], '/offline.html': ['offline.html', 'text/html'] };
   // the demo's data in the Worker's shape (built later than the newest candle; the quote is that candle's close)
   // demoCap: when each timeframe was recorded (none: an older Worker's answer, recorded when it was built)
-  let demoDown = false, demoCalls = 0, demoCap = null;
+  let demoDown = false, demoCalls = 0, demoCap = null, fontDelay = 0;   // fontDelay: how late the landing page's heading font arrives (ms)
   const demoBody = () => {
     const c1 = snapshot.candles['1m'][0], last = {};
     Object.keys(snapshot.candles).forEach(k => { last[k] = Date.parse(snapshot.candles[k][0].openTime) / 1000; });
@@ -55,6 +55,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
     if (/^\/api\//.test(q.url)) { r.statusCode = 401; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"reason":"logged-out"}'); }
     if (files[u]) { r.setHeader('content-type', files[u][1]); return r.end(fs.readFileSync(path.join(out, files[u][0]))); }
     if (/^\/img\/[a-z-]+\.jpg$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'image/jpeg'); return r.end(fs.readFileSync(path.join(out, u))); }
+    if (/^\/fonts\/[a-z0-9-]+\.woff2$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'font/woff2'); r.setHeader('cache-control', 'public, max-age=31536000, immutable');
+      return setTimeout(() => r.end(fs.readFileSync(path.join(out, u))), fontDelay); }
     Object.entries(pg ? blocks['/' + pg] : headers).forEach(([k, v]) => r.setHeader(k, v)); r.setHeader('content-type', 'text/html');
     let body = pg ? fs.readFileSync(path.join(out, pg), 'utf8') : html;
     // the Worker adds the support email to the sign-in page (here: when asked with ?sup=1)
@@ -541,6 +543,29 @@ const frame = m => JSON.stringify(m) + '\x1e';
   // the demo has one heading for readers and search engines, hidden from view (the chart is the page)
   const demoH1 = fs.readFileSync(path.join(out, 'demo.html'), 'utf8').match(/<h1[^>]*>[^<]*<\/h1>/g) || [];
   ok('GEO: the demo has one h1 naming it, visually hidden', demoH1.length === 1 && /XAUUSD Terminal demo/.test(demoH1[0]) && /position:absolute;width:1px/.test(demoH1[0]), demoH1);
+  // the landing page's heading font (web/fonts): from this site and preloaded, the heading is one line from the first
+  // paint; if the file is ever late the page keeps its fallback font, so nothing moves (layout shift under 0.02 on a
+  // computer, where it was 0.22 when the swap came after the first paint)
+  {
+    const clsOf = async delay => {
+      fontDelay = delay;
+      const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } }), p = await ctx.newPage(), viol = [];
+      await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      p.on('console', m => { if (m.text().startsWith('CSP ')) viol.push(m.text()); });
+      await p.addInitScript(() => { window.__cls = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+        document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))); });
+      await p.goto(url + 'home', { waitUntil: 'load' }); await p.waitForTimeout(delay + 1500);
+      const first = await p.evaluate(() => ({ cls: window.__cls, h: document.querySelector('h1').getBoundingClientRect().height, fs: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize),
+        font: document.fonts.check('700 20px "Barlow Condensed"') ? [...document.fonts].filter(f => f.family.includes('Barlow')).map(f => f.status).join() : 'none' }));
+      fontDelay = 0; await p.reload({ waitUntil: 'load' }); await p.waitForTimeout(800);
+      const again = await p.evaluate(() => ({ cls: window.__cls, h: document.querySelector('h1').getBoundingClientRect().height, fs: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize) }));
+      await ctx.close(); return { first, again, viol };
+    };
+    const fast = await clsOf(0), late = await clsOf(700);
+    ok('the landing page\'s heading font is its own file: at once the heading is one line and the page does not move; late (700 ms) the page keeps its fallback and does not move either; the next visit has the font',
+      fast.first.cls < 0.02 && fast.first.font === 'loaded' && fast.first.h < fast.first.fs * 1.3 && fast.viol.length === 0 &&
+      late.first.cls < 0.02 && late.viol.length === 0 && late.again.cls < 0.02 && late.again.h < late.again.fs * 1.3, { fast, late });
+  }
   // Refer & Earn on the landing page: while the program takes new members, a link in the top bar ("Earn 25%" on a
   // phone), a short note under the trial box and a footer link, with the owner's share (not a fixed 20%); nothing while
   // it is off or without settings; the top bar stays one row on small phones

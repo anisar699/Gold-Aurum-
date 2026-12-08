@@ -17,11 +17,20 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="preload" href="/fonts/barlow-condensed-700-v13.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
 /* The public landing page: what the chart does, real screenshots, plans and how to get
    access (USDT checkout, or an email to the support address set by the admin). Visitors who are signed in get the
    chart at / instead. */
+/* The heading font comes from this site (web/fonts, SIL Open Font License) and is preloaded above, so it is ready
+   at the first paint. The heading ("Read gold like a professional.") is one line in it and two in any fallback font,
+   so a swap after the first paint moved the whole page (layout shift 0.22 on desktop). "optional": if the file is
+   ever late the page keeps the fallback for that visit and nothing moves; the next visit has it cached. Only the
+   weight in use (700) and the Latin letters, as in Google's own "latin" file. */
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 700; font-display: optional;
+  src: url(/fonts/barlow-condensed-700-v13.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
   --bg: #090807; --frame: #100f0c; --panel: #131210; --panel-2: #1b1915; --raise: #25221c; --line: #2a261f;
   --fg: #efebe2; --sub: #aaa497; --muted: #918a7b; --gold: #d4af37; --gold-soft: #f2d27a; --gold-deep: #6e5718;

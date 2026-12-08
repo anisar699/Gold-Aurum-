@@ -89,7 +89,7 @@ build's copy of the analyzer in `worker/engine.gen.mjs`) and its pages are gone:
 The D1 `perf` table was dropped as well.
 
 **Public paths:** `/`, `/trial`, `/pay`, `/help`, `/legal`, `/api/public/status`, `/manifest.webmanifest`, `/sw.js`,
-`/offline.html`, `/icons/*.png` and `/img/*.jpg|png|webp`. Everything else keeps the session rules of `docs/ACCOUNTS.md`.
+`/offline.html`, `/icons/*.png`, `/img/*.jpg|png|webp` and `/fonts/*.woff2`. Everything else keeps the session rules of `docs/ACCOUNTS.md`.
 
 **The service worker** caches only the offline page and two icons. Pages and data always come from the network, so
 no signed-in content stays on a shared device. The CSP allows `worker-src 'self'` and `manifest-src 'self'`.

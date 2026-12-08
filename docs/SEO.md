@@ -28,9 +28,10 @@ Bing, Yandex and the other IndexNow engines are told when a public page changes.
 
 - **The key:** `INDEXNOW_KEY` in `worker/seo.mjs`. It is public by design and served at `/<key>.txt`, where the engines check that the site sent the list.
 - **When it sends:** each quarter-hourly cron run hashes the four public pages' files and compares them with the last send (D1 `settings`, key `indexnow`). It sends only the pages that changed, so a deploy is announced once.
-- **When it is refused:** it waits 6 hours (`INDEXNOW_RETRY`) before trying again.
-- **Where to see it:** the run's log line (`history`) shows `indexnow`: `sent …`, `up to date`, `waiting` or `refused …`.
-- **Copies:** one without `CANONICAL_HOST` sends nothing. `INDEXNOW_URL` replaces the engines' address in tests.
+- **Where it sends:** `api.indexnow.org` first. If that refuses, it tries Bing's own `www.bing.com/indexnow` (the shared address once answered the Worker with 429).
+- **When both refuse:** it waits 6 hours (`INDEXNOW_RETRY`) before trying again.
+- **Where to see it:** the run's log line (`history`) shows `indexnow`: `sent (…)`, `up to date`, `waiting` or `refused (…)`, with each address's answer.
+- **Copies:** one without `CANONICAL_HOST` sends nothing. `INDEXNOW_URL` (comma-separated) replaces the engines' addresses in tests.
 
 ## Google Search Console (done by hand)
 

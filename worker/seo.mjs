@@ -64,9 +64,11 @@ export function faqData(html) {
 // crawler (Google does not take part; it reads the sitemap). The key is public by design: it is served at
 // /<key>.txt, which is how the engines check the site sent the list. The Worker's quarter-hourly run compares each
 // public page's file with what it last sent (D1 settings "indexnow") and sends only the pages that changed, so a
-// deploy is announced once; a refused send waits INDEXNOW_RETRY before it is tried again.
+// deploy is announced once. Each address in INDEXNOW_APIS is tried in turn until one accepts; when none does, the
+// send waits INDEXNOW_RETRY before it is tried again.
 export const INDEXNOW_KEY = '5689609db7320677691f15cb59c554ee';
-export const INDEXNOW_API = 'https://api.indexnow.org/indexnow';
+// the shared address first; Bing's own when it is refused (the shared one has answered a Worker with 429)
+export const INDEXNOW_APIS = ['https://api.indexnow.org/indexnow', 'https://www.bing.com/indexnow'];
 export const INDEXNOW_RETRY = 6 * 3600;
 // each public page's file among the static assets
 export const PAGE_FILES = { '/': 'home.html', '/demo': 'demo.html', '/help': 'help.html', '/legal': 'legal.html' };

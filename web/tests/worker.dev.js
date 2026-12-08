@@ -49,7 +49,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     open_interest_all: '350000', m_money_positions_long_all: String(120000 + (k % 30) * 1000), m_money_positions_short_all: String(28000 + k * 10), m_money_positions_spread: '33000',
     prod_merc_positions_long: '12000', prod_merc_positions_short: '13000', swap_positions_long_all: '25000', swap__positions_short_all: '196000',
     nonrept_positions_long_all: '40000', nonrept_positions_short_all: '20000' }));
-  const indexNowSent = [];   // what the Worker told the stand-in IndexNow engines
+  const indexNowSent = []; let indexNowBusy = 0;   // what the Worker told the stand-in IndexNow engines; how often the busy one refused
   const pushed = []; let pushHigh = 4000.5;   // the stand-in push service's messages; the minute high it serves
   // the site's push key for this run (the real one is a Worker secret)
   const vk = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']), vj = await crypto.subtle.exportKey('jwk', vk.privateKey);
@@ -78,6 +78,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       return;
     }
     // a stand-in for the IndexNow engines: records each list of changed pages
+    if (u.pathname === '/indexnow-busy') { indexNowBusy++; r.statusCode = 429; return r.end(''); }
     if (u.pathname === '/indexnow') {
       let body = ''; q.on('data', d => body += d); q.on('end', () => { indexNowSent.push(JSON.parse(body)); r.statusCode = 202; r.end(''); });
       return;
@@ -146,7 +147,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     '--var', 'VAPID_PRIVATE:' + VAPID, '--var', 'PUSH_TEST_ORIGIN:http://127.0.0.1:' + mock.address().port,
     '--var', 'COT_SOURCE:http://127.0.0.1:' + mock.address().port + '/cftc',
     '--var', 'DEEPSEEK_API_KEY:sk-test-deepseek', '--var', 'DEEPSEEK_URL:http://127.0.0.1:' + mock.address().port + '/deepseek',
-    '--var', 'INDEXNOW_URL:http://127.0.0.1:' + mock.address().port + '/indexnow'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    '--var', 'INDEXNOW_URL:http://127.0.0.1:' + mock.address().port + '/indexnow-busy,http://127.0.0.1:' + mock.address().port + '/indexnow'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let log = ''; dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   // the emails wrangler dev would have sent: it logs the .eml file of each one
   const emails = () => [...new Set([...log.matchAll(/(\/[^\s'"]+\.eml)/g)].map(m => m[1]))].filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
@@ -598,11 +599,11 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     ok('SEO: the landing page and Help carry structured data (the site and its owner; every Help question), and their one inline script still matches the CSP',
       ldHome && ldHome['@graph'][0]['@type'] === 'Organization' && ldHome['@graph'][0].url === 'https://xauusdterminal.com/' && ldHelp && ldHelp['@type'] === 'FAQPage' &&
       ldHelp.mainEntity.length === (hlp0.text.match(/<details>/g) || []).length && (hlp0.headers.get('content-security-policy') || '').split("'sha256-").length === 2, { home: ldHome, help: ldHelp && ldHelp.mainEntity.length });
-    ok('IndexNow: the cron runs sent the four public pages once, with the key and where it is served; the key file answers with the key',
-      indexNowSent.length === 1 && indexNowSent[0].host === 'xauusdterminal.com' && indexNowSent[0].key === Seo.INDEXNOW_KEY &&
+    ok('IndexNow: the cron runs sent the four public pages once (the first address refused, the next took them), with the key and where it is served; the key file answers with the key',
+      indexNowBusy === 1 && indexNowSent.length === 1 && indexNowSent[0].host === 'xauusdterminal.com' && indexNowSent[0].key === Seo.INDEXNOW_KEY &&
       indexNowSent[0].keyLocation === 'https://xauusdterminal.com/' + Seo.INDEXNOW_KEY + '.txt' &&
       indexNowSent[0].urlList.join() === ['/', '/demo', '/help', '/legal'].map(x => 'https://xauusdterminal.com' + x).join() &&
-      keyTxt.status === 200 && keyTxt.text === Seo.INDEXNOW_KEY && /text\/plain/.test(keyTxt.headers.get('content-type') || ''), { sent: indexNowSent, key: keyTxt.status });
+      keyTxt.status === 200 && keyTxt.text === Seo.INDEXNOW_KEY && /text\/plain/.test(keyTxt.headers.get('content-type') || ''), { sent: indexNowSent, busy: indexNowBusy, key: keyTxt.status });
     // ---- the sales dashboard, the new-admin alert, the price data watchdog ----
     const sd = (await get('/api/admin/sales', A)).json;
     ok('the sales dashboard counts the paid orders and their USDT, this month and in all, and the free trials (none paid yet); users cannot see it',

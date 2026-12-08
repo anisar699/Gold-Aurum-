@@ -215,7 +215,8 @@ async function page(env, request, url, file, metas, canon) {
 const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 // IndexNow (worker/seo.mjs): the public pages whose file changed since the last send are sent to the engines, on the
-// main host only (a copy without CANONICAL_HOST sends nothing). INDEXNOW_URL replaces the engines' address in a test.
+// main host only (a copy without CANONICAL_HOST sends nothing). INDEXNOW_URL (comma-separated) replaces the engines'
+// addresses in a test.
 async function indexNow(env, t) {
   if (!env.CANONICAL_HOST) return 'off';
   const base = Seo.origin(env.CANONICAL_HOST), hashes = {};
@@ -226,13 +227,18 @@ async function indexNow(env, t) {
   let saved = null; try { saved = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('indexnow').first('v')); } catch {}
   const plan = Seo.indexNowPlan(saved, hashes, t);
   if (!plan.send) return plan.waiting ? 'waiting' : 'up to date';
-  const r = await fetch(env.INDEXNOW_URL || Seo.INDEXNOW_API, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
-    body: JSON.stringify(Seo.indexNowBody(base, plan.send)), signal: AbortSignal.timeout(10000) });
-  const ok = r.status === 200 || r.status === 202;
+  const body = JSON.stringify(Seo.indexNowBody(base, plan.send)), answers = [];
+  let ok = false;
+  for (const api of env.INDEXNOW_URL ? env.INDEXNOW_URL.split(',') : Seo.INDEXNOW_APIS) {
+    let st = 0;
+    try { st = (await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body, signal: AbortSignal.timeout(10000) })).status; } catch {}
+    answers.push(new URL(api).host + ' ' + (st || 'no answer'));
+    if (st === 200 || st === 202) { ok = true; break; }
+  }
   // sent: remember these files; refused: keep the old ones and wait before trying again
   const next = ok ? { h: hashes, retry: 0 } : { h: (saved && saved.h) || {}, retry: t + Seo.INDEXNOW_RETRY };
   await env.DB.prepare(SETTINGS_SQL.put).bind('indexnow', JSON.stringify(next)).run();
-  return (ok ? 'sent ' : 'refused ' + r.status + ', retry later: ') + plan.send.join(' ');
+  return (ok ? 'sent (' : 'refused (') + answers.join(', ') + (ok ? '): ' : '), retry later: ') + plan.send.join(' ');
 }
 
 // ---------------------------------------------------------------- notifications ----------------------------

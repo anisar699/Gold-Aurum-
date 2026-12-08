@@ -47,7 +47,7 @@
 // Durable Object request; D1 reads about 16 rows per visit. Keep-alive pings on the socket are free.
 import { SYMBOL, TFS, STEP, KEEP, SQL, SNAP_N, parseRows, rowsToWrite, overlapFrom, closeOrphans, toBiquote, readQuery, mergeSnapshot, snapBehind, openCol } from './history.mjs';
 import * as A from './auth.mjs';
-import { pageHeaders, canonicalRedirect } from './security.mjs';
+import { pageHeaders, canonicalRedirect, sha256 } from './security.mjs';
 import { cleanSite, parseSite, publicSite, validEmail, SETTINGS_SQL } from './site.mjs';
 import * as Pay from './pay.mjs';
 import * as Ex from './export.mjs';
@@ -213,6 +213,27 @@ async function page(env, request, url, file, metas, canon) {
     { headers: { 'content-type': 'text/html; charset=utf-8', ...NO_STORE, ...p.headers } });
 }
 const attr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+// IndexNow (worker/seo.mjs): the public pages whose file changed since the last send are sent to the engines, on the
+// main host only (a copy without CANONICAL_HOST sends nothing). INDEXNOW_URL replaces the engines' address in a test.
+async function indexNow(env, t) {
+  if (!env.CANONICAL_HOST) return 'off';
+  const base = Seo.origin(env.CANONICAL_HOST), hashes = {};
+  for (const [p, file] of Object.entries(Seo.PAGE_FILES)) {
+    const r = await env.ASSETS.fetch(new Request(base + '/' + file));
+    if (r.ok) hashes[p] = await sha256(await r.text(), 'hex');
+  }
+  let saved = null; try { saved = JSON.parse(await env.DB.prepare(SETTINGS_SQL.get).bind('indexnow').first('v')); } catch {}
+  const plan = Seo.indexNowPlan(saved, hashes, t);
+  if (!plan.send) return plan.waiting ? 'waiting' : 'up to date';
+  const r = await fetch(env.INDEXNOW_URL || Seo.INDEXNOW_API, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(Seo.indexNowBody(base, plan.send)), signal: AbortSignal.timeout(10000) });
+  const ok = r.status === 200 || r.status === 202;
+  // sent: remember these files; refused: keep the old ones and wait before trying again
+  const next = ok ? { h: hashes, retry: 0 } : { h: (saved && saved.h) || {}, retry: t + Seo.INDEXNOW_RETRY };
+  await env.DB.prepare(SETTINGS_SQL.put).bind('indexnow', JSON.stringify(next)).run();
+  return (ok ? 'sent ' : 'refused ' + r.status + ', retry later: ') + plan.send.join(' ');
+}
 
 // ---------------------------------------------------------------- notifications ----------------------------
 // An email to the owner (NOTIFY_TO, a verified Email Routing address) through the send_email binding NOTIFY, from
@@ -1498,6 +1519,8 @@ async function sitePage(request, env, url, path, m) {
   // for search engines: the public pages, and where the sitemap is (site audit F10)
   if (path === '/sitemap.xml') return new Response(m === 'HEAD' ? null : Seo.sitemap(Seo.origin(env.CANONICAL_HOST, url)), { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   if (path === '/robots.txt') return new Response(m === 'HEAD' ? null : Seo.robots(Seo.origin(env.CANONICAL_HOST, url)), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+  // IndexNow: the engines read the key here to check that this site sent its list of changed pages (worker/seo.mjs)
+  if (path === '/' + Seo.INDEXNOW_KEY + '.txt') return new Response(m === 'HEAD' ? null : Seo.INDEXNOW_KEY, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' } });
   if (path === '/favicon.ico') return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
   return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
 }
@@ -1561,6 +1584,7 @@ export default {
         report.watchdog = w.tell ? 'tell ' + w.tell : w.state.down ? 'down' : 'ok';
         if (w.tell && await notify(env, W.notice(w, siteUrl(env)))) await env.DB.prepare(SETTINGS_SQL.put).bind('watchdog', JSON.stringify(w.state)).run();
       } catch (e) { report.watchdog = 'error: ' + (e && e.message); }
+      try { report.indexnow = await indexNow(env, now()); } catch (e) { report.indexnow = 'error: ' + (e && e.message); }
       console.log('history', JSON.stringify(report));
     })());
   }

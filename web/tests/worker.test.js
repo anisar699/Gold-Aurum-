@@ -533,6 +533,30 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(sm) &&
       locs.join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/demo,https://xauusdterminal.com/help,https://xauusdterminal.com/legal', locs);
     ok('F10: robots.txt keeps crawlers out of the API only and names the sitemap', Seo.robots(base) === 'User-agent: *\nDisallow: /api/\n\nSitemap: https://xauusdterminal.com/sitemap.xml\n', Seo.robots(base));
+    // structured data (JSON-LD) for search engines, added at build
+    const ld = Seo.ldScript(Seo.homeData(base, 'support@xauusdterminal.com')), ldj = JSON.parse(/^<script type="application\/ld\+json">([\s\S]*)<\/script>$/.exec(ld)[1]);
+    ok('SEO: the landing page\'s structured data names the site and who runs it, with full URLs on the main host',
+      ldj['@context'] === 'https://schema.org' && ldj['@graph'][0]['@type'] === 'Organization' && ldj['@graph'][0].url === 'https://xauusdterminal.com/' &&
+      ldj['@graph'][0].logo === 'https://xauusdterminal.com/icons/icon-512.png' && ldj['@graph'][0].email === 'support@xauusdterminal.com' &&
+      ldj['@graph'][1]['@type'] === 'WebSite' && ldj['@graph'][1].publisher['@id'] === 'https://xauusdterminal.com/#org', ldj);
+    const evil = Seo.ldScript({ name: 'a</script><script>alert(1)</script>' });
+    ok('SEO: no text in a JSON-LD block can close its tag', (evil.match(/<\/script>/g) || []).length === 1 && JSON.parse(evil.slice(evil.indexOf('>') + 1, -9)).name === 'a</script><script>alert(1)</script>', evil);
+    const helpSrc = fs.readFileSync(path.resolve(__dirname, '../help.html'), 'utf8'), faq = Seo.faqData(helpSrc), nQ = (helpSrc.match(/<details>/g) || []).length;
+    const q1 = faq.mainEntity.find(q => /forgot my password/.test(q.name)), qRef = faq.mainEntity.find(q => /Refer &/.test(q.name));
+    ok('SEO: Help\'s structured data has every question on the page with its answer as plain text (no tags, entities read)',
+      faq['@type'] === 'FAQPage' && nQ > 20 && faq.mainEntity.length === nQ && faq.mainEntity.every(q => q['@type'] === 'Question' && q.name && q.acceptedAnswer.text.length > 20 && !/[<>]|&[a-z]+;/.test(q.name + q.acceptedAnswer.text)) &&
+      q1 && /^Use Forgot your password\? on the sign-in page/.test(q1.acceptedAnswer.text) && qRef && qRef.name === 'How does Refer & Earn work?', faq.mainEntity.slice(0, 3));
+    ok('SEO: plain text keeps the words of block elements apart and reads numeric entities', Seo.plainText('<p>a</p><p>b&#39;s &#x2192; c</p><ul><li>x</li><li>y</li></ul>') === "a b's → c x y", Seo.plainText('<p>a</p><p>b&#39;s &#x2192; c</p><ul><li>x</li><li>y</li></ul>'));
+    // IndexNow: only the public pages whose file changed are sent; a refused send waits
+    const hs = { '/': 'h1', '/demo': 'd1', '/help': 'p1', '/legal': 'l1' }, T = 1_800_000_000;
+    const first = Seo.indexNowPlan(null, hs, T), same = Seo.indexNowPlan({ h: hs, retry: 0 }, hs, T), one = Seo.indexNowPlan({ h: { ...hs, '/help': 'p0' }, retry: 0 }, hs, T);
+    const wait1 = Seo.indexNowPlan({ h: {}, retry: T + 60 }, hs, T), after = Seo.indexNowPlan({ h: {}, retry: T - 1 }, hs, T);
+    ok('IndexNow: the first run sends every public page, an unchanged build nothing, a changed page only that page; after a refused send it waits, then tries again',
+      first.send.join() === '/,/demo,/help,/legal' && same.send === null && !same.waiting && one.send.join() === '/help' && wait1.send === null && wait1.waiting && after.send.length === 4, { first, same, one, wait1, after });
+    const body = Seo.indexNowBody(base, ['/', '/help']);
+    ok('IndexNow: the request names the main host, the key, where the key is served, and full URLs',
+      body.host === 'xauusdterminal.com' && body.key === Seo.INDEXNOW_KEY && /^[0-9a-f]{32}$/.test(Seo.INDEXNOW_KEY) && body.keyLocation === 'https://xauusdterminal.com/' + Seo.INDEXNOW_KEY + '.txt' &&
+      body.urlList.join() === 'https://xauusdterminal.com/,https://xauusdterminal.com/help' && Object.keys(Seo.PAGE_FILES).join() === Seo.PUBLIC_PAGES.join(), body);
   }
 
   // ---- USDT payments (worker/pay.mjs) ----

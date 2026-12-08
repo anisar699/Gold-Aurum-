@@ -17,12 +17,19 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIB, inlineScripts, pageHeaders } from '../../worker/security.mjs';
 import { writeEngine } from './gen_engine.mjs';
+import { ldScript, homeData, faqData } from '../../worker/seo.mjs';
+import { SUPPORT_EMAIL } from '../../worker/site.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
 const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html', 'help.html': 'help.html', 'legal.html': 'legal.html', 'refer.html': 'refer.html' };
 const NO_SCRIPT = ['offline.html', 'legal.html'];   // plain pages: no inline script
 const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img'];
+// the site's main address (wrangler.jsonc: CANONICAL_HOST), for the structured data's full URLs
+const conf = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'));
+const BASE = 'https://' + conf.vars.CANONICAL_HOST;
+// what search engines read about a page (worker/seo.mjs): the landing page names the site, Help lists its questions
+const LD = { 'home.html': () => homeData(BASE, SUPPORT_EMAIL), 'help.html': src => faqData(src) };
 
 // the chart's inline script is minified (names mangled, comments and spaces removed) so trial and demo visitors cannot
 // read or copy it easily. Only the chart pages; the CSP hash is worked out from the minified page. Needs terser (the
@@ -55,6 +62,11 @@ for (const [name, srcName] of Object.entries(PAGES)) {
   if (name === 'app.html' && !src.includes('<script src="' + LIB + '"')) throw new Error('the chart library URL changed: update LIB in worker/security.mjs');
   if (!src.includes('<head>')) throw new Error(srcName + ': the Worker adds its data to <head>, which is missing');
   if (MINIFY.has(name)) src = await minifyPage(src, name);
+  if (LD[name]) {
+    const data = LD[name](src);
+    if (!data || !src.includes('</head>')) throw new Error(srcName + ': no structured data, or no </head> to put it in');
+    src = src.replace('</head>', () => ldScript(data) + '\n</head>');
+  }
   writeFileSync(join(out, name), src);
   const h = await pageHeaders(src);
   rules.push('/' + name, ...Object.entries(h).map(([k, v]) => '  ' + k + ': ' + v), '');

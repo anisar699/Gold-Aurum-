@@ -28,3 +28,58 @@ export function sitemap(base) {
 export function robots(base) {
   return 'User-agent: *\nDisallow: /api/\n\nSitemap: ' + base + '/sitemap.xml\n';
 }
+
+// ---------------------------------------------------------------- structured data ----------------------------
+// What the page is, in the shape search engines read (schema.org JSON-LD), added at build (web/tools/build_site.mjs):
+// the landing page names the site and who runs it; Help lists its questions and answers, taken from its own
+// <details> so the two never differ. A JSON-LD block is data, not a script: the browser never runs it, so the CSP's
+// one-hash-per-page rule (worker/security.mjs counts only plain <script>) is not touched.
+export const SITE_NAME = 'XAUUSD Terminal';
+
+// a JSON-LD block; "<" is escaped so no text in it can close the tag
+export const ldScript = data => '<script type="application/ld+json">' + JSON.stringify(data).replace(/</g, '\\u003c') + '</script>';
+
+export function homeData(base, email) {
+  return { '@context': 'https://schema.org', '@graph': [
+    { '@type': 'Organization', '@id': base + '/#org', name: SITE_NAME, url: base + '/', logo: base + '/icons/icon-512.png', ...(email ? { email } : {}) },
+    { '@type': 'WebSite', '@id': base + '/#website', name: SITE_NAME, url: base + '/', inLanguage: 'en', publisher: { '@id': base + '/#org' } }] };
+}
+
+// page text without its tags, entities read and spaces collapsed
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+export const plainText = html => String(html).replace(/<\/(p|li|div|h\d)>|<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')
+  .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()] ?? m)
+  .replace(/\s+/g, ' ').trim();
+
+// Help's questions: each <details><summary>question</summary><div class="a">answer</div></details>
+export function faqData(html) {
+  const qs = [...String(html).matchAll(/<details><summary>([\s\S]*?)<\/summary><div class="a">([\s\S]*?)<\/div><\/details>/g)]
+    .map(m => ({ '@type': 'Question', name: plainText(m[1]), acceptedAnswer: { '@type': 'Answer', text: plainText(m[2]) } }))
+    .filter(q => q.name && q.acceptedAnswer.text);
+  return qs.length ? { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: qs } : null;
+}
+
+// ---------------------------------------------------------------- IndexNow ----------------------------
+// Bing, Yandex and the other IndexNow engines are told when a public page changes, instead of waiting for their
+// crawler (Google does not take part; it reads the sitemap). The key is public by design: it is served at
+// /<key>.txt, which is how the engines check the site sent the list. The Worker's quarter-hourly run compares each
+// public page's file with what it last sent (D1 settings "indexnow") and sends only the pages that changed, so a
+// deploy is announced once; a refused send waits INDEXNOW_RETRY before it is tried again.
+export const INDEXNOW_KEY = '5689609db7320677691f15cb59c554ee';
+export const INDEXNOW_API = 'https://api.indexnow.org/indexnow';
+export const INDEXNOW_RETRY = 6 * 3600;
+// each public page's file among the static assets
+export const PAGE_FILES = { '/': 'home.html', '/demo': 'demo.html', '/help': 'help.html', '/legal': 'legal.html' };
+
+// what to do now: saved = { h: { path: hash }, retry: unix time or 0 } from the last run, hashes = this build's
+export function indexNowPlan(saved, hashes, t) {
+  const h = saved && typeof saved.h === 'object' && saved.h ? saved.h : {};
+  const changed = PUBLIC_PAGES.filter(p => hashes[p] && hashes[p] !== h[p]);
+  if (!changed.length) return { send: null };
+  if (saved && saved.retry > t) return { send: null, waiting: true };
+  return { send: changed };
+}
+
+export function indexNowBody(base, paths) {
+  return { host: new URL(base).host, key: INDEXNOW_KEY, keyLocation: base + '/' + INDEXNOW_KEY + '.txt', urlList: paths.map(p => base + p) };
+}

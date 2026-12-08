@@ -172,7 +172,7 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       /<meta name="aurum-site"/.test(home.text) && /script-src 'sha256-/.test(home.headers.get('content-security-policy') || ''), home.status);
     const pub = {};
     for (const [u, type] of [['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', ''], ['/icons/icon-192.png', 'image/png'],
-      ['/img/chart-desktop.jpg', 'image/jpeg'], ['/fonts/barlow-condensed-700-v13.woff2', 'font/woff2'], ['/offline.html', 'text/html']]) { const r = await fetch(base + u); pub[u] = r.status + ' ' + (r.headers.get('content-type') || ''); await r.arrayBuffer(); if (!(r.status === 200 && (r.headers.get('content-type') || '').startsWith(type))) pub.bad = true; }
+      ['/img/chart-desktop.jpg', 'image/jpeg'], ['/img/chart-desktop.webp', 'image/webp'], ['/img/chart-phone.webp', 'image/webp'], ['/fonts/barlow-condensed-700-v13.woff2', 'font/woff2'], ['/offline.html', 'text/html']]) { const r = await fetch(base + u); pub[u] = r.status + ' ' + (r.headers.get('content-type') || ''); await r.arrayBuffer(); if (!(r.status === 200 && (r.headers.get('content-type') || '').startsWith(type))) pub.bad = true; }
     ok('the installable app\'s files are public, with the right types', !pub.bad && /javascript/.test(pub['/sw.js']), pub);
     const fontRes = await fetch(base + '/fonts/barlow-condensed-700-v13.woff2'), fontBytes = Buffer.from(await fontRes.arrayBuffer());
     ok('the landing page\'s heading font is served straight from the assets as a woff2, cached for a year, no sniffing', fontRes.status === 200 && fontBytes.slice(0, 4).toString() === 'wOF2' &&
@@ -652,6 +652,23 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       allPages.every(p => lt.text.includes('](https://xauusdterminal.com' + p + ')')) && lt.headers.get('x-robots-tag') === 'noindex' && st0.headers.get('x-robots-tag') === 'noindex' &&
       !rb0.headers.get('x-robots-tag') && !hm0.headers.get('x-robots-tag') && !mth.headers.get('x-robots-tag') && /^User-agent: \*\nAllow: \/api\/public\/\nDisallow: \/api\/\n/.test(rb0.text),
       { llms: lt.status, type: lt.headers.get('content-type'), robots: rb0.text, tags: [lt.headers.get('x-robots-tag'), st0.headers.get('x-robots-tag')] });
+    // visitor review 2026-12-08: the support address is in the HTML the Worker sends (no script needed), an unknown address gets a branded
+    // 404 page for a browser and the plain text for anything else, and the WebP pictures are served with a long cache
+    const webp = await fetch(base + '/img/chart-desktop.webp'), webpBytes = Buffer.from(await webp.arrayBuffer());
+    const nfB = await get('/no-such-page', undefined, { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } }), nfP = await get('/no-such-page'), nfJ = await get('/api/no-such-call'), nfF = await get('/notfound.html', undefined, { headers: { accept: 'text/html' } });
+    ok('the landing page HTML carries the support address as a link in the footer and the contact answer (no script needed), the FAQ replies promise 12 hours and name the trial fields',
+      /<span id="footMail"> · <a href="mailto:help@example\.com">help@example\.com<\/a><\/span>/.test(hm0.text) && /<span id="faqMail"> at <a href="mailto:help@example\.com">help@example\.com<\/a><\/span>/.test(hm0.text) &&
+      /We usually reply within 12 hours/.test(hm0.text) && /username and password, give your email and pass a short security check/.test(hm0.text), hm0.text.match(/<span id="(foot|faq)Mail">.{0,90}/g));
+    ok('the WebP pictures come straight from the assets as image/webp, cached for a day like the other pictures, and the landing page names them (the JPG stays as the fallback)',
+      webp.status === 200 && webp.headers.get('content-type') === 'image/webp' && webpBytes.slice(0, 4).toString() === 'RIFF' && webpBytes.slice(8, 12).toString() === 'WEBP' &&
+      /max-age=86400/.test(webp.headers.get('cache-control') || '') && /<source type="image\/webp" srcset="\/img\/chart-desktop\.webp">/.test(hm0.text) && (await get('/img/nope.webp')).status === 404,
+      { status: webp.status, type: webp.headers.get('content-type'), cache: webp.headers.get('cache-control') });
+    ok('an unknown address: a browser gets the branded not-found page (status 404, noindex, no script, its own policy, not cached); anything else gets plain "Not found"; the API stays JSON; the built file is not a page of its own',
+      nfB.status === 404 && /^text\/html/.test(nfB.headers.get('content-type') || '') && /That page is <em>not here<\/em>/.test(nfB.text) && /<meta name="robots" content="noindex">/.test(nfB.text) && !/<script/i.test(nfB.text) &&
+      !/sha256-/.test(nfB.headers.get('content-security-policy') || '') && /default-src 'self'/.test(nfB.headers.get('content-security-policy') || '') && /no-store|no-cache|max-age=0/.test(nfB.headers.get('cache-control') || '') &&
+      nfP.status === 404 && /^text\/plain/.test(nfP.headers.get('content-type') || '') && nfP.text === 'Not found' &&
+      nfJ.json && !/not here/.test(nfJ.text) && nfF.status === 404 && /not here/.test(nfF.text),
+      { b: [nfB.status, nfB.headers.get('content-type'), nfB.headers.get('cache-control')], p: [nfP.status, nfP.text], j: [nfJ.status, nfJ.text.slice(0, 60)], f: nfF.status });
     ok('Learn: the landing page lists every guide; Help, the legal page and the guides link to /learn',
       Learn.ARTICLES.every(a => hm0.text.includes('href="/learn/' + a.slug + '"')) && /<section id="learn">/.test(hm0.text) && /href="\/learn"/.test(hlp0.text) && /href="\/learn"/.test(lgl.text) &&
       /href="\/learn\/gold-market-hours"/.test(hlp0.text));

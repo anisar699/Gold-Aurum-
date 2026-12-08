@@ -67,10 +67,11 @@ No new package, no new service, no new tracker, no database change, no Cloudflar
 | `web/tools/learn_pages.mjs` | Builds `DOCS` pages. The breadcrumb leaves out Learn for them. The list page's intro names the new topics. |
 | `web/tools/build_site.mjs` | Checks that the three price marks are in `home.html`. Adds the demo's hidden `h1`. |
 | `web/home.html` | The two new questions, the price mark, the footer link. The plans script clears the server-written cards before drawing. |
-| `web/help.html`, `web/legal.html`, `web/learn/layout.html` | Footer link to Methodology. The layout's table style can wrap long text (`.tbl.wrap`). |
+| `web/help.html`, `web/legal.html`, `web/learn/layout.html` | Footer link to Methodology. The layout's table style can wrap long text (`.tbl.fit`). |
 | `web/learn/methodology.html` and four guides (new) | The text. |
 | `web/tests/worker.test.js`, `worker.dev.js`, `browser/site.js` | Tests (see the handoff). |
 | `web/fonts/` (new), `wrangler.jsonc`, `worker/security.mjs`, `web/tools/build_site.mjs` | Follow-up for the desktop layout shift: the landing page's heading font (Barlow Condensed 700, SIL OFL 1.1) is self-hosted, preloaded and `font-display: optional`. `/fonts/*` is served straight from the assets with a one-year immutable cache. Details in `docs/SEO.md`. |
+| `web/home.html`, `web/img/*.webp`, `web/notfound.html` (new), `worker/index.mjs`, `worker/plans.mjs`, `web/learn/*` | Visitor review 2026-12-08 (see `docs/SEO.md`): hero phone picture hidden over the demo frame on a computer; WebP pictures; branded 404 page for browsers; support address written into the HTML; FAQ answers aligned; guide tables use `tbl fit` and tighten under 400 px. |
 | `docs/SEO.md`, `docs/ai-discovery/*` | Documentation. |
 
 ## 4. Crawler policy

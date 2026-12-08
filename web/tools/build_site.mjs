@@ -21,12 +21,12 @@ import { writeEngine } from './gen_engine.mjs';
 import { ldScript, homeData, faqData } from '../../worker/seo.mjs';
 import { SUPPORT_EMAIL } from '../../worker/site.mjs';
 import { buildLearn, homeCards } from './learn_pages.mjs';
-import { PLANS_MARK, SUB_MARK, PRICE_MARK } from '../../worker/plans.mjs';
+import { PLANS_MARK, SUB_MARK, PRICE_MARK, FOOT_MAIL_MARK, FAQ_MAIL_MARK } from '../../worker/plans.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
-const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html', 'help.html': 'help.html', 'legal.html': 'legal.html', 'refer.html': 'refer.html' };
-const NO_SCRIPT = ['offline.html', 'legal.html'];   // plain pages: no inline script
+const PAGES = { 'app.html': 'xau-live.html', 'home.html': 'home.html', 'pay.html': 'pay.html', 'login.html': 'login.html', 'admin.html': 'admin.html', 'offline.html': 'offline.html', 'trial.html': 'trial.html', 'help.html': 'help.html', 'legal.html': 'legal.html', 'refer.html': 'refer.html', 'notfound.html': 'notfound.html' };
+const NO_SCRIPT = ['offline.html', 'legal.html', 'notfound.html'];   // plain pages: no inline script
 const FILES = ['manifest.webmanifest', 'sw.js'], DIRS = ['icons', 'img', 'fonts'];
 // the site's main address (wrangler.jsonc: CANONICAL_HOST), for the structured data's full URLs
 const conf = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'));
@@ -67,7 +67,7 @@ for (const [name, srcName] of Object.entries(PAGES)) {
   // the landing page lists the Learn guides (web/tools/learn_pages.mjs)
   if (name === 'home.html') { if (!src.includes('<!--LEARN-->')) throw new Error('home.html: the <!--LEARN--> marker is missing'); src = src.replace('<!--LEARN-->', () => homeCards());
     // the places the Worker writes the plans and prices into (worker/plans.mjs)
-    for (const mark of [PLANS_MARK, SUB_MARK, PRICE_MARK]) if (!src.includes(mark)) throw new Error('home.html: the Worker\'s plans marker is missing: ' + mark.slice(0, 50)); }
+    for (const mark of [PLANS_MARK, SUB_MARK, PRICE_MARK, FOOT_MAIL_MARK, FAQ_MAIL_MARK]) if (!src.includes(mark)) throw new Error('home.html: the Worker\'s plans marker is missing: ' + mark.slice(0, 50)); }
   if (MINIFY.has(name)) src = await minifyPage(src, name);
   if (LD[name]) {
     const data = LD[name](src);

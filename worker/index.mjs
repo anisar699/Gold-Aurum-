@@ -1549,6 +1549,12 @@ async function sitePage(request, env, url, path, m) {
   if (path === '/llms.txt') return new Response(m === 'HEAD' ? null : Seo.llms(Seo.origin(env.CANONICAL_HOST, url), Plans.priceAnswer(publicSite(await siteSettings(env)))),
     { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   if (path === '/favicon.ico') return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
+  // an address the site does not have: a visitor's browser gets a page with the way back (web/notfound.html, status 404,
+  // noindex); anything else (a script, a crawler's probe) gets the plain line
+  if (/\btext\/html\b/.test(request.headers.get('accept') || '')) {
+    const r = await page(env, request, url, 'notfound.html');
+    return new Response(r.body, { status: 404, headers: r.headers });
+  }
   return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE } });
 }
 

@@ -29,6 +29,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
   other['/learn'] = 'learn.html';
   for (const f of guideFiles) other['/learn/' + f.slice(6, -5)] = f;
   other['/methodology'] = 'methodology.html';
+  other['/missing'] = 'notfound.html';   // the Worker answers an unknown address with this page, status 404
   // the Worker writes the plans and prices into the landing page's HTML (worker/plans.mjs); this server does the same
   const Plans = await import(path.resolve(__dirname, '../../../worker/plans.mjs'));
   const siteMeta = site => '<meta name="aurum-site" content="' + JSON.stringify(site).replace(/"/g, '&quot;') + '">';
@@ -47,6 +48,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
   };
   // the help page's status: by default no market or provider fields (an older Worker); tests set other answers
   let statusFor = t => ({ ok: true, now: t, last: t - 180 });
+  const imgGets = [];   // every /img/ file the browser asked for (the landing page's picture checks read this)
   const app = http.createServer((q, r) => {
     const u = q.url.split('?')[0], pg = other[u] || (/^\/pay\/[A-Za-z0-9_-]{22}$/.test(u) ? 'pay.html' : undefined);
     if (u === '/api/public/status') { const t = Math.floor(Date.now() / 1000); r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(statusFor(t))); }
@@ -54,10 +56,11 @@ const frame = m => JSON.stringify(m) + '\x1e';
       r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(demoBody())); }
     if (/^\/api\//.test(q.url)) { r.statusCode = 401; r.setHeader('content-type', 'application/json'); return r.end('{"ok":false,"reason":"logged-out"}'); }
     if (files[u]) { r.setHeader('content-type', files[u][1]); return r.end(fs.readFileSync(path.join(out, files[u][0]))); }
-    if (/^\/img\/[a-z-]+\.jpg$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'image/jpeg'); return r.end(fs.readFileSync(path.join(out, u))); }
+    if (/^\/img\/[a-z-]+\.(jpg|webp)$/.test(u) && fs.existsSync(path.join(out, u))) { imgGets.push(u); r.setHeader('content-type', u.endsWith('.webp') ? 'image/webp' : 'image/jpeg'); return r.end(fs.readFileSync(path.join(out, u))); }
     if (/^\/fonts\/[a-z0-9-]+\.woff2$/.test(u) && fs.existsSync(path.join(out, u))) { r.setHeader('content-type', 'font/woff2'); r.setHeader('cache-control', 'public, max-age=31536000, immutable');
       return setTimeout(() => r.end(fs.readFileSync(path.join(out, u))), fontDelay); }
     Object.entries(pg ? blocks['/' + pg] : headers).forEach(([k, v]) => r.setHeader(k, v)); r.setHeader('content-type', 'text/html');
+    if (pg === 'notfound.html') r.statusCode = 404;
     let body = pg ? fs.readFileSync(path.join(out, pg), 'utf8') : html;
     // the Worker adds the support email to the sign-in page (here: when asked with ?sup=1)
     if (pg === 'login.html' && /[?&]sup=1/.test(q.url)) body = body.replace('<head>', '<head>\n<meta name="aurum-site" content="{&quot;support&quot;:&quot;help@example.com&quot;}">');
@@ -539,7 +542,21 @@ const frame = m => JSON.stringify(m) + '\x1e';
   ok('GEO: without JavaScript the landing page still shows the plan with its price and period, the "How much does it cost?" answer with the price, and the question "What is XAUUSD Terminal?"',
     hraw.scripts === 0 && hraw.cards.length === 1 && /Pro Plan/.test(hraw.cards[0]) && /\$10/.test(hraw.cards[0]) && /per month/.test(hraw.cards[0]) && /Pay 10 USDT/.test(hraw.cards[0]) &&
     hraw.faq.includes('How much does it cost?') && hraw.faq.includes('What is XAUUSD Terminal?') && /^Pro Plan: \$10 per month\./.test(hraw.price) && hraw.app.includes('Organization'), hraw);
+  // the support address is in the HTML the Worker sends (footer and "How do I contact you?"), so a reader with no script sees it
+  const hrawMail = await Hraw.p.evaluate(() => ({ foot: document.querySelector('#footMail a') && document.querySelector('#footMail a').getAttribute('href'),
+    faq: document.querySelector('#faqMail a') && document.querySelector('#faqMail a').getAttribute('href'), faqText: document.querySelector('#faqMail').parentElement.textContent.replace(/\s+/g, ' ').trim(),
+    access: [...document.querySelectorAll('#faq details')].map(d => d.textContent.replace(/\s+/g, ' ').trim()).find(t => /^How do I get access/.test(t)) || '' }));
+  ok('the support address is in the landing page\'s HTML with no script (footer and the contact answer), the contact answer promises a reply within 12 hours, and the access answer names the trial form\'s fields',
+    hrawMail.foot === 'mailto:help@example.com' && hrawMail.faq === 'mailto:help@example.com' && /By email at help@example\.com\. We usually reply within 12 hours\./.test(hrawMail.faqText) &&
+    /username and password, give your email and pass a short security check/.test(hrawMail.access), hrawMail);
   await Hraw.p.close();
+  // the same page with its script running writes the address once (no second link beside the one in the HTML)
+  {
+    const Hm2 = await open('home?mail=1'); await Hm2.p.waitForTimeout(300);
+    const one = await Hm2.p.evaluate(() => ({ foot: document.querySelectorAll('#footMail a').length, faq: document.querySelectorAll('#faqMail a').length }));
+    ok('with the script running, the support address shows once in the footer and once in the contact answer', one.foot === 1 && one.faq === 1, one);
+    await Hm2.p.close();
+  }
   // the demo has one heading for readers and search engines, hidden from view (the chart is the page)
   const demoH1 = fs.readFileSync(path.join(out, 'demo.html'), 'utf8').match(/<h1[^>]*>[^<]*<\/h1>/g) || [];
   ok('GEO: the demo has one h1 naming it, visually hidden', demoH1.length === 1 && /XAUUSD Terminal demo/.test(demoH1[0]) && /position:absolute;width:1px/.test(demoH1[0]), demoH1);
@@ -626,7 +643,8 @@ const frame = m => JSON.stringify(m) + '\x1e';
         const bar = document.querySelector('nav.top .wrap').getBoundingClientRect(), links = [...document.querySelectorAll('nav.top .right a')].map(a => a.getBoundingClientRect());
         return { sw: document.documentElement.scrollWidth, w: innerWidth, h1: document.querySelectorAll('h1').length, imgs: document.images.length,
           broken: [...document.images].filter(i => !i.complete || i.naturalWidth === 0).map(i => i.getAttribute('src')),
-          barOne: links.every(r => r.height < 30 && r.bottom <= bar.bottom), scripts: [...document.scripts].filter(x => x.type !== 'application/ld+json').length };
+          barOne: links.every(r => r.height < 30 && r.bottom <= bar.bottom), scripts: [...document.scripts].filter(x => x.type !== 'application/ld+json').length,
+          tblScroll: [...document.querySelectorAll('.tbl')].filter(t => t.scrollWidth > t.clientWidth + 1).length, tbls: document.querySelectorAll('.tbl').length };
       }) });
       await ctx.close();
     }
@@ -634,6 +652,20 @@ const frame = m => JSON.stringify(m) + '\x1e';
       res.length === guideFiles.length + 2 && guideFiles.length >= 10 && blocks['/learn.html'] && !/sha256-/.test(blocks['/learn.html']['Content-Security-Policy']) &&
       res.every(r => r.log.violations.length === 0 && r.log.errors.length === 0 && r.broken.length === 0 && (r.rel !== 'learn' || r.imgs === guideFiles.length) && r.h1 === 1 && r.scripts === 0 && r.sw <= r.w && r.barOne),
       res.filter(r => !(r.log.violations.length === 0 && r.log.errors.length === 0 && r.broken.length === 0 && (r.rel !== 'learn' || r.imgs === guideFiles.length) && r.h1 === 1 && r.scripts === 0 && r.sw <= r.w && r.barOne)));
+    ok('Learn: no table in any guide scrolls sideways on a 390 px phone (the text wraps), and the guides do have tables',
+      res.every(r => r.tblScroll === 0) && res.reduce((n, r) => n + r.tbls, 0) >= 8, res.map(r => r.rel + ':' + r.tbls + '/' + r.tblScroll));
+    // and on a 360 px phone, for the guides whose tables were widest
+    {
+      const wide = [];
+      for (const rel of ['learn/gold-market-hours', 'learn/multi-timeframe-analysis', 'methodology']) {
+        const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true }), p = await ctx.newPage();
+        await p.route(/fonts\.(googleapis|gstatic)\.com|cloudflareinsights/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+        await p.goto(url + rel, { waitUntil: 'load' });
+        wide.push({ rel, ...await p.evaluate(() => ({ tbls: document.querySelectorAll('.tbl').length, scroll: [...document.querySelectorAll('.tbl')].filter(t => t.scrollWidth > t.clientWidth + 1).length, sw: document.documentElement.scrollWidth, w: innerWidth })) });
+        await ctx.close();
+      }
+      ok('Learn: the widest tables (market hours, timeframes, methodology) also fit a 360 px phone without scrolling', wide.every(x => x.tbls > 0 && x.scroll === 0 && x.sw <= x.w), wide);
+    }
     const H = await open('home');
     const lh = await H.p.evaluate(() => { const s = document.getElementById('learn'), faq = document.getElementById('faq');
       return { cards: s ? s.querySelectorAll('a.card[href^="/learn/"]').length : 0, all: !!(s && s.querySelector('a[href="/learn"]')), beforeFaq: !!(s && faq && (s.compareDocumentPosition(faq) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -641,6 +673,78 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('Learn: the landing page has a guides section before the questions, a card per guide and a link to all of them; the footer links Learn',
       lh.cards === guideFiles.length && lh.all && lh.beforeFaq && lh.foot && H.log.violations.length === 0 && H.log.errors.length === 0, { lh, log: H.log });
     await H.p.close();
+  }
+  // the landing page's hero picture (visitor review 2026-12-08): on a computer the live demo fills the frame and nothing
+  // covers it (the phone picture is not shown, so not downloaded either); on a phone the poster keeps the phone picture;
+  // pictures come as WebP (the JPG stays only as the fallback and the share image)
+  {
+    const probe = async (opts, wait) => {
+      imgGets.length = 0;
+      const ctx = await browser.newContext(opts), p = await ctx.newPage(), log = { violations: [], errors: [] };
+      p.on('pageerror', e => log.errors.push(e.message));
+      p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+      await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+      await p.route(/fonts\.(googleapis|gstatic)\.com|cloudflareinsights/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+      await p.route(/biquote\.io\/api\//, r => { const k = KEYS[new URL(r.request().url()).searchParams.get('interval')]; return r.fulfill({ json: k ? { bars: snapshot.candles[k] } : snapshot.quote, headers: { 'Access-Control-Allow-Origin': '*' } }); });
+      await p.routeWebSocket(/biquote\.io/, ws => ws.onMessage(m => { const o = JSON.parse(String(m).slice(0, -1)); if (o.protocol) ws.send(frame({})); }));
+      await p.goto(url + 'home');
+      await p.evaluate(() => document.getElementById('demoEmbed').scrollIntoView());
+      const r = await wait(p);
+      await ctx.close();
+      return { ...r, gets: imgGets.slice(), log };
+    };
+    // a computer (mouse): the frame, no phone picture over it
+    const desk = await probe({ viewport: { width: 1366, height: 800 } }, async p => {
+      await p.waitForSelector('#demoEmbed iframe', { timeout: 8000 }).catch(() => {});
+      await p.waitForTimeout(400);
+      return p.evaluate(() => {
+        const ph = document.querySelector('.shot .phone'), f = document.querySelector('#demoEmbed iframe'), fr = f && f.getBoundingClientRect();
+        const at = fr ? document.elementFromPoint(fr.right - 24, fr.bottom - 24) : null;   // where the phone picture used to sit
+        return { phone: getComputedStyle(ph).display, frame: !!f, corner: at === f, w: fr && Math.round(fr.width) };
+      });
+    });
+    ok('landing hero (computer): the live demo frame is shown and nothing covers its corner (the phone picture is hidden and not downloaded); the poster came as WebP, never as the JPG',
+      desk.phone === 'none' && desk.frame && desk.corner && desk.gets.includes('/img/chart-desktop.webp') && !desk.gets.some(g => /chart-phone|\.jpg$/.test(g)) &&
+      desk.log.violations.length === 0 && desk.log.errors.length === 0, desk);
+    // a phone (touch): no frame; the poster with the phone picture over its corner, both WebP
+    const ph = await probe({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, async p => {
+      await p.evaluate(() => { const i = document.querySelector('.shot .phone img'); i.loading = 'eager'; document.querySelector('.shot .phone').scrollIntoView(); });
+      await p.waitForFunction(() => { const i = document.querySelector('.shot .phone img'); return i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 }).catch(() => {});
+      return p.evaluate(() => {
+        const ph = document.querySelector('.shot .phone'), r = ph.getBoundingClientRect(), imgs = [...document.querySelectorAll('.shot img')];
+        return { phone: getComputedStyle(ph).display, shown: r.width > 60 && r.height > 100, frame: !!document.querySelector('#demoEmbed iframe'), link: document.getElementById('demoEmbed').getAttribute('href'),
+          srcs: imgs.map(i => i.currentSrc.replace(/^https?:\/\/[^/]+/, '')), sw: document.documentElement.scrollWidth, w: innerWidth };
+      });
+    });
+    ok('landing hero (phone): no frame, the poster links to /demo and keeps the phone picture; both pictures are WebP; the page does not scroll sideways',
+      ph.phone === 'block' && ph.shown && !ph.frame && ph.link === '/demo' && ph.srcs.length === 2 && ph.srcs.every(x => /\.webp$/.test(x)) && ph.sw <= ph.w &&
+      ph.log.violations.length === 0 && ph.log.errors.length === 0, ph);
+    // the pictures: each has a JPG fallback of the same name and a WebP that is smaller (the point of the change)
+    const pics = fs.readdirSync(path.join(out, 'img')).filter(f => /^chart-.*\.webp$/.test(f));
+    ok('every WebP picture has a JPG of the same name, is smaller, and the landing page names both', pics.length === 4 && pics.every(f => { const j = f.replace(/\.webp$/, '.jpg'), hm = fs.readFileSync(path.join(out, 'home.html'), 'utf8');
+      return fs.existsSync(path.join(out, 'img', j)) && fs.statSync(path.join(out, 'img', f)).size < fs.statSync(path.join(out, 'img', j)).size && hm.includes('/img/' + f) && hm.includes('/img/' + j); }), pics);
+  }
+  // an unknown address: the not-found page (status 404, no script, its own policy), with a way back, and it fits a phone
+  {
+    const res = [];
+    for (const [name, opts] of [['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ['computer', { viewport: { width: 1280, height: 760 } }]]) {
+      const ctx = await browser.newContext(opts), p = await ctx.newPage(), log = { violations: [], errors: [] };
+      p.on('pageerror', e => log.errors.push(e.message));
+      p.on('console', m => { const t = m.text(); if (t.startsWith('CSP ')) log.violations.push(t); });
+      await p.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.log('CSP ' + e.violatedDirective + ' ' + (e.blockedURI || 'inline'))));
+      await p.route(/fonts\.(googleapis|gstatic)\.com|cloudflareinsights/, r => r.fulfill({ body: '', contentType: 'text/css' }));
+      const resp = await p.goto(url + 'missing', { waitUntil: 'load' });
+      res.push({ name, status: resp.status(), log, ...await p.evaluate(() => {
+        const vis = sel => { const a = document.querySelector(sel); if (!a) return false; const r = a.getBoundingClientRect(); return r.width > 40 && r.height > 20 && r.right <= innerWidth; };
+        return { h1: document.querySelector('h1').innerText.replace(/\s+/g, ' '), robots: (document.querySelector('meta[name=robots]') || {}).content, scripts: document.scripts.length,
+          back: ['a[href="/"]', 'a[href="/demo"]', 'a[href="/learn"]', 'a[href="/help"]'].map(vis), sw: document.documentElement.scrollWidth, w: innerWidth, title: document.title };
+      }) });
+      await ctx.close();
+    }
+    ok('the not-found page: status 404, one clear heading, noindex, no script, a visible way to the home page, demo, guides and help, nothing blocked, and it fits a phone',
+      res.every(r => r.status === 404 && /not here/i.test(r.h1) && r.robots === 'noindex' && r.scripts === 0 && r.back.every(Boolean) && r.sw <= r.w && r.log.violations.length === 0 && r.log.errors.length === 0) &&
+      blocks['/notfound.html'] && !/script-src[^;]*'sha256/.test(blocks['/notfound.html']['Content-Security-Policy'] || ''), res);
   }
   // colour contrast (site audit F7): axe finds no text under 4.5:1 on a phone, on the landing page, Help, the legal page,
   // the sign-in and trial forms (a password typed, so their Show controls are there), the checkout with its plans, and

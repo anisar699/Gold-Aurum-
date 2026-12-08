@@ -84,6 +84,7 @@ h1 em { font-style: normal; color: var(--gold); }
 .ticks li::before { content: "✓"; color: var(--gold); margin-right: 8px; font-weight: 700; }
 .shot { position: relative; margin: 48px auto 0; max-width: 1080px; }
 .shot .frame { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 120px -40px rgba(0,0,0,.9), 0 0 0 1px rgba(212,175,55,.06); background: #0d0c0a; }
+.shot picture, .gallery picture { display: block; }
 .shot img { display: block; width: 100%; height: auto; }
 .demo-embed { position: relative; display: block; }
 .demo-embed iframe { display: block; width: 100%; aspect-ratio: 1440 / 900; border: 0; background: var(--frame); }
@@ -91,6 +92,7 @@ h1 em { font-style: normal; color: var(--gold); }
 .demo-embed:hover .demo-badge { background: rgba(9,8,7,.9); }
 .demo-badge .bn { display: none; }
 .shot .phone { position: absolute; right: -18px; bottom: -36px; width: 22%; min-width: 130px; border-radius: 22px; border: 6px solid #1b1915; overflow: hidden; box-shadow: 0 30px 80px -20px rgba(0,0,0,.9); }
+@media (min-width: 900px) and (pointer: fine) { .shot .phone { display: none; } }
 section { padding: 72px 0; }
 h2 { font: 700 clamp(30px, 4vw, 44px)/1.08 var(--font-display); letter-spacing: .02em; margin: 0 0 12px; }
 .sub { color: var(--sub); margin: 0 0 36px; max-width: 640px; }
@@ -204,10 +206,10 @@ footer .wrap { display: grid; gap: 10px; }
     </ul>
     <div class="shot" data-demo-embed>
       <a class="frame demo-embed" id="demoEmbed" href="/demo" aria-label="Preview the Terminal: the full chart on recorded candles, no sign-up">
-        <img src="/img/chart-desktop.jpg" width="1440" height="900" alt="The XAUUSD Terminal chart: gold candles with support and resistance zones, structure marks and the technical score panel">
+        <picture><source type="image/webp" srcset="/img/chart-desktop.webp"><img src="/img/chart-desktop.jpg" width="1440" height="900" fetchpriority="high" decoding="async" alt="The XAUUSD Terminal chart: gold candles with support and resistance zones, structure marks and the technical score panel"></picture>
         <span class="demo-badge"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="14" height="14"><path d="M8 5v14l11-7z"/></svg><span class="bw">Preview the Terminal · recorded candles</span><span class="bn">Recorded preview</span></span>
       </a>
-      <div class="phone"><img src="/img/chart-phone.jpg" width="780" height="1688" alt="The chart on a phone" style="display:block;width:100%;height:auto"></div>
+      <div class="phone"><picture><source type="image/webp" srcset="/img/chart-phone.webp"><img src="/img/chart-phone.jpg" width="780" height="1688" loading="lazy" decoding="async" alt="The chart on a phone" style="display:block;width:100%;height:auto"></picture></div>
     </div>
   </div>
 </header>
@@ -232,8 +234,8 @@ footer .wrap { display: grid; gap: 10px; }
     <h2>See it in action</h2>
     <p class="sub">Real screenshots of the live chart.</p>
     <div class="gallery">
-      <figure><img src="/img/chart-levels.jpg" width="1440" height="900" loading="lazy" alt="Key levels table with support and resistance for every timeframe"><figcaption>Key levels, ladder and support/resistance for every timeframe</figcaption></figure>
-      <figure><img src="/img/chart-liquidity.jpg" width="1440" height="900" loading="lazy" alt="Liquidity view with estimated buy-side and sell-side zones inferred from price"><figcaption>Liquidity: potential liquidity inferred from price action, and which levels were swept</figcaption></figure>
+      <figure><picture><source type="image/webp" srcset="/img/chart-levels.webp"><img src="/img/chart-levels.jpg" width="1440" height="900" loading="lazy" decoding="async" alt="Key levels table with support and resistance for every timeframe"></picture><figcaption>Key levels, ladder and support/resistance for every timeframe</figcaption></figure>
+      <figure><picture><source type="image/webp" srcset="/img/chart-liquidity.webp"><img src="/img/chart-liquidity.jpg" width="1440" height="900" loading="lazy" decoding="async" alt="Liquidity view with estimated buy-side and sell-side zones inferred from price"></picture><figcaption>Liquidity: potential liquidity inferred from price action, and which levels were swept</figcaption></figure>
     </div>
   </div>
 </section>
@@ -270,8 +272,8 @@ footer .wrap { display: grid; gap: 10px; }
     <h2>Questions</h2>
     <details><summary>What is XAUUSD Terminal?</summary><p>A web-based analysis terminal for spot gold (XAU/USD). It shows a live gold chart with support and resistance zones, market structure (BOS and CHoCH), order blocks, fair value gaps, estimated liquidity zones, a technical score across timeframes and rule-based setups, on a phone or a computer. It is an analysis tool: it places no trades and gives no financial advice. How each part is worked out is on the <a href="/methodology">methodology</a> page.</p></details>
     <details><summary>How much does it cost?</summary><p id="faqPrice">See Plans above for the current prices.</p></details>
-    <details><summary>How do I get access?</summary><p id="faqAccess">Start a free 1-day trial in a minute: choose a username and password, and the chart opens at once, no payment needed. To keep using it, pay with USDT under Plans and your account is ready in minutes (or extended, if you had a trial). Sign in on your phone or computer.</p></details>
-    <details><summary>How do I contact you?</summary><p>By email<span id="faqMail"></span>. We usually answer within a few hours.</p></details>
+    <details><summary>How do I get access?</summary><p id="faqAccess">Start a free 1-day trial in a minute: choose a username and password, give your email and pass a short security check, and the chart opens at once, no payment needed. To keep using it, pay with USDT under Plans and your account is ready in minutes (or extended, if you had a trial). Sign in on your phone or computer.</p></details>
+    <details><summary>How do I contact you?</summary><p>By email<span id="faqMail"></span>. We usually reply within 12 hours.</p></details>
     <details><summary>Can I try it before paying?</summary><p>Yes. <a href="/demo">Preview the Terminal</a> to use the full chart on recorded candles, no sign-up needed, or <a href="/trial">start a free 1-day trial</a> for live prices.</p></details>
     <details><summary>Can I use it on my phone?</summary><p>Yes. It works in any modern browser, and you can install it on your home screen like an app.</p></details>
     <details><summary>Can I use one account on two devices?</summary><p>One device at a time. Signing in on a new device signs the old one out automatically.</p></details>
@@ -305,6 +307,7 @@ footer .wrap { display: grid; gap: 10px; }
   if (site.support) {
     [['footMail', ' · '], ['faqMail', ' at ']].forEach(function (x) {
       var a = el('a', null, site.support); a.href = 'mailto:' + site.support;
+      $(x[0]).textContent = '';   // the Worker wrote the same address into the HTML; drawn again here, not twice
       $(x[0]).appendChild(document.createTextNode(x[1])); $(x[0]).appendChild(a);
     });
   }

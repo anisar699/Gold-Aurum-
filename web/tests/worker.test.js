@@ -646,10 +646,10 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       Plans.priceAnswer(site) === 'Monthly: $10 per month. Yearly: $90 per year. Lifetime: Ask us. Paid in USDT on TRC20 or BEP20. A free 1-day trial needs no payment.' &&
       Plans.priceAnswer({ plans: [], trial: true }) === 'Message us for current prices and offers. You can also start a free 1-day trial, no payment needed.' &&
       /Message us for current prices/.test(Plans.plansHtml({ plans: [] })), Plans.priceAnswer(site));
-    ok('GEO: the filled landing page has the cards, the USDT line and the price answer in place of the three marks, and nothing else changed',
+    ok('GEO: the filled landing page has the cards, the USDT line, the price answer and the support email in place of the marks, and nothing else changed',
       filled.includes('<div class="plans" id="plans">' + cardsH + '</div>') && filled.includes('Pay with USDT and your account is ready in minutes') &&
       filled.includes('<p id="faqPrice">Monthly: $10 per month.') && ![Plans.PLANS_MARK, Plans.PRICE_MARK].some(m => filled.includes(m)) &&
-      filled.replace('<div class="plans" id="plans">' + cardsH + '</div>', Plans.PLANS_MARK).replace(/<p class="sub" id="plansSub">[^<]*<\/p>/, Plans.SUB_MARK).replace(/<p id="faqPrice">[^<]*<\/p>/, Plans.PRICE_MARK) === home &&
+      filled.replace('<div class="plans" id="plans">' + cardsH + '</div>', Plans.PLANS_MARK).replace(/<p class="sub" id="plansSub">[^<]*<\/p>/, Plans.SUB_MARK).replace(/<p id="faqPrice">[^<]*<\/p>/, Plans.PRICE_MARK).replace(/<span id="footMail">.*?<\/a><\/span>/, Plans.FOOT_MAIL_MARK).replace(/<span id="faqMail">.*?<\/a><\/span>/, Plans.FAQ_MAIL_MARK) === home &&
       Plans.fillHome(home, { plans: [] }).includes('<div class="plans one" id="plans">') && Plans.fillHome(home, { plans: [] }).includes(Plans.SUB_MARK));
     ok('GEO: a plan\'s price for structured data is its USDT price, else a plain "$N" price, else none (never guessed)',
       Plans.planPrice({ usd: 10, price: '$12' }) === '10' && Plans.planPrice({ price: '$ 9.99' }) === '9.99' && Plans.planPrice({ price: '$10/month' }) === null &&
@@ -1623,6 +1623,46 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       /SIL OPEN FONT LICENSE/.test(fs.readFileSync(path.resolve(__dirname, '../fonts/OFL.txt'), 'utf8')) &&
       googleFonts && /family=Inter/.test(googleFonts[1]) && /family=JetBrains\+Mono/.test(googleFonts[1]) && !/Barlow/.test(googleFonts[1]) &&
       /font-src 'self' https:\/\/fonts\.gstatic\.com/.test(homePol) && /default-src 'self'/.test(homePol), { homePol, googleFonts: googleFonts && googleFonts[1], size: fontFile.length });
+  }
+
+  // ---- visitor review 2026-12-08: landing pictures, hero overlap, FAQ answers and the contact address, 404 page, guide tables ----
+  {
+    const read = f => fs.readFileSync(path.resolve(__dirname, '../' + f), 'utf8'), bin = f => fs.readFileSync(path.resolve(__dirname, '../' + f));
+    const Plans = await import(path.resolve(__dirname, '../../worker/plans.mjs'));
+    const homeSrc = read('home.html'), names = ['chart-desktop', 'chart-levels', 'chart-liquidity', 'chart-phone'];
+    const isWebp = b => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP';
+    const webpTotal = names.reduce((a, n) => a + bin('img/' + n + '.webp').length, 0), jpgTotal = names.reduce((a, n) => a + bin('img/' + n + '.jpg').length, 0);
+    const pic = n => homeSrc.includes('<picture><source type="image/webp" srcset="/img/' + n + '.webp"><img src="/img/' + n + '.jpg"');
+    const tag = n => (new RegExp('<img src="/img/' + n + '\\.jpg"[^>]*>').exec(homeSrc) || [''])[0];
+    ok('the landing page pictures are WebP with the JPG kept as the fallback (the preview image stays a JPG); about half the bytes; the hero picture is fetched first, the others late',
+      names.every(n => pic(n) && isWebp(bin('img/' + n + '.webp')) && bin('img/' + n + '.webp').length < bin('img/' + n + '.jpg').length) && webpTotal < 450000 && webpTotal < jpgTotal * 0.6 &&
+      /fetchpriority="high"/.test(tag('chart-desktop')) && !/loading="lazy"/.test(tag('chart-desktop')) && ['chart-phone', 'chart-levels', 'chart-liquidity'].every(n => /loading="lazy"/.test(tag(n))) &&
+      names.every(n => /width="\d+" height="\d+"/.test(tag(n))) && /<meta property="og:image" content="\/img\/chart-desktop\.jpg">/.test(homeSrc), { webpTotal, jpgTotal });
+    ok('the phone picture is not drawn where the live demo frame loads (wide screen, mouse): the CSS and the script use the same condition',
+      /@media \(min-width: 900px\) and \(pointer: fine\) \{ \.shot \.phone \{ display: none; \} \}/.test(homeSrc) && /matchMedia\('\(min-width: 900px\) and \(pointer: fine\)'\)/.test(homeSrc));
+    // the contact address is written into the HTML by the Worker (the footer and the contact answer), once, escaped
+    const withMail = Plans.fillHome(homeSrc, { plans: [], support: 'help@example.com' }), noMail = Plans.fillHome(homeSrc, { plans: [] }), odd = Plans.fillHome(homeSrc, { plans: [], support: 'a"<b>@x.co' });
+    ok('GEO: the support address is in the landing page HTML for a reader without JavaScript (footer and "How do I contact you?"), escaped; none when the admin set none; the page script writes it once',
+      withMail.includes('<span id="footMail"> · <a href="mailto:help@example.com">help@example.com</a></span>') && withMail.includes('<span id="faqMail"> at <a href="mailto:help@example.com">help@example.com</a></span>') &&
+      noMail.includes('<span id="footMail"></span>') && noMail.includes('<span id="faqMail"></span>') && !/a"<b>/.test(odd) && odd.includes('a&quot;&lt;b&gt;@x.co') &&
+      /\$\(x\[0\]\)\.textContent = '';/.test(homeSrc) && [Plans.FOOT_MAIL_MARK, Plans.FAQ_MAIL_MARK].every(m => homeSrc.split(m).length === 2));
+    // the landing questions agree with the pages they describe
+    const helpSrc = read('help.html'), faq = (src, q) => { const m = new RegExp('<summary>' + q + '</summary>(.*?)</details>', 's').exec(src); return m ? m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') : ''; };
+    ok('the landing answers agree with the trial form and Help: the trial asks for a username, password, email and a security check; replies come within 12 hours, as Help says',
+      /username and password, give your email and pass a short security check/.test(faq(homeSrc, 'How do I get access\\?')) && /within 12 hours/.test(faq(homeSrc, 'How do I contact you\\?')) && !/few hours/.test(faq(homeSrc, 'How do I contact you\\?')) &&
+      /reply within 12 hours/.test(helpSrc) && /id="email"[^>]*required/.test(read('trial.html')), { access: faq(homeSrc, 'How do I get access\\?'), contact: faq(homeSrc, 'How do I contact you\\?') });
+    // the page for an address the site does not have
+    const nf = read('notfound.html'), nfLinks = [...nf.matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+    const Sec = await import(path.resolve(__dirname, '../../worker/security.mjs')), nfPol = (await Sec.pageHeaders(nf, 'wss://x'))['Content-Security-Policy'];
+    ok('the not-found page: noindex, no script and nothing from other sites, a way back (home, demo, learn, help, trial) and its own CSP that allows no script',
+      /<meta name="robots" content="noindex">/.test(nf) && !/<script/i.test(nf) && !/https?:\/\/(?!xauusdterminal)/.test(nf.replace(/xmlns="[^"]*"/g, '')) &&
+      ['/', '/demo', '/learn', '/help', '/trial'].every(h => nfLinks.includes(h)) && /<h1>/.test(nf) && !/script-src 'sha256/.test(nfPol) && /default-src 'self'/.test(nfPol), { nfLinks, nfPol });
+    // guide tables wrap their text (a phone shows the whole table; the same rule as the CPI guide)
+    const guides = fs.readdirSync(path.resolve(__dirname, '../learn')).filter(f => /\.html$/.test(f) && f !== 'layout.html');
+    const tbls = guides.flatMap(f => [...read('learn/' + f).matchAll(/<div class="tbl([^"]*)"><table>/g)].map(m => f + ':' + m[1].trim()));
+    // (the class is "fit", not "wrap": "wrap" is the page container, with its own max-width and side padding, which a table must not get)
+    ok('every table in the guides wraps its text (class "tbl fit", never the container class "wrap"), and the layout tightens tables on phones',
+      tbls.length >= 10 && tbls.every(t => /:fit$/.test(t)) && /\.tbl\.fit th, \.tbl\.fit td \{ white-space: normal; \}/.test(read('learn/layout.html')) && !/\.tbl\.wrap/.test(read('learn/layout.html')) && /@media \(max-width: 560px\) \{ table \{ font-size: 13px; \}/.test(read('learn/layout.html')), tbls);
   }
   done();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -175,7 +175,7 @@ their page data (`aurum-site.validation`), and then:
   change, and every type shows Unvalidated until the backtest is run again and published;
 - each card shows **Validated** (with the holdout N and average R at $0.30) or **Unvalidated** for its type in its
   mode; the tag is a link to `/methodology#setups` (how setups are tested; new tab), as is "How setups are tested"
-  in the caption under the setups, so "Unvalidated" does not read as a dead end;
+  in the caption under the setups; the demo notice, the landing page's Setup analyzer card and Help's answer link there too, so "Unvalidated" does not read as a dead end;
 - a reader who has never chosen setup types gets the passing types switched on **only in the modes where they
   passed** (setting `'val'`; a type that passed Scalp stays off in Intraday). A reader's own choice is kept, and a
   ticked box runs the type in both modes;

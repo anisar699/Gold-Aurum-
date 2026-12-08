@@ -312,9 +312,9 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('the demo: a failed load shows "Demo unavailable" with a Retry; a timeframe change and going off/online stay in the demo with no request to the live feed or the account API; Retry renders the chart without reloading (audit C6)',
       down.status === 'Demo unavailable' && down.retry && down.note === 'Demo · recorded candles' && afterTf.retry && /could not load/.test(afterTf.text) && callsDown === 1 && demoCalls === 2 &&
       dv.canvases > 0 && forbidden.length === 0, { down, afterTf, callsDown, demoCalls, forbidden });
-    ok('the demo renders "Recorded" with the time its recording reaches and the zone, the newest close as its price, no bid, ask or spread (audit C5), and its links leave the frame (audit C8)',
+    ok('the demo renders "Recorded" with the time its recording reaches and the zone, the newest close as its price, no bid, ask or spread (audit C5), and its links leave the frame (audit C8: the trial and plans links go to the top window, the method link opens a new tab)',
       dv.status === 'Recorded' && /^recorded up to 28 Nov, 00:45 GMT\+5$/.test(dv.age) && dv.price === '3,654.06' && dv.bid === '—' && dv.ask === '—' && dv.spr === '—' &&
-      dv.tops.length >= 2 && dv.tops.every(x => /\|_top$/.test(x)) && dv.acctHidden && !dv.brief && D2log.violations.length === 0 && D2log.errors.length === 0, { dv, log: D2log });
+      dv.tops.length >= 2 && dv.tops.every(x => /\|(_top|_blank)$/.test(x)) && dv.tops.filter(x => /\|_top$/.test(x)).length >= 2 && dv.tops.filter(x => /\|_blank$/.test(x)).every(x => /^\/methodology#setups\|/.test(x)) && dv.acctHidden && !dv.brief && D2log.violations.length === 0 && D2log.errors.length === 0, { dv, log: D2log });
     ok('the banner: recorded candles, both years of the range, the zone, estimated liquidity, unvalidated setups; it follows a zone change (audit U1, U2)',
       /Demo · recorded candles, no sign-up/.test(dv.banner) && /21 Apr 2025 – 2[78] Nov 2026/.test(dv.banner) && /recorded up to 28 Nov, 00:45 GMT\+5/.test(dv.banner) &&
       /estimated liquidity zones/.test(dv.banner) && /unvalidated/.test(dv.banner) && /recorded up to 27 Nov, 19:45 UTC/.test(utc.banner) && /19:45 UTC$/.test(utc.age), { banner: dv.banner, utc });
@@ -385,6 +385,28 @@ const frame = m => JSON.stringify(m) + '\x1e';
     ok('demo on a 390 × 664 phone: the notice in its short form keeps the facts (a demo, recorded up to when, estimated zones, unvalidated setups) in two lines and the chart starts by 350 px, in both themes (it began near 471 px)',
       res.length === 2 && res[0].bg !== res[1].bg && res.every(r => /^Demo · recorded up to \d+ \w+, \d\d:\d\d \S+\. Liquidity zones are estimated; setups are unvalidated\. Start free trial/.test(r.banner) &&
         !/Price-derived/.test(r.banner) && r.bannerH <= 80 && r.chartTop <= 350 && r.sw <= 390), res);
+  }
+  // "unvalidated" is not a dead end: where a visitor meets it (the demo notice, the landing page's Setup analyzer card,
+  // Help's answer) it leads to how setups are tested; exactly one such link shows in the notice, in either form
+  {
+    const notice = [];
+    for (const [name, opts] of [['phone', { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }], ['computer', { viewport: { width: 1366, height: 800 } }]]) {
+      const ctx = await browser.newContext(opts), p = await ctx.newPage();
+      await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ path: lwPath, contentType: 'application/javascript' }));
+      await p.route(/fonts\.(googleapis|gstatic)\.com|biquote\.io/, r => r.abort());
+      await p.goto(url + 'demo');
+      await p.waitForFunction(() => document.getElementById('loading').hidden && !document.getElementById('banner').hidden, null, { timeout: 15000 }).catch(() => {});
+      notice.push({ name, ...await p.evaluate(() => { const l = [...document.querySelectorAll('#banner a[href="/methodology#setups"]')].filter(a => a.getClientRects().length);
+        return { n: l.length, text: l[0] && l[0].textContent, target: l[0] && l[0].target, rel: l[0] && l[0].rel, sw: document.documentElement.scrollWidth, iw: innerWidth }; }) });
+      await ctx.close();
+    }
+    const Hm = await open('home'), card = await Hm.p.evaluate(() => [...document.querySelectorAll('#features a[href="/methodology#setups"]')].map(a => a.textContent + '|' + a.closest('.card').querySelector('h3').textContent));
+    await Hm.p.close();
+    const Hp = await open('help'), faq = await Hp.p.evaluate(() => [...document.querySelectorAll('details')].filter(d => /Validated/.test(d.querySelector('summary').textContent)).map(d => [...d.querySelectorAll('a[href="/methodology#setups"]')].map(a => a.textContent).join()));
+    await Hp.p.close();
+    ok('"unvalidated" leads to how setups are tested: one link in the demo notice on a phone and on a computer (new tab, no opener), one in the landing page\'s Setup analyzer card, one in Help\'s Validated answer',
+      notice.every(n => n.n === 1 && n.text === 'unvalidated' && n.target === '_blank' && /noopener/.test(n.rel) && n.sw <= n.iw) && card.length === 1 && /^How setups are tested\|Setup analyzer$/.test(card[0]) && faq.length === 1 && faq[0] === 'Methodology',
+      { notice, card, faq });
   }
   // Turnstile fails (Cloudflare cannot confirm the browser): the checkout says why and what to do, with a retry
   async function tsFailPage(ctxOpts) {

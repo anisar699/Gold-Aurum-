@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
 const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
 (async () => {
-  const app = await serve('S,chart,candle,L,hits:function(){return lineHits},patPanel:function(){renderPatterns()}'), url = app.url;
+  const app = await serve('S,chart,candle,L,hits:function(){return lineHits},patPanel:function(){renderPatterns()},pcol:function(p){var c=patColor(p);return c===C.up?\'up\':c===C.down?\'down\':c===C.violet?\'violet\':c}'), url = app.url;
   const browser = await chromium.launch(), errors = [];
   async function page(w, h, touch) {
     const p = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch });
@@ -97,23 +97,30 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   await cq.locator('.opt[data-id="pat"]').click(); await cq.locator('.opt[data-id="tl"]').click(); await cq.waitForTimeout(400); await cq.keyboard.press('Escape'); await cq.mouse.move(5, 5); await cq.waitForTimeout(300);
   const pl = await cq.evaluate(() => { const A = review.S.A, bx = review.hits().boxes.filter(b => /^(pat|tl):/.test(b.key));
     return { on: !!review.S.on.pat && !!review.S.on.tl, view: document.getElementById('viewName').textContent, pat: A.pat.map(p => p.kind + '/' + p.state), tl: A.tl.map(t => t.kind + '/' + t.state + '/' + t.touches), keys: bx.map(b => b.key), texts: bx.map(b => b.text) }; });
-  ok('chart patterns: switching both on draws the 15m fixture\'s head and shoulders (forming) and its two trend lines; a label for the shape and one for the down line; the view reads Custom',
-    pl.on && pl.view === 'Custom' && pl.pat.join() === 'hs/forming' && pl.tl.join() === 'up/intact/2,down/intact/2' && pl.keys.includes('pat:hs:forming') && pl.keys.includes('tl:down:2:i') &&
-    pl.texts.includes('Head and shoulders · forming') && pl.texts.some(t => /^Down trend [\d,.]+ ×2$/.test(t)), pl);
-  const pLbl = await cq.evaluate(() => review.hits().boxes.filter(b => b.key === 'pat:hs:forming').map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))[0]), qb = await cq.locator('#chart').boundingBox();
+  ok('chart patterns: switching both on draws the 15m fixture\'s symmetrical triangle (forming) and its two trend lines; a label for the shape and one for the down line; the view reads Custom',
+    pl.on && pl.view === 'Custom' && pl.pat.join() === 'sym/forming' && pl.tl.join() === 'up/intact/2,down/intact/2' && pl.keys.includes('pat:sym:forming') && pl.keys.includes('tl:down:2:i') &&
+    pl.texts.includes('Symmetrical triangle · forming') && pl.texts.some(t => /^Down trend [\d,.]+ ×2$/.test(t)), pl);
+  const pLbl = await cq.evaluate(() => review.hits().boxes.filter(b => b.key === 'pat:sym:forming').map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))[0]), qb = await cq.locator('#chart').boundingBox();
   await cq.mouse.click(qb.x + pLbl.x, qb.y + pLbl.y); await cq.waitForTimeout(500);
   const pToast = await cq.evaluate(() => { const t = document.getElementById('toast'); return { shown: !t.hidden, explain: t.classList.contains('explain'), text: t.textContent }; });
   ok('chart patterns: a click on the shape\'s label says what it is, that it is still forming, how it breaks, and that it is not a forecast',
-    pToast.shown && pToast.explain && /Head and shoulders: three tops/.test(pToast.text) && /Still forming/.test(pToast.text) && /closes below the neckline/.test(pToast.text) && /not a forecast/.test(pToast.text), pToast);
+    pToast.shown && pToast.explain && /Symmetrical triangle: falling highs over rising lows/.test(pToast.text) && /Still forming/.test(pToast.text) && /closes a quarter of an ATR beyond a line/.test(pToast.text) && /not a forecast/.test(pToast.text), pToast);
+  const pc = await cq.evaluate(() => { const p = review.S.A.pat[0], c = o => review.pcol(Object.assign({}, p, o));
+    return { forming: c({}), up: c({ kind: 'asc', dir: 1 }), down: c({ kind: 'asc', dir: 1, brk: p.end + 1, brkDir: -1, state: 'broken' }), symUp: c({ brk: p.end + 1, brkDir: 1, state: 'broken' }) }; });
+  ok('chart patterns: a shape is coloured by the way it is read (violet for a symmetrical triangle) until it breaks, then by the way it broke (an ascending triangle that broke down is red)',
+    pc.forming === 'violet' && pc.up === 'up' && pc.down === 'down' && pc.symUp === 'up', pc);
   await cq.click('#tab-overview'); await cq.waitForTimeout(300);
-  const pp = await cq.evaluate(() => ({ hint: document.getElementById('patTf').textContent, text: document.getElementById('patL').innerText, rows: document.querySelectorAll('#patL li').length, vis: document.getElementById('patSec').getBoundingClientRect().height > 0 }));
-  ok('chart patterns: the Overview lists the same shape and lines in words (state, the line to watch, the height and where it would point, how far the last close is from each trend line), with or without the layers on',
-    pp.vis && pp.hint === '15m · closed candles' && pp.rows === 3 && /Head and shoulders\s+Forming/.test(pp.text) && /A close below [\d,.]+ breaks it; its height of [\d,.]+ would then point to about [\d,.]+\./.test(pp.text) &&
-    /Up trend line\s+Intact/.test(pp.text) && /Down trend line\s+Intact/.test(pp.text) && /the last close is [\d,.]+ (above|below) it/.test(pp.text), pp);
+  const pp = await cq.evaluate(() => ({ hint: document.getElementById('patTf').textContent, text: document.getElementById('patL').innerText, rows: document.querySelectorAll('#patL li').length, vis: document.getElementById('patSec').getBoundingClientRect().height > 0,
+    now: review.S.A.tl.map(t => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(t.p0 + t.slope * (review.S.A.B.length - 1 - t.i0))) }));
+  ok('chart patterns: the Overview lists the same shape and lines in words (state, the edges to watch, the height; each trend line\'s price on the newest candle and how far the price is from it), with or without the layers on',
+    pp.vis && pp.hint === '15m · closed candles' && pp.rows === 3 && /Symmetrical triangle\s+Forming/.test(pp.text) && /A close beyond either edge breaks it; the widest height is [\d,.]+\./.test(pp.text) &&
+    /Up trend line\s+Intact/.test(pp.text) && /Down trend line\s+Intact/.test(pp.text) && /Through two higher lows, 2 touches\. The line is at [\d,.]+ now; price is [\d,.]+ (above|below) it\./.test(pp.text) &&
+    pp.now.every(v => pp.text.includes('The line is at ' + v + ' now')), pp);
   await cq.keyboard.press('2'); await cq.waitForTimeout(500);
   const p5 = await cq.evaluate(() => ({ text: document.getElementById('patL').innerText, pat: review.S.A.pat.length, tl: review.S.A.tl.map(t => t.kind + '/' + t.state).join() }));
-  ok('chart patterns: on 5m the fixture has no shape (the rules are strict) but a broken up line and a broken down line, each with how long ago it broke',
-    p5.pat === 0 && p5.tl === 'up/broken,down/broken' && /Up trend line\s+Broke down/.test(p5.text) && /Down trend line\s+Broke up/.test(p5.text) && /Broke \d+ candles? ago/.test(p5.text) && !/Head and shoulders/.test(p5.text), p5);
+  ok('chart patterns: on 5m the fixture has no shape (the rules are strict); on each side an intact line and a newer one that broke, with when: candles ago, or on the last closed candle',
+    p5.pat === 0 && p5.tl === 'up/intact,up/broken,down/intact,down/broken' && /Up trend line\s+Intact/.test(p5.text) && /Up trend line\s+Broke down\s+Through two higher lows, 2 touches\. Broke 7 candles ago\./.test(p5.text) &&
+    /Down trend line\s+Intact/.test(p5.text) && /Down trend line\s+Broke up\s+Through two lower highs, 2 touches\. Broke on the last closed candle\./.test(p5.text) && !/0 candles ago|triangle/i.test(p5.text), p5);
   const pe = await cq.evaluate(() => { const A = review.S.A, keep = [A.pat, A.tl, A.nc], out = {};
     A.pat = []; A.tl = []; review.patPanel(); out.none = document.getElementById('patL').innerText;
     A.nc = 20; review.patPanel(); out.short = document.getElementById('patL').innerText;
@@ -125,7 +132,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const pq = await page(390, 844, true);
   await pq.locator('#layersBtn').tap(); await pq.locator('.opt[data-id="pat"]').scrollIntoViewIfNeeded(); await pq.locator('.opt[data-id="pat"]').tap(); await pq.locator('.opt[data-id="tl"]').tap(); await pq.keyboard.press('Escape'); await pq.waitForTimeout(400);
   const ph2 = await pq.evaluate(() => ({ texts: review.hits().boxes.filter(b => /^(pat|tl):/.test(b.key)).map(b => b.text), wide: document.documentElement.scrollWidth <= 390 }));
-  ok('chart patterns: on a phone the shape gets its short name ("H&S · forming") and the page does not scroll sideways', ph2.texts.includes('H&S · forming') && ph2.wide, ph2);
+  ok('chart patterns: on a phone the shape gets its short name ("Sym triangle · forming") and the page does not scroll sideways', ph2.texts.includes('Sym triangle · forming') && ph2.wide, ph2);
   await pq.close();
   // the View menu: the main views with a tick on the one in use, More views for the rest; arrow keys and Enter choose one
   await d.click('#viewBtn');

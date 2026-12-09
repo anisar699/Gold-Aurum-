@@ -7,80 +7,106 @@ them on from the Structure menu (Layers on a phone), and the view then reads Cus
 found in words whether or not the layers are on. The setup analyzer does not use them (`SA_RULES` is unchanged).
 
 The code is in `web/xau-live.html`: `chartPatterns(B, sw, atr, all)` and `trendLines(B, sw, atr, all)` (next to
-`regimeClass`), `patSide` (the mirror trick), `patAtr`, the constants `PAT_H`, `PAT_EQ`, `PAT_AGE`, `PAT_BRK`,
+`regimeClass`), `patSide` (the mirror trick), `patAtr`, `patLead` (a top follows a rise), `patRise` (a flag's drift),
+`patShare` and `patPick` (which shapes are shown), `patTri`, the constants `PAT_H`, `PAT_EQ`, `PAT_AGE`, `PAT_BRK`,
 `PAT_FLAG` and `PAT_NAME`; drawing in `drawBottom` (faint fills) and `drawTop` (lines, points, break arrow, target,
 labels); the tap text in `meaning()` (`PAT_TEXT`); the Overview section in `renderPatterns()`. The pure functions are
 loaded by name into the unit tests through `web/tests/audit/load.js`.
+
+The rules were revised on 9 Dec 2026 after two independent reviews; `AUDIT_RESPONSE_2026-12-09-patterns.md` lists each
+finding and what changed.
 
 ## How the shapes are found
 
 Input: the **closed** candles `Bc` of the timeframe on screen (`closedBars`, so a forming candle never moves a shape),
 the **confirmed** swings `sw` (the same ones structure uses: wing 4 on intraday, 3 on 1D) and the ATR 14 series. Every
-size is in ATR at the end of the shape. A shape is **forming** until a candle **closes** beyond its key line, then
-**broken** (`brk` is that candle). The rules for tops run on the prices as they are; for bottoms (inverse head and
-shoulders, double bottom, bear flag, descending triangle) the same code runs on negated prices (`patSide(B, sw, -1)`),
-so the two directions cannot drift apart.
+size is in ATR at the shape's last point; a flag's at the end of its pole, where the move is measured. A shape is
+**forming** until a candle **closes** beyond its key line, then **broken** (`brk` is that candle). The candle of the
+shape's last point counts: its close comes after its high or low. The rules for tops run on the prices as they are; for
+bottoms (inverse head and shoulders, double bottom, bear flag, descending triangle) the same code runs on negated
+prices (`patSide(B, sw, -1)`), so the two directions cannot drift apart.
 
-| Shape | Rule (all in ATR at the shape's end) | Key line | Target once broken |
+| Shape | Rule (all in ATR) | Key line | Target once broken |
 |---|---|---|---|
-| Double top / bottom | two swing highs (lows) 10 to 100 candles apart, within `PAT_EQ` = 0.5 ATR; height (their average to the trough) at least `PAT_H` = 2 ATR; dropped if a close goes 0.5 ATR past the tops first | the low of the dip (high of the rally) | neckline minus (plus) the height |
-| Head and shoulders / inverse | three swing highs (lows) in a row, 12 to 200 candles first to last, the head at least 0.5 ATR beyond both shoulders; neckline through the two troughs (may slope); head at least 2 ATR from the neckline; shoulders within 35% of that height of each other and each at least 25% of it from the neckline; dropped if a close passes the head first | the neckline | neckline at the break minus (plus) the head's height |
-| Ascending / descending triangle | last two swing highs and lows, 15 to 150 candles first to last; flat edge moves at most 0.5 ATR, the other at least 0.75 ATR; the lines start at least 2.5 ATR apart and end between 0.5 ATR and 65% of that; closes stay within 0.25 ATR of them | either edge | widest height from the broken edge |
-| Symmetrical triangle | falling highs and rising lows, each by at least 0.75 ATR; the same width rules | either edge | widest height from the broken edge |
-| Bull / bear flag | pole of at least 4 ATR (`2 * PAT_H`) within 20 candles, efficiency (net move / distance travelled) at least 0.7; pause of 6 to 30 candles with no new extreme (0.25 ATR), giving back at most `PAT_FLAG` = 40% of the pole, no taller than 40% of it, not drifting the pole's way; dropped if it gives back more than 40% first | the pause's far edge | pole height from that edge |
+| Double top / bottom | two swing highs (lows) 10 to 100 candles apart, not necessarily neighbours, within `PAT_EQ` = 0.5 ATR; a swing high between them only in the lower half of the pattern, no candle above the two; height (their average to the trough) at least `PAT_H` = 2 ATR; after a rise (`patLead`: no candle in the 2 × width candles before the first top went higher); dropped if a close goes 0.5 ATR past the tops first | the low of the dip (high of the rally) | neckline minus (plus) the height |
+| Head and shoulders / inverse | three swing highs (lows) in a row, 12 to 200 candles first to last (the width), the head at least 0.5 ATR beyond both shoulders, after a rise as above; neckline through the two troughs, which are within 35% of the head's height of each other; head at least 2 ATR from the neckline; shoulders within 35% of that height of each other and each at least 25% of it from the neckline; broken within its own width after the right shoulder; dropped if a close passes the head first, if that time runs out, or if a rising neckline reaches the right shoulder | the neckline | neckline at the break minus (plus) the head's height |
+| Ascending / descending triangle | two swing highs and two swing lows (both first points before both second points; any recent pairs), 15 to 150 candles first to last; the flat edge's two points at most 0.5 ATR apart, the other edge moving at least 0.75 ATR; each line from its own first point; at least 2.5 ATR apart where both have started (the height), between 0.5 ATR and 65% of that at the last point; closes stay within 0.25 ATR of the lines | either edge | the height from the broken edge |
+| Symmetrical triangle | falling highs and rising lows, each by at least 0.75 ATR; the same width rules | either edge | the height from the broken edge |
+| Bull / bear flag | pole: over at least 3 candles the closes rise at least 4 ATR (`2 * PAT_H`) from the last candle at the lowest low of the 20 candles before its top, efficiency (net move / distance travelled, closes) at least 0.7, no single candle (a gap included) more than half the move; pause of 6 to 30 candles with no new extreme (0.25 ATR), its lows (wicks) giving back at most `PAT_FLAG` = 40% of the pole, no taller than 40% of it, its first 6 closes not drifting the pole's way (least-squares rise at most 0.25 ATR); dropped if a low gives back more than 40% first | the pause's far edge | pole height from that edge |
 
-A triangle's **break** is the first close more than 0.25 ATR beyond either line after its last swing point, and it is
-reported whichever way it went: the names (ascending, descending) describe the shape, not a direction.
+A triangle's **break** is the first close more than 0.25 ATR beyond either line after its last swing point, while the
+lines are still at least 0.5 ATR apart (`lim`); a triangle that narrows past that unbroken is dropped, and the lines are
+drawn no further than where they meet. It is reported whichever way it went: the names (ascending, descending) describe
+the shape, not a direction.
 
-**Trend lines**: per side, through the last two higher lows (up) or lower highs (down), at least 8 candles and 0.5 ATR
-apart; of the last six such pairs the latest that no close pierced by more than 0.25 ATR before its second point.
-`touches` = swing points since the first within 0.3 ATR of the line. Broken by a close more than 0.25 ATR through it
-after the second point; kept 30 candles after the break (dotted, labelled "Up/Down trend broken"), then dropped.
+**Trend lines**: per side, every pair of swing lows (up) or highs (down) at most five swing points apart, at least 8
+candles and 0.5 ATR apart, with no swing point between them and no close before the second point more than 0.25 ATR
+through the line. Broken by a close more than 0.25 ATR through it after the second point. Shown: the intact line with
+the latest second point (more touches, then the later first point, on a tie), and the line that broke most recently if
+its second point is later than that one's. `touches` = swing points within 0.3 ATR of the line from its first point up
+to the break (a swing just before the break can still be confirmed in the 4 candles after it). An intact line is shown
+while its second point is at most 150 candles old; a broken one for 30 candles after a break that came by then (dotted,
+labelled "Up/Down trend broken"). `all = true` returns every candidate.
 
-**What is shown**: a shape ends `PAT_AGE` = 150 candles after its last point; a broken one `PAT_BRK` = 30 candles after
-its break. Two of one kind overlapping in time keep only the later; a shape lying 80% or more inside a longer one is
-dropped (a head and shoulders contains a triangle and a flag, an inverse one a flag); at most the three latest are
-returned (`all` returns every one, for tests and tooling). Fewer than 31 candles give nothing.
+**What is shown** (`patPick`): a forming shape until `PAT_AGE` = 150 candles after its last point; a broken one for
+`PAT_BRK` = 30 candles after its break, if the break came within 150 candles. Candidates are searched over that whole
+window, so a newer swing does not push out a shape still on show. Two readings of the same swings (the shorter 80% or
+more inside the other's span, two defining points within a candle of each other, each complete before the other broke)
+are listed once: the one that broke first (on the same candle, the one seen first), else the longer. Shapes made of
+different swings are all kept. Of two of one kind overlapping in time only the later stays; one that expired unbroken
+keeps that place (so an older one does not come back) and is then left out. So does a reading that lost to a rival,
+against an older forming one of its kind; against an older broken one only if it was on show before the reading that
+beat it, and never against that reading itself. At most the three latest are returned
+(`all = true` lifts that cap; `all = 'raw'` returns every candidate before this choice, for tests and tooling). Fewer than 31 candles give nothing.
 
 ## Drawing and where to read it
 
-- Points joined by a solid line (the shape), dashed key lines (extended to the right edge while forming), a break arrow
-  on the candle that broke (with a panel-coloured halo), a dotted target line when it is on screen, a faint fill for
-  triangles and flag boxes. Green when the shape is read up, red when read down, violet for a symmetrical triangle.
-- One label per shape: "Head and shoulders · forming" / "Double top · broke down · target 3,588.70" (short names on
-  phones: "H&S · forming"). It goes above or below the shape's extreme, then at its last point, then by its key line;
+- Points joined by a solid line (the shape; a triangle's two edges separately), dashed key lines (extended to the
+  right edge while forming), a break arrow on the candle that broke, at the price of the line it broke (`p.key`), with a
+  panel-coloured halo, a dotted target line when it is on screen, a faint fill for triangles and flag boxes. Green when
+  the shape is read up, red when read down, violet for a symmetrical triangle; once broken, the colour of the way it
+  broke.
+- One label per shape: "Symmetrical triangle · forming" / "Double top · broke down · target 3,588.70" (short names on
+  phones: "Sym triangle · forming"). It goes above or below the shape's extreme, then at its latest point, then by its key line;
   if none of those is free (a crowded chart) there is no label, and the Overview still lists the shape.
 - A tap or click on a label says what the shape is, whether it is still forming, how it breaks, and that it is not a
   forecast (`meaning()` keys `pat:<kind>:<state>`; `tl:<up|down>:<touches>:<i|b>` for trend lines, `i` the right-hand
   label of an intact line, `b` "broken").
 - The Overview section "Chart patterns": for each shape its state (Forming, Broke up, Broke down), the line to watch,
-  what its height would point to, or how long ago it broke; for each trend line its touches, where it is now and how far
-  the last close is from it. "No pattern or trend line found on this timeframe's closed candles." when none.
+  what its height would point to, or how long ago it broke ("on the last closed candle" when it just did); for each
+  trend line its touches, when it broke, its price on the newest candle (as the chart label shows it) and how far the
+  price is from it. "No pattern or trend line found on this timeframe's closed candles." when none.
 
 ## What was checked
 
 - **Numbers by hand** (`web/tests/unit.js`): synthetic zigzags with known tops, dips and heights give every kind,
-  forming and broken, with the key line, height and target worked out; the mirrors (double bottom, inverse head and
-  shoulders, bear flag) give the same break candle; unequal tops, a shallow dip, a head that is not higher and a steady
-  staircase give nothing; a double top that closes 0.5 ATR above its tops is dropped; the 30-candle age rule (candle 37
-  of 48 breaks, shown to 67, gone at 68); fewer than 31 candles; the same input gives the same output; trend lines up,
-  down, broken, and lines closer than 8 candles apart.
-- **No repainting, no bad numbers**: the engine was run on every prefix (40 candles up to all of them) of every fixture
-  timeframe, 1,470 runs in all. Every number was finite, every index in range, `state` agreed with `brk`; across
-  consecutive prefixes a shape that stayed kept the same points (0 moved), the only changes being forming to broken or
-  gone. About 0.03 to 0.08 ms per call.
-- **How often something shows** (fixture, every prefix from 100 candles, top 3 only): at least one shape on 24% (15m) to
-  64% (30m) of prefixes, 31–45% on 5m, 4H and 1D, an average of 0.2 to 1.0 shapes; a trend line on 83% to 100%. The
-  strict rules are why the pages say "a chart often shows none".
-- **The picture** (Playwright, desktop and phone widths): every kind drawn on synthetic candles through the real page
-  (fills, arrows, target lines, labels), and the 15m fixture's head and shoulders with both trend lines.
-- **Browser tests** (`web/tests/browser/ui.js`): both layers are in the Structure menu, off to begin with; switching
-  them on draws the fixture's head and shoulders (forming) and its trend lines with labels and the view reads Custom; a
-  click on the label explains it; the Overview section lists them (and says so plainly when it has nothing, or too few
-  candles); on 5m two broken lines; on a phone the short name shows and the page does not scroll sideways; the Layers
-  menu now holds 26 layers.
+  forming and broken, with the key line, height and target worked out; the mirrors give the same break candle; unequal
+  tops, a shallow dip, a head that is not higher and a steady staircase give nothing; the 30-candle age rule; fewer than
+  31 candles; the same input gives the same output; trend lines up, down, broken, and lines closer than 8 candles apart.
+- **Each review finding as a case** (`unit.js`, "(review)"): a broken triangle kept through its 30 candles though newer
+  swings formed; no break at a triangle's tip and edges that never cross; a too-tilted neckline; the head and shoulders
+  time limit; the same-candle break; a double top with a bounce in its dip; tops only after a rise (bottoms after a
+  fall); no flag from a wick, a gap or a spike; the 40% wick rule and the 30-candle pause; a flag that dips and climbs
+  back inside its box; shapes from different swings kept together; the flat edge judged by its two points;
+  non-neighbour trend line pairs, intact and broken lines together, touches frozen at the break.
+- **Selection** (`unit.js`, "(selection)"): `patPick` on hand-made shapes: shared swings listed once, first break wins,
+  a later shape is not a rival, the place an expired shape holds, the age windows and the three-shape cap.
+- **No repainting, every prefix** (`unit.js`): the engine runs on every prefix of every fixture timeframe (1,533 runs):
+  every number finite, a break never moves, a broken shape is not dropped before its 30 candles unless a later one of its
+  kind took its place, nothing appears already broken long after its break, no shape comes back once hidden, a broken
+  line keeps its break. On the long history one shape in 12,000 runs comes back, rightly: a triangle read from the same
+  swings as a double top narrowed out unbroken, and the double top, still valid, returned. A trend line comes back when
+  a newer line broke and the older one still holds (about 90 times per 3,000 candles, by design). The same check
+  on 3,000-candle prefixes of 5m, 15m, 1H and 4H gold history (research data, not in the repo) found nothing, at about
+  0.5 ms per call (7 ms at most). There at least one shape shows on 46–51% of prefixes (60–65% before the revision).
+- **Browser tests** (`web/tests/browser/ui.js`): both layers in the Structure menu, off to begin with; switching them
+  on draws the 15m fixture's symmetrical triangle (forming) and its trend lines with labels, and the view reads Custom;
+  a click on the label explains it; the colour follows the break; the Overview lists them with each line's price on
+  the newest candle; on 5m an intact and a broken line on each side, one "Broke on the last closed candle"; on a phone
+  the short name shows and the page does not scroll sideways.
 - **Words match the code** (`web/tests/worker.test.js`): the methodology section `#patterns` and the Help answer give the
-  same numbers the engine uses, the layers are in the Structure group and off, and no Smart list or setup rule uses them.
+  same rules and numbers the engine uses, the layers are in the Structure group and off, and no Smart list or setup rule
+  uses them.
 
 ## Limits (also on the methodology page)
 

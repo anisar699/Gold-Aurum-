@@ -11,7 +11,7 @@ module.exports = function (file) {
   const names = ['clamp', 'tradingDay', 'tradingWeek', 'mergeSundays', 'bqRow', 'norm', 'ema', 'sma', 'rsi', 'trueRange', 'wilder',
     'bollinger', 'vwapKey', 'vwap', 'supertrend', 'stoch', 'adx', 'williams', 'cci', 'swings', 'structure', 'srZones', 'zoneName',
     'contiguous', 'orderBlocks', 'fvgs', 'equalLevels', 'fib', 'volProfile', 'liqModel', 'sweeps', 'pools', 'zoneFmt', 'zoneMin',
-    'sessions', 'lbmaFix', 'regime', 'regimeLabel', 'regimeClass', 'patAtr', 'patSide', 'chartPatterns', 'trendLines', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory',
+    'sessions', 'lbmaFix', 'regime', 'regimeLabel', 'regimeClass', 'patAtr', 'patSide', 'patLead', 'patRise', 'patShare', 'patTri', 'patPick', 'chartPatterns', 'trendLines', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory',
     'overlapZones', 'levelHits', 'retryDelay', 'saMode', 'saDefaults', 'saStr', 'saStrong', 'saPoolName', 'saSess', 'saSessName', 'saZonesAt',
     'saLotDec', 'saSize', 'saTrack', 'saGrade', 'saStats', 'saRun'];
   const constNames = ['LEVS', 'MMR', 'SA_TYPES', 'SA_TAGS', 'FIX_AT', 'PAT_H', 'PAT_EQ', 'PAT_AGE', 'PAT_BRK', 'PAT_FLAG', 'PAT_NAME'];

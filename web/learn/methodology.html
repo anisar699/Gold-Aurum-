@@ -112,43 +112,57 @@ move.</p>
 <h2 id="patterns">Chart patterns and trend lines</h2>
 <p>Two optional layers in the <em>Structure</em> menu, both off until you switch them on. They are found by fixed rules
 from the same confirmed swing highs and lows as structure, on the closed candles of the timeframe you are on, and every
-size is measured in ATR (14) at the end of the shape. A pattern is <em>forming</em> until a candle <b>closes</b> beyond
-its key line, then <em>broken</em>. Each one lists the line to watch and, once broken, a target: its height measured from
-the break. The Overview tab lists them in words whether or not the layers are on.</p>
+size is measured in ATR (14) at the shape's last point (a flag's at the end of its pole, where the move is measured). A
+pattern is <em>forming</em> until a candle <b>closes</b> beyond its key line, then <em>broken</em>; the candle of the
+shape's last point counts too, since its close comes after its high or low. Each one lists the line to watch and, once
+broken, a target: its height measured from the break. The Overview tab lists them in words whether or not the layers are
+on.</p>
 <ul>
   <li><b>Double top and double bottom.</b> Two swing highs (lows) 10 to 100 candles apart and within 0.5 ATR of each
-    other, with a dip (rally) between them. The height, from the two tops' average down to the dip's low, must be at
-    least 2 ATR. The key line is the dip's low (the rally's high). A close beyond it breaks the pattern. A close more
-    than 0.5 ATR beyond the tops first drops it.</li>
+    other, with a dip (rally) between them. A smaller swing inside the dip is allowed while it stays in the lower half
+    of the pattern; a third top, or any candle above the two, is not. The height, from the two tops' average down to
+    the dip's low, must be at least 2 ATR. A top must follow a rise: no candle in the twice-its-width candles before the
+    first top went higher (a bottom must follow a fall). The key line is the dip's low (the rally's high). A close beyond
+    it breaks the pattern. A close more than 0.5 ATR beyond the tops first drops it.</li>
   <li><b>Head and shoulders, and its inverse.</b> Three swing highs in a row, 12 to 200 candles from first to last, the
-    middle one at least 0.5 ATR above the other two. The neckline joins the two dips between them and may slope. The
-    head must stand at least 2 ATR above the neckline, the shoulders within 35% of that height of each other, and each
-    shoulder at least a quarter of it above the neckline. A close beyond the neckline breaks it; a close beyond the head
-    first drops it. The target is the head's height from the neckline where it broke.</li>
-  <li><b>Triangles.</b> The last two swing highs and last two swing lows, 15 to 150 candles from first to last, with the
-    two lines closing in: <em>ascending</em> (a flat top, moving at most 0.5 ATR, over lows rising at least 0.75 ATR),
-    <em>descending</em> (the mirror) or <em>symmetrical</em> (highs falling and lows rising, each by at least 0.75 ATR).
-    The lines start at least 2.5 ATR apart and end between 0.5 ATR and 65% of that apart, and no close inside strays
-    more than a quarter of an ATR outside them. The first close beyond either line by more than a quarter of an ATR
-    breaks it: a triangle is named for its shape, not for a direction, so it is reported whichever way it broke. The
-    target is the triangle's widest height from the broken line.</li>
-  <li><b>Bull and bear flags.</b> A sharp move, the pole, of at least 4 ATR within 20 candles and nearly straight
-    (efficiency of at least 0.7, as in the regime above), then a pause of 6 to 30 candles. The pause makes no new
-    extreme (more than a quarter of an ATR beyond the pole's end), gives back at most 40% of the pole, is itself no
-    taller than 40% of the pole and does not drift the pole's way. A close beyond the pause's far edge breaks it. The
-    target is the pole's height from that edge.</li>
-  <li><b>Trend lines.</b> The nearest line on each side: through the last two higher lows (up) or lower highs (down),
-    at least 8 candles and at least 0.5 ATR apart. Of the last six such pairs the latest is used, if no close pierced it
-    by more than a quarter of an ATR before its second point. <em>Touches</em> counts the swing points since the first
-    that lie within 0.3 ATR of it. A close more than a quarter of an ATR through it after its second point breaks it.</li>
+    middle one at least 0.5 ATR above the other two, after a rise as for a double top. The neckline joins the two dips
+    between them and may slope a little: the dips are within 35% of the head's height of each other. The head must stand
+    at least 2 ATR above the neckline, the shoulders within 35% of that height of each other, and each shoulder at least
+    a quarter of it above the neckline. A close beyond the neckline within the pattern's own width after the right
+    shoulder breaks it. It is dropped if a close goes beyond the head first, if that time passes, or if a rising neckline
+    reaches the right shoulder. The target is the head's height from the neckline where it broke.</li>
+  <li><b>Triangles.</b> Two swing highs and two swing lows, a high and a low and then a high and a low, 15 to 150
+    candles from first to last, with the two lines closing in: <em>ascending</em> (two highs at most 0.5 ATR apart over
+    lows rising at least 0.75 ATR), <em>descending</em> (the mirror) or <em>symmetrical</em> (highs falling and lows
+    rising, each by at least 0.75 ATR). Each line starts at its own first point. Where both have started the lines are
+    at least 2.5 ATR apart, the triangle's height; at its last point they are between 0.5 ATR and 65% of that apart.
+    No close inside strays more than a quarter of an ATR outside them. The first close beyond either line by more than a
+    quarter of an ATR, while the lines are still at least 0.5 ATR apart, breaks it: a triangle is named for its shape, not
+    for a direction, so it is reported whichever way it broke. One that narrows past that without a break is dropped. The
+    target is the height from the broken line.</li>
+  <li><b>Bull and bear flags.</b> A sharp move, the pole: over at least 3 candles the closes rise at least 4 ATR from
+    the last candle at the lowest low of the 20 candles before its top, nearly straight (efficiency of at least 0.7, as in the regime above)
+    and not one jump (no single candle, a gap between sessions included, makes more than half of it). Then a pause of 6
+    to 30 candles. The pause makes no new extreme (more than a quarter of an ATR beyond the pole's end), its lows, wicks
+    included, give back at most 40% of the pole, it is itself no taller than 40% of the pole, and its first 6 closes do
+    not drift the pole's way (a straight line through them rises at most a quarter of an ATR). A close beyond the
+    pause's far edge breaks it. The target is the pole's height from that edge.</li>
+  <li><b>Trend lines.</b> Lines through two swing lows (up) or two swing highs (down) at most five swing points apart,
+    at least 8 candles and at least 0.5 ATR apart, with no swing point between them
+    and no close before the second point more than a quarter of an ATR through the line. A close more than a quarter of
+    an ATR through it after its second point breaks it. On each side the chart shows the intact line with the latest
+    second point (with more touches on a tie) and, if a line through newer swings has broken, that one too.
+    <em>Touches</em> counts the swing points within 0.3 ATR of the line, from its first point up to the break.</li>
 </ul>
-<p>A shape is shown for up to 150 candles after its last point, and a broken one for 30 candles after its break. At
-most the three latest are listed, a shape that lies inside a longer one is not listed twice, and a double top, bottom
-or flag is read the same way up as down (the rules run on mirrored prices for bottoms and bear flags). The cut-offs are
-fixed rules, not numbers fitted to results. They are strict on purpose, so a chart shows a few shapes at most and often none. These
+<p>A forming shape or an intact line is shown for up to 150 candles after its last point, and a broken one for 30
+candles after its break, if it broke within 150 candles. At most the three latest are listed. Two readings of the same swings (two defining
+points in common, each complete before the other broke) are listed once: the one that broke first, else the longer.
+Shapes made of different swings are all listed, and of two of one kind that overlap in time only the later. A shape is
+coloured by the way it is usually read (violet for a symmetrical triangle) until it breaks, then by the way it broke.
+Bottoms, bear flags and descending triangles are the same rules run on mirrored prices. The cut-offs are fixed rules,
+not numbers fitted to results. They are strict on purpose, so a chart shows a few shapes at most and often none. These
 are descriptions of past prices, not forecasts: a break often fails, a target is arithmetic, not a prediction, and how
 often these shapes reach their targets on gold has not been measured. The setups do not use them.</p>
-
 <h2 id="score">Indicators and the technical score</h2>
 <div class="tbl fit"><table>
   <thead><tr><th>Indicator</th><th>Settings</th></tr></thead>

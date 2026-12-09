@@ -118,4 +118,64 @@ const early = L.regime(B200, aMid, 60);
 ok('regime: with fewer than 100 earlier ATRs the volatility is left out (no percentile of too few), the trend part still works',
   early.pct === null && early.vol === null && early.of === 60 && early.kind && L.regime(B200, aMid, 99).pct === null && L.regime(B200, aMid, 100).pct !== null, { early });
 ok('regime: a missing ATR (the first candles) is skipped, and no ATR array at all still gives the trend part', L.regime(B200, [null, null, ...aMid.slice(2)]).of === 197 && L.regime(B200, null).vol === null && L.regime(B200, null).kind);
+// Chart patterns and trend lines: fixed rules on closed candles. The candles walk a zigzag between turning prices,
+// so every key line, height and target below is a number worked out by hand.
+const PAT_KINDS = ['dtop', 'dbot', 'hs', 'ihs', 'asc', 'desc', 'sym', 'bflag', 'rflag'];
+const turns = (prices, per = 8, w = 0.2) => {
+  const B = []; let prev = prices[0], t = 1700000000;
+  for (let k = 1; k < prices.length; k++) for (let j = 1; j <= per; j++) {
+    const c = prices[k - 1] + (prices[k] - prices[k - 1]) * j / per, o = prev;
+    B.push({ t, o, h: Math.max(o, c) + w, l: Math.min(o, c) - w, c, v: 100 }); prev = c; t += 900;
+  }
+  return B;
+};
+const found = (B, all = true) => { const I = L.indicators(B, 900), sw = L.swings(B, 4); return { pat: L.chartPatterns(B, sw, I.atr, all), tl: L.trendLines(B, sw, I.atr, all) }; };
+const one = (prices, kind) => found(turns(prices)).pat.find(p => p.kind === kind);
+const near = (a, b) => Math.abs(a - b) < 0.011;
+const mirror = prices => prices.map(x => 230 - x);
+const dtB = [100, 100, 110, 100, 110.2, 95, 94], dtF = [100, 100, 110, 100, 110.2, 104];
+const dt = one(dtB, 'dtop'), dtf = one(dtF, 'dtop'), db = one(mirror(dtB), 'dbot');
+ok('patterns: a double top is two equal tops with a dip between them; it breaks on a close below the dip; the target is its height from the break',
+  dt && dt.state === 'broken' && dt.dir === -1 && dt.brkDir === -1 && near(dt.key, 99.8) && near(dt.height, 10.5) && near(dt.target, 89.3) && dt.brk === 37 && dt.pts.length === 3, dt);
+ok('patterns: the same shape before the break is forming: no break, no target, the dip is the line to watch',
+  dtf && dtf.state === 'forming' && dtf.brk === -1 && dtf.brkDir === 0 && dtf.target === null && near(dtf.key, 99.8) && dtf.lines[0].ext === true, dtf);
+ok('patterns: a double bottom is the mirror: same rules on negated prices, broken on a close above the rally, target above',
+  db && db.state === 'broken' && db.dir === 1 && db.brkDir === 1 && near(db.key, 130.2) && near(db.height, 10.5) && near(db.target, 140.7) && db.brk === dt.brk, db);
+const hsB = [100, 100, 110, 103, 118, 104, 110.3, 98, 97], ihsB = mirror(hsB);
+const hs = one(hsB, 'hs'), ihs = one(ihsB, 'ihs'), hsf = one([100, 100, 110, 103, 118, 104, 110.3, 106], 'hs');
+ok('patterns: head and shoulders is three tops with the middle clearly highest and level shoulders; broken below the neckline, the target is the head\'s height from the break',
+  hs && hs.state === 'broken' && hs.dir === -1 && hs.pts.length === 5 && near(hs.height, 14.9) && near(hs.key, 104.55) && near(hs.target, 89.65) && hs.lines.length === 1, hs);
+ok('patterns: the inverse head and shoulders is its mirror, broken above the neckline',
+  ihs && ihs.state === 'broken' && ihs.dir === 1 && ihs.brkDir === 1 && near(ihs.key, 125.45) && near(ihs.target, 140.35) && ihs.brk === hs.brk, ihs);
+ok('patterns: a head and shoulders that has not broken is forming, with the neckline as the key line and no target', hsf && hsf.state === 'forming' && hsf.target === null && near(hsf.key, 104.8), hsf);
+const ascB = [100, 100, 110, 101, 110.1, 104.5, 110, 107, 109.8], descB = [120, 120, 110, 119, 110.1, 115.5, 110, 113, 110.2];
+const asc = one(ascB, 'asc'), ascUp = one([...ascB, 115], 'asc'), desc = one(descB, 'desc'), sym = one([100, 100, 112, 101, 110, 103, 108.5, 104.5, 107.2, 105.5], 'sym');
+ok('patterns: an ascending triangle (flat top, rising lows) forming, then broken up by a close beyond the top edge, the target is the widest height from the break',
+  asc && asc.state === 'forming' && asc.dir === 1 && asc.brkDir === 0 && asc.lines.length === 2 && ascUp && ascUp.state === 'broken' && ascUp.brkDir === 1 && near(ascUp.height, 7.25) && near(ascUp.target, 117.34), { asc, ascUp });
+ok('patterns: a descending triangle forming; a symmetrical triangle (falling highs over rising lows) has no side, here it broke down: a triangle reports whichever way it broke',
+  desc && desc.state === 'forming' && desc.dir === -1 && sym && sym.dir === 0 && sym.state === 'broken' && sym.brkDir === -1 && near(sym.target, 99.25), { desc, sym });
+const bf = one([100, 100, 100, 112, 109], 'bflag'), bfb = one([100, 100, 112, 109, 116], 'bflag'), rfb = one([120, 120, 108, 111, 104], 'rflag');
+ok('patterns: a bull flag is a sharp rise then a shallow pause; broken by a close above the pause, the target is the pole\'s height from the break; the bear flag is its mirror',
+  bf && bf.state === 'forming' && bf.target === null && near(bf.key, 112.2) && bfb && bfb.state === 'broken' && near(bfb.height, 12.4) && near(bfb.target, 124.6) && rfb && rfb.dir === -1 && rfb.brkDir === -1 && near(rfb.target, 95.4) && !!bfb.box, { bf, bfb, rfb });
+ok('patterns: unequal tops, a dip that is too shallow, and a middle top that is not higher make no double top or head and shoulders',
+  !one([100, 100, 110, 100, 112, 95, 94], 'dtop') && !one([100, 100, 110, 109.5, 110.2, 95, 94], 'dtop') && !one([100, 100, 110, 103, 110.2, 104, 110.3, 98, 97], 'hs'));
+ok('patterns: a steady staircase up is no pattern (no flag, no top)', found(turns([100, 100, 106, 103, 110, 107, 114, 111, 118])).pat.length === 0);
+ok('patterns: a double top that closes above its tops by half an ATR is dropped (the shape failed)', !one([100, 100, 110, 100, 110.2, 112, 114], 'dtop'));
+const Bd = turns(dtB), tail = n => { const t0 = Bd[Bd.length - 1].t; return Array.from({ length: n }, (_, k) => ({ t: t0 + (k + 1) * 900, o: 94, h: 94.1, l: 93.9, c: 94, v: 100 })); };
+ok('patterns: a broken pattern is shown while its break is at most 30 candles old (candle 37, so up to 67 candles in), then dropped', found(Bd.concat(tail(20))).pat.some(p => p.kind === 'dtop') && !found(Bd.concat(tail(21))).pat.some(p => p.kind === 'dtop'));   // the break is candle 37 of 48
+ok('patterns: fewer than 31 candles give no pattern and no trend line', found(Bd.slice(0, 30)).pat.length === 0 && found(Bd.slice(0, 30)).tl.length === 0 && found([]).pat.length === 0);
+ok('patterns: the same candles give the same answer twice, and at most 3 are shown unless all are asked for',
+  JSON.stringify(found(Bd)) === JSON.stringify(found(Bd)) && L.chartPatterns(Bd, L.swings(Bd, 4), L.indicators(Bd, 900).atr).length <= 3);
+const tlU = found(turns([100, 100, 106, 103, 110, 107, 114, 111, 118])).tl;
+ok('trend lines: the line through the last two higher lows rises with them; touches count the swing lows on the line; intact while no close is through it',
+  tlU.length === 1 && tlU[0].kind === 'up' && tlU[0].state === 'intact' && tlU[0].touches >= 2 && tlU[0].slope > 0 && tlU[0].p1 > tlU[0].p0 && tlU[0].i1 > tlU[0].i0, tlU);
+const tlB = found(turns([100, 100, 106, 103, 110, 107, 114, 111, 118, 100, 99])).tl.find(t => t.kind === 'up');
+ok('trend lines: a close through the line after its second point breaks it (a drop to 100 here)', tlB && tlB.state === 'broken' && tlB.brk > tlB.i1, tlB);
+const tlD = found(turns(mirror([100, 100, 106, 103, 110, 107, 114, 111, 118]))).tl;
+ok('trend lines: a falling market gives the down line through lower highs, with a negative slope', tlD.length === 1 && tlD[0].kind === 'down' && tlD[0].slope < 0 && tlD[0].p1 < tlD[0].p0, tlD);
+ok('trend lines: two lows less than 8 candles apart make no line',
+  found(turns([100, 100, 106, 103, 110, 107, 114, 111, 118], 3)).tl.length === 0 || found(turns([100, 100, 106, 103, 110, 107, 114, 111, 118], 3)).tl.every(t => t.i1 - t.i0 >= 8));
+ok('patterns: every pattern has what the chart and the panel need (name, state, points, lines, key line) and a unit-tested constant set',
+  [dt, hs, asc, bfb].every(p => p && PAT_KINDS.includes(p.kind) && p.pts.length >= 2 && p.lines.length >= 1 && isFinite(p.key) && isFinite(p.height) && p.start < p.end) &&
+  L.PAT_H === 2 && L.PAT_EQ === 0.5 && L.PAT_AGE === 150 && L.PAT_BRK === 30 && L.PAT_FLAG === 0.4 && Object.keys(L.PAT_NAME).join() === PAT_KINDS.join());
 done();

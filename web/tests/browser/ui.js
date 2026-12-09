@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
 const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
 (async () => {
-  const app = await serve('S,chart,candle,L,hits:function(){return lineHits}'), url = app.url;
+  const app = await serve('S,chart,candle,L,hits:function(){return lineHits},patPanel:function(){renderPatterns()}'), url = app.url;
   const browser = await chromium.launch(), errors = [];
   async function page(w, h, touch) {
     const p = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch });
@@ -88,6 +88,45 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const fxOff = await g.evaluate(() => ({ on: !!review.S.on.fix, boxes: review.hits().boxes.filter(b => b.key === 'fix').length, view: document.getElementById('viewName').textContent }));
   ok('LBMA fix: a switch in the Levels menu ("LBMA gold fix", on); turning it off removes the labels and the view reads Custom', /LBMA gold fix/.test(optInfo.text) && optInfo.pressed === 'true' && !fxOff.on && fxOff.boxes === 0 && fxOff.view === 'Custom', { optInfo, fxOff });
   await g.close();
+  // chart patterns and trend lines: two Structure layers, off in every view until chosen; drawn from closed candles by fixed rules
+  const cq = await page(1280, 720);
+  await cq.click('#menus >> text=Structure'); await cq.waitForTimeout(200);
+  const po = await cq.evaluate(() => ['pat', 'tl'].map(id => { const b = document.querySelector('.opt[data-id="' + id + '"]'); return b && { text: b.textContent, pressed: b.getAttribute('aria-pressed') }; }));
+  ok('chart patterns: "Chart patterns" and "Trend lines" are switches in the Structure menu, off to start with (not in the Smart view)',
+    po[0] && po[1] && /Chart patterns/.test(po[0].text) && /Trend lines/.test(po[1].text) && po[0].pressed === 'false' && po[1].pressed === 'false', po);
+  await cq.locator('.opt[data-id="pat"]').click(); await cq.locator('.opt[data-id="tl"]').click(); await cq.waitForTimeout(400); await cq.keyboard.press('Escape'); await cq.mouse.move(5, 5); await cq.waitForTimeout(300);
+  const pl = await cq.evaluate(() => { const A = review.S.A, bx = review.hits().boxes.filter(b => /^(pat|tl):/.test(b.key));
+    return { on: !!review.S.on.pat && !!review.S.on.tl, view: document.getElementById('viewName').textContent, pat: A.pat.map(p => p.kind + '/' + p.state), tl: A.tl.map(t => t.kind + '/' + t.state + '/' + t.touches), keys: bx.map(b => b.key), texts: bx.map(b => b.text) }; });
+  ok('chart patterns: switching both on draws the 15m fixture\'s head and shoulders (forming) and its two trend lines; a label for the shape and one for the down line; the view reads Custom',
+    pl.on && pl.view === 'Custom' && pl.pat.join() === 'hs/forming' && pl.tl.join() === 'up/intact/2,down/intact/2' && pl.keys.includes('pat:hs:forming') && pl.keys.includes('tl:down:2:i') &&
+    pl.texts.includes('Head and shoulders · forming') && pl.texts.some(t => /^Down trend [\d,.]+ ×2$/.test(t)), pl);
+  const pLbl = await cq.evaluate(() => review.hits().boxes.filter(b => b.key === 'pat:hs:forming').map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))[0]), qb = await cq.locator('#chart').boundingBox();
+  await cq.mouse.click(qb.x + pLbl.x, qb.y + pLbl.y); await cq.waitForTimeout(500);
+  const pToast = await cq.evaluate(() => { const t = document.getElementById('toast'); return { shown: !t.hidden, explain: t.classList.contains('explain'), text: t.textContent }; });
+  ok('chart patterns: a click on the shape\'s label says what it is, that it is still forming, how it breaks, and that it is not a forecast',
+    pToast.shown && pToast.explain && /Head and shoulders: three tops/.test(pToast.text) && /Still forming/.test(pToast.text) && /closes below the neckline/.test(pToast.text) && /not a forecast/.test(pToast.text), pToast);
+  await cq.click('#tab-overview'); await cq.waitForTimeout(300);
+  const pp = await cq.evaluate(() => ({ hint: document.getElementById('patTf').textContent, text: document.getElementById('patL').innerText, rows: document.querySelectorAll('#patL li').length, vis: document.getElementById('patSec').getBoundingClientRect().height > 0 }));
+  ok('chart patterns: the Overview lists the same shape and lines in words (state, the line to watch, the height and where it would point, how far the last close is from each trend line), with or without the layers on',
+    pp.vis && pp.hint === '15m · closed candles' && pp.rows === 3 && /Head and shoulders\s+Forming/.test(pp.text) && /A close below [\d,.]+ breaks it; its height of [\d,.]+ would then point to about [\d,.]+\./.test(pp.text) &&
+    /Up trend line\s+Intact/.test(pp.text) && /Down trend line\s+Intact/.test(pp.text) && /the last close is [\d,.]+ (above|below) it/.test(pp.text), pp);
+  await cq.keyboard.press('2'); await cq.waitForTimeout(500);
+  const p5 = await cq.evaluate(() => ({ text: document.getElementById('patL').innerText, pat: review.S.A.pat.length, tl: review.S.A.tl.map(t => t.kind + '/' + t.state).join() }));
+  ok('chart patterns: on 5m the fixture has no shape (the rules are strict) but a broken up line and a broken down line, each with how long ago it broke',
+    p5.pat === 0 && p5.tl === 'up/broken,down/broken' && /Up trend line\s+Broke down/.test(p5.text) && /Down trend line\s+Broke up/.test(p5.text) && /Broke \d+ candles? ago/.test(p5.text) && !/Head and shoulders/.test(p5.text), p5);
+  const pe = await cq.evaluate(() => { const A = review.S.A, keep = [A.pat, A.tl, A.nc], out = {};
+    A.pat = []; A.tl = []; review.patPanel(); out.none = document.getElementById('patL').innerText;
+    A.nc = 20; review.patPanel(); out.short = document.getElementById('patL').innerText;
+    A.pat = keep[0]; A.tl = keep[1]; A.nc = keep[2]; review.patPanel(); out.back = document.querySelectorAll('#patL li').length; return out; });
+  ok('chart patterns: a timeframe with neither a shape nor a line says so plainly; too few candles says that; the list comes back with the analysis',
+    /^No pattern or trend line found on this timeframe’s closed candles\.$/.test(pe.none) && /^Needs more candles than are loaded on this timeframe\.$/.test(pe.short) && pe.back >= 1, pe);
+  await cq.close();
+  // phone: the same layers draw, with the short name, and the layer's Overview section is there
+  const pq = await page(390, 844, true);
+  await pq.locator('#layersBtn').tap(); await pq.locator('.opt[data-id="pat"]').scrollIntoViewIfNeeded(); await pq.locator('.opt[data-id="pat"]').tap(); await pq.locator('.opt[data-id="tl"]').tap(); await pq.keyboard.press('Escape'); await pq.waitForTimeout(400);
+  const ph2 = await pq.evaluate(() => ({ texts: review.hits().boxes.filter(b => /^(pat|tl):/.test(b.key)).map(b => b.text), wide: document.documentElement.scrollWidth <= 390 }));
+  ok('chart patterns: on a phone the shape gets its short name ("H&S · forming") and the page does not scroll sideways', ph2.texts.includes('H&S · forming') && ph2.wide, ph2);
+  await pq.close();
   // the View menu: the main views with a tick on the one in use, More views for the rest; arrow keys and Enter choose one
   await d.click('#viewBtn');
   const vm = await d.evaluate(() => ({ rows: [...document.querySelectorAll('#pop [data-view]')].map(b => b.dataset.view + (b.getAttribute('aria-current') ? '*' : '') + (b.disabled ? '-' : '')).join(),
@@ -207,7 +246,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const lm = await q.evaluate(() => { const p = document.getElementById('pop'), r = p.getBoundingClientRect();
     return { open: !p.hidden, heads: [...p.querySelectorAll('.ph .lbl')].map(x => x.textContent).join(), opts: p.querySelectorAll('.opt[data-id]').length, l: r.left, r: r.right, t: r.top, b: r.bottom,
       below: r.top >= document.getElementById('layersBtn').getBoundingClientRect().bottom }; });
-  ok('phone: Layers opens downwards inside the screen with every layer under its group heading', lm.open && lm.heads === 'Levels,Liquidity,Structure,Indicators' && lm.opts === 24 && lm.l >= 0 && lm.r <= 390 && lm.b <= 844 && lm.below, lm);
+  ok('phone: Layers opens downwards inside the screen with every layer under its group heading', lm.open && lm.heads === 'Levels,Liquidity,Structure,Indicators' && lm.opts === 26 && lm.l >= 0 && lm.r <= 390 && lm.b <= 844 && lm.below, lm);
   await q.locator('#pop .ph button[data-all="g-ind"]').tap();
   const ind = await q.evaluate(() => ['ema', 'vwap', 'bb', 'st', 'vol', 'rsi', 'macd'].every(k => review.S.on[k]));
   ok('phone: Toggle all under a heading turns that group on', ind);

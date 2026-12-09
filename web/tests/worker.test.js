@@ -1651,6 +1651,22 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       /10:30 \(AM\) and 15:00 \(PM\) London time/.test(methSrc) && /do not predict a\s+move/.test(methSrc) && /it is not a\s+forecast|It is not a\s+forecast/.test(methSrc) &&
       /er >= 0\.35 \? 'trend' : er <= 0\.15 \? 'range' : 'mixed'/.test(chartSrc) && /out\.pct >= 80 \? 'high' : out\.pct <= 20 \? 'low'/.test(chartSrc) && /tot >= 100/.test(chartSrc) && /var FIX_AT = \[\[630, 'AM'\], \[900, 'PM'\]\]/.test(chartSrc) && /var N = 20/.test(chartSrc) &&
       /What are the Market regime and the LBMA gold fix\?/.test(read('help.html')) && read('help.html').includes('href="/methodology#regime"'));
+    // Chart patterns and trend lines: the methodology, Help and the tap meanings say the same numbers the engine uses
+    const pm = methSrc.slice(methSrc.indexOf('<h2 id="patterns">'), methSrc.indexOf('<h2 id="score">')).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+    ok('methodology: "Chart patterns and trend lines" gives each rule with the engine\'s own numbers (2 ATR height, 0.5 ATR equal tops, 10 to 100 candles, 12 to 200, 15 to 150, 2.5 / 0.75 / 0.65, pole 4 ATR within 20, 40%, pause 6 to 30, 8 candles, 150 / 30 candles shown)',
+      /<h2 id="patterns">Chart patterns and trend lines<\/h2>/.test(methSrc) && /var PAT_H = 2;/.test(chartSrc) && /var PAT_EQ = 0\.5;/.test(chartSrc) && /var PAT_AGE = 150;/.test(chartSrc) && /var PAT_BRK = 30;/.test(chartSrc) && /var PAT_FLAG = 0\.4;/.test(chartSrc) &&
+      /at least 2 ATR/.test(pm) && /within 0\.5 ATR of each other/.test(pm) && /10 to 100 candles apart/.test(pm) && /gap < 10 \|\| gap > 100/.test(chartSrc) &&
+      /12 to 200 candles/.test(pm) && /p3\.i - p1\.i < 12 \|\| p3\.i - p1\.i > 200/.test(chartSrc) && /within 35% of that height/.test(pm) && /0\.35 \* hh/.test(chartSrc) && /0\.25 \* hh/.test(chartSrc) &&
+      /15 to 150 candles/.test(pm) && /span >= 15 && span <= 150/.test(chartSrc) && /2\.5 ATR apart/.test(pm) && /g0 >= 2\.5 \* aa/.test(chartSrc) && /65% of that/.test(pm) && /g1 <= 0\.65 \* g0/.test(chartSrc) && /0\.75 ATR/.test(pm) && /ul >= 0\.75 \* aa/.test(chartSrc) &&
+      /at least 4 ATR within 20 candles/.test(pm) && /2 \* PAT_H \* aa/.test(chartSrc) && /h0\.i - 20/.test(chartSrc) && /efficiency of at least 0\.7/.test(pm) && /< 0\.7\) continue/.test(chartSrc) &&
+      /pause of 6 to 30 candles/.test(pm) && /eb - h0\.i < 6/.test(chartSrc) && /k - h0\.i > 31/.test(chartSrc) && /at most 40% of the pole/.test(pm) && /taller than 40% of the pole/.test(pm) &&
+      /at least 8 candles and at least 0\.5 ATR apart/.test(pm) && /q2\.i - q1\.i < 8 \|\| q2\.p - q1\.p < 0\.5 \* aa/.test(chartSrc) && /last six such pairs/.test(pm) && /pts\.length - 6/.test(chartSrc) && /within 0\.3 ATR of it/.test(pm) && /<= 0\.3 \* aa/.test(chartSrc) &&
+      /up to 150 candles after its last point/.test(pm) && /30 candles after its break/.test(pm) && /not forecasts/.test(pm) && /has not been measured/.test(pm) && /setups do not use them/.test(pm), pm);
+    const patNames = ((/var PAT_NAME = \{([^}]+)\};/.exec(chartSrc) || [, ''])[1].match(/\w+: '/g) || []);
+    ok('Help and the chart agree: a Help entry for both layers links to #patterns, says they are off until switched on, forming then broken, and that the setups do not use them; the layers are in the Structure group, off by default, not in a Smart list',
+      /What are Chart patterns and Trend lines\?/.test(read('help.html')) && read('help.html').includes('href="/methodology#patterns"') && /off until you switch them on/.test(read('help.html')) && /these shapes are not used by the setups/.test(read('help.html')) &&
+      /\{ id: 'pat',\s+g: 'g-smc', name: 'Chart patterns'[^}]*on: false/.test(chartSrc) && /\{ id: 'tl',\s+g: 'g-smc', name: 'Trend lines'[^}]*on: false/.test(chartSrc) && patNames.length === 9 &&
+      !/SMART[^;]*'pat'/.test(chartSrc.replace(/\n/g, ' ')) && !/SA_RULES[^;]*chartPatterns/.test(chartSrc));
     // the contact address is written into the HTML by the Worker (the footer and the contact answer), once, escaped
     const withMail = Plans.fillHome(homeSrc, { plans: [], support: 'help@example.com' }), noMail = Plans.fillHome(homeSrc, { plans: [] }), odd = Plans.fillHome(homeSrc, { plans: [], support: 'a"<b>@x.co' });
     ok('GEO: the support address is in the landing page HTML for a reader without JavaScript (footer and "How do I contact you?"), escaped; none when the admin set none; the page script writes it once',

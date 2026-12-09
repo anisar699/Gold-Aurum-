@@ -11,10 +11,10 @@ module.exports = function (file) {
   const names = ['clamp', 'tradingDay', 'tradingWeek', 'mergeSundays', 'bqRow', 'norm', 'ema', 'sma', 'rsi', 'trueRange', 'wilder',
     'bollinger', 'vwapKey', 'vwap', 'supertrend', 'stoch', 'adx', 'williams', 'cci', 'swings', 'structure', 'srZones', 'zoneName',
     'contiguous', 'orderBlocks', 'fvgs', 'equalLevels', 'fib', 'volProfile', 'liqModel', 'sweeps', 'pools', 'zoneFmt', 'zoneMin',
-    'sessions', 'lbmaFix', 'regime', 'regimeLabel', 'regimeClass', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory',
+    'sessions', 'lbmaFix', 'regime', 'regimeLabel', 'regimeClass', 'patAtr', 'patSide', 'chartPatterns', 'trendLines', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory',
     'overlapZones', 'levelHits', 'retryDelay', 'saMode', 'saDefaults', 'saStr', 'saStrong', 'saPoolName', 'saSess', 'saSessName', 'saZonesAt',
     'saLotDec', 'saSize', 'saTrack', 'saGrade', 'saStats', 'saRun'];
-  const constNames = ['LEVS', 'MMR', 'SA_TYPES', 'SA_TAGS', 'FIX_AT'];
+  const constNames = ['LEVS', 'MMR', 'SA_TYPES', 'SA_TAGS', 'FIX_AT', 'PAT_H', 'PAT_EQ', 'PAT_AGE', 'PAT_BRK', 'PAT_FLAG', 'PAT_NAME'];
   const consts = constNames.map(n => src.match(new RegExp('var ' + n + ' = [^;]+;'))[0]).join('');
   const code = consts + 'var MAXBARS = 1200, FMT_LON, FMT_NY, zoneCache = {}, zoneCount = 0;' + names.map(grab).join('\n') +
     "FMT_LON = zoneFmt('Europe/London'); FMT_NY = zoneFmt('America/New_York'); return {" + names.concat(constNames).join(',') + '};';

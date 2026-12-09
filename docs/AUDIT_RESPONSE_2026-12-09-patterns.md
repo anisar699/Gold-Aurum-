@@ -116,7 +116,8 @@ are in `CHART_PATTERNS.md` and on the methodology page (`/methodology#patterns`)
 - **`all` (B14).** `trendLines(…, true)` returns every candidate line, as the code comment says.
 - **Overview text (B15).** Each line's price is now the one on the newest candle, as the label at the chart's right edge
   shows it, against the price now. A line that broke on the last closed candle says so instead of "Broke 0 candles
-  ago". The Help and methodology no longer say "the last two higher lows".
+  ago". The Help, the methodology and the layer's description in the Structure menu no longer say "the last two higher
+  lows".
 
 ## Colour (B16)
 

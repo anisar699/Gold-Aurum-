@@ -163,10 +163,31 @@ ok('patterns: a descending triangle forming; a symmetrical triangle (falling hig
 ok('patterns: each triangle edge starts at its own first point (no line drawn back before it), its points are its two highs then its two lows (drawn as two edges, not one path), and the edges stop before they cross',
   [asc, desc, sym, ascUp].every(p => p.lines[0].i0 === p.pts[0].i && p.lines[1].i0 === p.pts[2].i && p.pts[0].i < p.pts[1].i && p.pts[2].i < p.pts[3].i &&
     (p.dir < 0 ? p.lines[0].p1 <= p.lines[1].p1 : p.lines[0].p1 >= p.lines[1].p1) && p.area[1].i === p.lines[0].i1), { asc, desc, sym });
+ok('patterns (screenshot review): a triangle is shaded only where both edges have started (from the later first point, candle 39 here, 47 for the symmetrical one), not out past the edge that starts later',
+  [asc, desc, sym, ascUp].every(p => p.area.length === 4 && p.area[0].i === Math.max(p.lines[0].i0, p.lines[1].i0) && p.area[3].i === p.area[0].i && p.area[2].i === p.area[1].i) &&
+  asc.area[0].i === 39 && near(asc.area[0].p, 110.25) && near(asc.area[3].p, 104.3) && sym.area[0].i === 47, { asc: asc.area, sym: sym.area });
 const bf = one([100, 100, 100, 112, 109], 'bflag'), bfb = one([100, 100, 112, 109, 116], 'bflag'), rfb = one([120, 120, 108, 111, 104], 'rflag');
 ok('patterns: a bull flag is a sharp rise then a shallow pause; broken by a close above the pause, the target is the pole\'s height from the break; the bear flag is its mirror',
   bf && bf.state === 'forming' && bf.target === null && near(bf.key, 112.2) && bfb && bfb.state === 'broken' && near(bfb.height, 12.4) && near(bfb.target, 124.6) && rfb && rfb.dir === -1 && rfb.brkDir === -1 && near(rfb.target, 95.4) && !!bfb.box, { bf, bfb, rfb });
 ok('patterns: a flag\'s pole starts at the last candle on its lowest low (candle 16, where the rise began, not the first of the flat candles before it)', bf.pts[0].i === 16 && bf.start === 16, bf.pts);
+// a break that does not follow through: the first close back beyond the shape's other side after the break fails it
+const fl = (B, kind) => found(B).pat.find(p => p.kind === kind);
+const dtX = fl(append(turns(dtB), [100, 105, 110.1, 110.5]), 'dtop'), dbX = fl(append(turns(mirror(dtB)), [130, 125, 119.9, 119.5]), 'dbot'), dtR = fl(append(turns(dtB), [100, 105, 110.1]), 'dtop');
+ok('patterns (screenshot review): a double top that broke down has failed once a close goes back above its higher top (110.4 with the wick): grey, no target; a close just under it is only a retest; the double bottom is the mirror',
+  dtX && dtX.state === 'failed' && dtX.brk === 37 && dtX.fail === 51 && near(dtX.far, 110.4) && dtR && dtR.state === 'broken' && dtR.fail === -1 &&
+  dbX && dbX.state === 'failed' && dbX.fail === 51 && near(dbX.far, 119.6) && dt.state === 'broken' && dt.fail === -1, { dtX, dtR, dbX });
+const hsX = fl(append(turns(hsB), [104, 108, 110.2, 110.6]), 'hs'), hsR = fl(append(turns(hsB), [104, 108, 110.2]), 'hs');
+ok('patterns (screenshot review): a head and shoulders that broke down has failed once a close goes back above the right shoulder (110.5), not before',
+  hsX && hsX.state === 'failed' && hsX.brk === 51 && hsX.fail === 67 && near(hsX.far, 110.5) && hsR && hsR.state === 'broken' && hsR.fail === -1, { hsX, hsR });
+const ascDn = fl(turns([...ascB, 102]), 'asc'), ascX = fl(append(turns([...ascB, 102]), [106, 110, 111]), 'asc'), ascR = fl(append(turns([...ascB, 102]), [106, 109.5]), 'asc'), ascUR = fl(append(turns([...ascB, 115]), [110, 108]), 'asc');
+ok('patterns (screenshot review): an ascending triangle that broke down (the live 15m case) has failed once a close goes more than a quarter of an ATR above its top edge where it was at the break (110.20); a close back inside is a retest; one that broke up and came back to 108 stays broken (its lower edge was at 107.96)',
+  ascDn && ascDn.state === 'broken' && ascDn.brkDir === -1 && ascDn.brk === 65 && near(ascDn.far, 110.197) && ascX && ascX.state === 'failed' && ascX.fail === 74 && ascX.brk === 65 &&
+  ascR && ascR.state === 'broken' && ascR.fail === -1 && ascUR && ascUR.state === 'broken' && ascUR.brkDir === 1 && near(ascUR.far, 107.957) && ascUR.fail === -1, { ascDn, ascX, ascR, ascUR });
+const bfX = fl(append(turns([100, 100, 112, 109, 116]), [112, 109, 108.5]), 'bflag'), rfX = fl(append(turns([120, 120, 108, 111, 104]), [108, 111, 111.6]), 'rflag');
+ok('patterns (screenshot review): a bull flag that broke up has failed once a close goes back below the pause\'s low (108.8); the bear flag is the mirror (above 111.2)',
+  bfX && bfX.state === 'failed' && bfX.brk === 27 && bfX.fail === 34 && near(bfX.far, 108.8) && bfb.fail === -1 && rfX && rfX.state === 'failed' && rfX.fail === 34 && near(rfX.far, 111.2), { bfX, rfX });
+ok('patterns (screenshot review): a shape that has not broken cannot fail; failing keeps the break, the key line and the arithmetic target (the chart no longer draws it)',
+  [dtf, hsf, asc, desc, bf].every(p => p.fail === -1 && p.state === 'forming') && dtX.key === dt.key && dtX.target === dt.target && dtX.brkDir === dt.brkDir, { dtX });
 ok('patterns: unequal tops, a dip that is too shallow, and a middle top that is not higher make no double top or head and shoulders',
   !one([100, 100, 110, 100, 112, 95, 94], 'dtop') && !one([100, 100, 110, 109.5, 110.2, 95, 94], 'dtop') && !one([100, 100, 110, 103, 110.2, 104, 110.3, 98, 97], 'hs'));
 ok('patterns: a steady staircase up is no pattern (no flag, no top)', found(turns([100, 100, 106, 103, 110, 107, 114, 111, 118])).pat.length === 0);
@@ -283,13 +304,14 @@ ok('trend lines: two lows less than 8 candles apart make no line', found(turns([
       if (L.chartPatterns(X, sw, atr).length > 3 || ['up', 'down'].some(k => tls.filter(t => t.kind === k).length > 2)) bad.push(tf + n + ' too many');
       for (const p of pats) {
         const nums = [p.key, p.height, p.target === null ? 0 : p.target, ...p.pts.flatMap(q => [q.i, q.p]), ...p.lines.flatMap(l => [l.i0, l.p0, l.i1, l.p1])];
-        if (!nums.every(Number.isFinite) || p.start >= p.end || p.end > last || (p.brk >= 0 && (p.brk < p.end || p.brk > last)) || (p.state === 'broken') !== (p.brk >= 0) || 'gone' in p) bad.push(tf + n + ' numbers ' + id(p));
+        if (!nums.every(Number.isFinite) || p.start >= p.end || p.end > last || (p.brk >= 0 && (p.brk < p.end || p.brk > last)) || (p.state !== 'forming') !== (p.brk >= 0) || (p.state === 'failed') !== (p.fail > p.brk && p.fail <= last) || (p.state === 'failed' && !Number.isFinite(p.far)) || 'gone' in p) bad.push(tf + n + ' numbers ' + id(p));
         if (p.target != null && (p.brkDir > 0 ? p.target <= p.key : p.target >= p.key)) bad.push(tf + n + ' target side ' + id(p));
       }
       if (prev) {
         for (const q of prev.pats) {
           const m = pats.find(p => p.kind === q.kind && p.start === q.start && (p.end === q.end || /flag/.test(p.kind)));
           if (m && q.brk >= 0 && (m.brk !== q.brk || Math.abs(m.key - q.key) > 1e-9)) bad.push(tf + n + ' break moved ' + id(q));
+          if (m && q.fail >= 0 && m.fail !== q.fail) bad.push(tf + n + ' failure moved or undone ' + id(q));
           if (!m && q.brk >= 0 && last - q.brk <= 30 && !pats.some(p => p.kind === q.kind && p.start <= q.end && q.start <= p.end && pos(p) >= pos(q))) bad.push(tf + n + ' broken shape vanished ' + id(q));
         }
         for (const p of pats) if (p.brk >= 0 && p.brk !== last && last > p.end + w + 1 && !prev.pats.some(q => q.kind === p.kind && q.start === p.start)) bad.push(tf + n + ' appeared already broken ' + id(p));

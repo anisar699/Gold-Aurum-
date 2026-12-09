@@ -22,7 +22,10 @@ Input: the **closed** candles `Bc` of the timeframe on screen (`closedBars`, so 
 the **confirmed** swings `sw` (the same ones structure uses: wing 4 on intraday, 3 on 1D) and the ATR 14 series. Every
 size is in ATR at the shape's last point; a flag's at the end of its pole, where the move is measured. A shape is
 **forming** until a candle **closes** beyond its key line, then **broken** (`brk` is that candle). The candle of the
-shape's last point counts: its close comes after its high or low. The rules for tops run on the prices as they are; for
+shape's last point counts: its close comes after its high or low. A broken shape is **failed** (`fail` is that candle,
+`far` the level) at the first later close back beyond its other side: a double top's higher top (a bottom's lower
+bottom), the right shoulder, a triangle's other line where it was at the break plus 0.25 ATR, a flag's pause on the far
+side from the break (`failAt`). It keeps its break, key line and target number; the chart drops the target. The rules for tops run on the prices as they are; for
 bottoms (inverse head and shoulders, double bottom, bear flag, descending triangle) the same code runs on negated
 prices (`patSide(B, sw, -1)`), so the two directions cannot drift apart.
 
@@ -39,14 +42,16 @@ lines are still at least 0.5 ATR apart (`lim`); a triangle that narrows past tha
 drawn no further than where they meet. It is reported whichever way it went: the names (ascending, descending) describe
 the shape, not a direction.
 
-**Trend lines**: per side, every pair of swing lows (up) or highs (down) at most five swing points apart, at least 8
-candles and 0.5 ATR apart, with no swing point between them and no close before the second point more than 0.25 ATR
+**Trend lines**: per side, every pair of swing lows (up, the later one higher) or highs (down, the later one lower) at
+most five swing points apart, at least 8 candles and 0.5 ATR apart, with no swing point between them and no close before the second point more than 0.25 ATR
 through the line. Broken by a close more than 0.25 ATR through it after the second point. Shown: the intact line with
 the latest second point (more touches, then the later first point, on a tie), and the line that broke most recently if
 its second point is later than that one's. `touches` = swing points within 0.3 ATR of the line from its first point up
 to the break (a swing just before the break can still be confirmed in the 4 candles after it). An intact line is shown
 while its second point is at most 150 candles old; a broken one for 30 candles after a break that came by then (dotted,
-labelled "Up/Down trend broken"). `all = true` returns every candidate.
+labelled "Up/Down trend broken"). `all = true` returns every candidate. A line is about its two points only: the
+HH/HL/LH/LL marks compare each swing with the one just before it, so a rising line's second low is marked LL when a
+higher low came between the two (the panel says so for that line, the tap text and the methodology in general).
 
 **What is shown** (`patPick`): a forming shape until `PAT_AGE` = 150 candles after its last point; a broken one for
 `PAT_BRK` = 30 candles after its break, if the break came within 150 candles. Candidates are searched over that whole
@@ -63,16 +68,21 @@ beat it, and never against that reading itself. At most the three latest are ret
 
 - Points joined by a solid line (the shape; a triangle's two edges separately), dashed key lines (extended to the
   right edge while forming), a break arrow on the candle that broke, at the price of the line it broke (`p.key`), with a
-  panel-coloured halo, a dotted target line when it is on screen, a faint fill for triangles and flag boxes. Green when
-  the shape is read up, red when read down, violet for a symmetrical triangle; once broken, the colour of the way it
-  broke.
-- One label per shape: "Symmetrical triangle · forming" / "Double top · broke down · target 3,588.70" (short names on
-  phones: "Sym triangle · forming"). It goes above or below the shape's extreme, then at its latest point, then by its key line;
+  panel-coloured halo, a dotted target line when it is on screen, a faint fill for triangles (only from where both
+  edges have started, `area`) and flag boxes. Green when the shape is read up, red when read down, violet for a
+  symmetrical triangle; once broken, the colour of the way it broke; grey (`C.sub`) once failed, with no target line.
+- One label per shape: "Symmetrical triangle · forming" / "Double top · broke down · target 3,588.70" /
+  "Ascending triangle · broke down · failed" (short names on phones: "Sym triangle · forming"). It goes above or below the shape's extreme, then at its latest point, then by its key line;
   if none of those is free (a crowded chart) there is no label, and the Overview still lists the shape.
 - A tap or click on a label says what the shape is, whether it is still forming, how it breaks, and that it is not a
-  forecast (`meaning()` keys `pat:<kind>:<state>`; `tl:<up|down>:<touches>:<i|b>` for trend lines, `i` the right-hand
-  label of an intact line, `b` "broken").
-- The Overview section "Chart patterns": for each shape its state (Forming, Broke up, Broke down), the line to watch,
+  forecast (`meaning()` keys `pat:<kind>:<state>`; `tl:<up|down>:<touches>:<i|b>` for trend lines, `i` the label of
+  an intact line, `b` "broken").
+- Trend line labels are written beside their own line (`tlWord`), not in the right-hand price column: an intact
+  line's price on the newest candle just right of its end, under a rising line and over a falling one (else the other
+  side, ending at the point), never slid along by the pane's edge; "broken" at the break. If that spot is taken, further
+  back along the visible line (about 40 spots), then the short text ("Trend 3,786.64", "Trend broken"), then 11 or
+  22 px further off the line.
+- The Overview section "Chart patterns": for each shape its state (Forming, Broke up, Broke down, Failed), the line to watch,
   what its height would point to, or how long ago it broke ("on the last closed candle" when it just did); for each
   trend line its touches, when it broke, its price on the newest candle (as the chart label shows it) and how far the
   price is from it. "No pattern or trend line found on this timeframe's closed candles." when none.
@@ -104,9 +114,41 @@ beat it, and never against that reading itself. At most the three latest are ret
   a click on the label explains it; the colour follows the break; the Overview lists them with each line's price on
   the newest candle; on 5m an intact and a broken line on each side, one "Broke on the last closed candle"; on a phone
   the short name shows and the page does not scroll sideways.
+- **Screenshot review** (`unit.js`, `ui.js`, "(screenshot review)"): a failed break for each kind and its mirror, a
+  retest that is not a failure, a failure that never moves or undoes itself on any fixture prefix; the fill's corners;
+  `X` between two candles; the shape's name over the shape; both trend lines' labels within a few pixels of their line;
+  the tap text and panel wording; the grey colour and "· failed" label.
 - **Words match the code** (`web/tests/worker.test.js`): the methodology section `#patterns` and the Help answer give the
   same rules and numbers the engine uses, the layers are in the Structure group and off, and no Smart list or setup rule
   uses them.
+
+## Screenshot review (9 Dec 2026)
+
+The owner sent the live chart on all seven timeframes at about 17:57–17:59 UTC. Each was redrawn from the same biquote
+candles cut at that minute with the page's own code; every shape and line matched the rules. Fixed, as asked (1, 2, 3,
+6, 8):
+
+1. **A shape's name at the chart's left edge** (4H, 1H, 30m inverse head and shoulders). The label goes over the shape's
+   middle candle, `(start + end) / 2`, and for an odd sum that is half a candle; lightweight-charts'
+   `logicalToCoordinate` returns 0 for an index that is not whole (173 → 658 px, 173.5 → 0, 174 → 665). `X(i)` now
+   interpolates between the two candles, which also fixes the other fractional uses (`tToI`, the measure tool).
+2. **Triangle fill outside the triangle** (5m, 15m, 30m). The fill ran from the earlier first point, where only one
+   edge exists; it now starts where both have started, where the height is measured.
+3. **No word for a break that did not follow through** (15m: the ascending triangle broke down, then a close went 3.29
+   above its top edge where it was at the break, 3,789.85, more than a quarter of the ATR of 8.61). The failed state above: 15m now reads "Ascending triangle · broke down ·
+   failed", grey, with no target. Checked on the other screenshots: the 30m ascending triangle (a retest that stayed
+   above its lower edge), the inverse head and shoulders on 4H, 1H and 30m and the 5m symmetrical triangle stay broken.
+6. **"Through two higher lows" next to an LL mark**. The marks compare a swing with the one before it, the line with its
+   own first point; the wording now says "two swing lows, the later one higher" and explains the marks (tap text,
+   panel, Help, methodology).
+8. **Trend line labels lost or away from their line** (value labels on 1D, 30m, 15m, 5m in the right column; "Down trend
+   broken" missing on 4H, "Up trend broken" on 1m). Labels are now placed on the line as above. Redrawn on the same
+   candles every line on every timeframe has its label: on a crowded 4H the down line's reads "Trend broken" 25 px under
+   the line, and on 1D the value sits 14 px under the line, the closest free spots.
+
+Left as they are, by the owner's choice: 15m and 30m can give different verdicts on the same triangle (each timeframe
+has its own swings, ATR and closes); a weak-looking inverse head and shoulders that passes the rules; lines that are
+only just intact; minor items.
 
 ## Limits (also on the methodology page)
 
@@ -116,5 +158,6 @@ beat it, and never against that reading itself. At most the three latest are ret
   `SETUP_ANALYZER.md`, and the same split-and-spread method.
 - Pattern recognition is partly a matter of taste. These rules are one strict, written-down reading; another trader's
   eye will accept or reject other shapes.
-- A tap on the line of a shape (not its label) says nothing; only labels carry a meaning. On a crowded chart a label can
-  be dropped (the Overview still lists the shape).
+- A tap on the line of a shape (not its label) says nothing; only labels carry a meaning. On a crowded chart a shape's
+  label can be dropped (the Overview still lists the shape); a trend line's label is tried at many spots along the line
+  first, but on an extremely crowded chart it can still be left out.

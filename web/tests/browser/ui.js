@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
 const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
 (async () => {
-  const app = await serve('S,chart,candle,L,hits:function(){return lineHits},patPanel:function(){renderPatterns()},pcol:function(p){var c=patColor(p);return c===C.up?\'up\':c===C.down?\'down\':c===C.violet?\'violet\':c}'), url = app.url;
+  const app = await serve('S,chart,candle,L,hits:function(){return lineHits},patPanel:function(){renderPatterns()},pcol:function(p){var c=patColor(p);return c===C.up?\'up\':c===C.down?\'down\':c===C.violet?\'violet\':c===C.sub?\'sub\':c},X,Y,patLine,ts:function(){return chart.timeScale()}'), url = app.url;
   const browser = await chromium.launch(), errors = [];
   async function page(w, h, touch) {
     const p = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch });
@@ -100,31 +100,60 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   ok('chart patterns: switching both on draws the 15m fixture\'s symmetrical triangle (forming) and its two trend lines; a label for the shape and one for the down line; the view reads Custom',
     pl.on && pl.view === 'Custom' && pl.pat.join() === 'sym/forming' && pl.tl.join() === 'up/intact/2,down/intact/2' && pl.keys.includes('pat:sym:forming') && pl.keys.includes('tl:down:2:i') &&
     pl.texts.includes('Symmetrical triangle · forming') && pl.texts.some(t => /^Down trend [\d,.]+ ×2$/.test(t)), pl);
+  // screenshot review (Dec 9): a label is written where its shape or line is, never left out or parked at the edge
+  const near = await cq.evaluate(() => { const A = review.S.A, bx = review.hits().boxes, ts = review.ts(), out = {};
+    const a = Math.floor((A.pat[0].start + A.pat[0].end) / 2);
+    out.mid = { a: review.X(a), half: review.X(a + 0.5), b: review.X(a + 1) };
+    const pb = bx.find(b => b.key === 'pat:sym:forming'), p = A.pat[0];
+    out.pat = pb && { x0: pb.x, x1: pb.x + pb.w, from: review.X(p.start), to: review.X(p.lines[0].i1) };
+    out.tl = A.tl.map(t => { const b = bx.find(q => q.key === 'tl:' + t.kind + ':' + t.touches + ':i'); if (!b) return { kind: t.kind, label: false };
+      // the gap between the label's box and the line, at whichever end of the box is closer to it
+      const gap = x => { const ly = review.Y(t.p0 + t.slope * (ts.coordinateToLogical(x) - t.i0)); return ly >= b.y && ly <= b.y + b.h ? 0 : Math.min(Math.abs(b.y - ly), Math.abs(b.y + b.h - ly)); };
+      return { kind: t.kind, label: true, text: b.text, dy: Math.round(Math.min(gap(b.x), gap(b.x + b.w))), box: [b.x, b.y, b.w, b.h].map(Math.round) }; });
+    return out; });
+  ok('chart patterns (screenshot review): a candle index between two candles lies between their x (the chart library itself gives 0 there), so a shape\'s name sits over the shape, not at the chart\'s left edge',
+    near.mid.half > near.mid.a && near.mid.half < near.mid.b && Math.abs(near.mid.half - (near.mid.a + near.mid.b) / 2) < 0.6 &&
+    near.pat && near.pat.x1 > near.pat.from && near.pat.x0 < near.pat.to && near.pat.x0 > 5, near);
+  ok('trend lines (screenshot review): each intact line gets its own label (up and down, not only the one that won a place in the price column), written beside the line itself, within a few pixels of it',
+    near.tl.length === 2 && near.tl.every(t => t.label && t.dy <= 6) && near.tl.some(t => t.kind === 'up' && /^Up trend [\d,.]+ ×2$/.test(t.text)), near.tl);
   const pLbl = await cq.evaluate(() => review.hits().boxes.filter(b => b.key === 'pat:sym:forming').map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))[0]), qb = await cq.locator('#chart').boundingBox();
   await cq.mouse.click(qb.x + pLbl.x, qb.y + pLbl.y); await cq.waitForTimeout(500);
   const pToast = await cq.evaluate(() => { const t = document.getElementById('toast'); return { shown: !t.hidden, explain: t.classList.contains('explain'), text: t.textContent }; });
   ok('chart patterns: a click on the shape\'s label says what it is, that it is still forming, how it breaks, and that it is not a forecast',
     pToast.shown && pToast.explain && /Symmetrical triangle: falling highs over rising lows/.test(pToast.text) && /Still forming/.test(pToast.text) && /closes a quarter of an ATR beyond a line/.test(pToast.text) && /not a forecast/.test(pToast.text), pToast);
+  const tLbl = await cq.evaluate(() => review.hits().boxes.filter(b => b.key === 'tl:down:2:i').map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))[0]);
+  await cq.mouse.click(qb.x + tLbl.x, qb.y + tLbl.y); await cq.waitForTimeout(500);
+  const tToast = await cq.evaluate(() => document.getElementById('toast').textContent);
+  ok('trend lines (screenshot review): a click on a line\'s label says it runs through two swing highs, the later one lower, and that the HH/LL marks compare each swing with the one just before it, not with the line',
+    /Down trend line: the line through two recent swing highs, the later one lower/.test(tToast) && /marks compare each swing with the one just before it, not with the line's other point/.test(tToast) && !/lower highs/.test(tToast), tToast);
   const pc = await cq.evaluate(() => { const p = review.S.A.pat[0], c = o => review.pcol(Object.assign({}, p, o));
-    return { forming: c({}), up: c({ kind: 'asc', dir: 1 }), down: c({ kind: 'asc', dir: 1, brk: p.end + 1, brkDir: -1, state: 'broken' }), symUp: c({ brk: p.end + 1, brkDir: 1, state: 'broken' }) }; });
-  ok('chart patterns: a shape is coloured by the way it is read (violet for a symmetrical triangle) until it breaks, then by the way it broke (an ascending triangle that broke down is red)',
-    pc.forming === 'violet' && pc.up === 'up' && pc.down === 'down' && pc.symUp === 'up', pc);
+    const br = Object.assign({}, p, { kind: 'asc', dir: 1, brk: p.end + 1, brkDir: -1, state: 'broken', target: 3500 }), fl = Object.assign({}, br, { state: 'failed', fail: p.end + 4 });
+    return { forming: c({}), up: c({ kind: 'asc', dir: 1 }), down: c({ kind: 'asc', dir: 1, brk: p.end + 1, brkDir: -1, state: 'broken' }), symUp: c({ brk: p.end + 1, brkDir: 1, state: 'broken' }),
+      failed: review.pcol(fl), brLine: review.patLine(br), flLine: review.patLine(fl), flShort: review.patLine(fl, true) }; });
+  ok('chart patterns: a shape is coloured by the way it is read (violet for a symmetrical triangle) until it breaks, then by the way it broke (an ascending triangle that broke down is red), and grey once the break has failed; its label then says failed, with no target',
+    pc.forming === 'violet' && pc.up === 'up' && pc.down === 'down' && pc.symUp === 'up' && pc.failed === 'sub' &&
+    pc.brLine === 'Ascending triangle · broke down · target 3,500.00' && pc.flLine === 'Ascending triangle · broke down · failed' && pc.flShort === 'Asc triangle · broke down · failed', pc);
   await cq.click('#tab-overview'); await cq.waitForTimeout(300);
   const pp = await cq.evaluate(() => ({ hint: document.getElementById('patTf').textContent, text: document.getElementById('patL').innerText, rows: document.querySelectorAll('#patL li').length, vis: document.getElementById('patSec').getBoundingClientRect().height > 0,
     now: review.S.A.tl.map(t => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(t.p0 + t.slope * (review.S.A.B.length - 1 - t.i0))) }));
   ok('chart patterns: the Overview lists the same shape and lines in words (state, the edges to watch, the height; each trend line\'s price on the newest candle and how far the price is from it), with or without the layers on',
     pp.vis && pp.hint === '15m · closed candles' && pp.rows === 3 && /Symmetrical triangle\s+Forming/.test(pp.text) && /A close beyond either edge breaks it; the widest height is [\d,.]+\./.test(pp.text) &&
-    /Up trend line\s+Intact/.test(pp.text) && /Down trend line\s+Intact/.test(pp.text) && /Through two higher lows, 2 touches\. The line is at [\d,.]+ now; price is [\d,.]+ (above|below) it\./.test(pp.text) &&
+    /Up trend line\s+Intact/.test(pp.text) && /Down trend line\s+Intact/.test(pp.text) && /Through two swing lows, the later one higher, 2 touches\. (Its second point is marked (LL|EL) on the chart: that mark compares it with the swing low just before it, not with the line's first point\. )?The line is at [\d,.]+ now; price is [\d,.]+ (above|below) it\./.test(pp.text) && !/higher lows|lower highs/.test(pp.text) &&
     pp.now.every(v => pp.text.includes('The line is at ' + v + ' now')), pp);
   await cq.keyboard.press('2'); await cq.waitForTimeout(500);
   const p5 = await cq.evaluate(() => ({ text: document.getElementById('patL').innerText, pat: review.S.A.pat.length, tl: review.S.A.tl.map(t => t.kind + '/' + t.state).join() }));
   ok('chart patterns: on 5m the fixture has no shape (the rules are strict); on each side an intact line and a newer one that broke, with when: candles ago, or on the last closed candle',
-    p5.pat === 0 && p5.tl === 'up/intact,up/broken,down/intact,down/broken' && /Up trend line\s+Intact/.test(p5.text) && /Up trend line\s+Broke down\s+Through two higher lows, 2 touches\. Broke 7 candles ago\./.test(p5.text) &&
-    /Down trend line\s+Intact/.test(p5.text) && /Down trend line\s+Broke up\s+Through two lower highs, 2 touches\. Broke on the last closed candle\./.test(p5.text) && !/0 candles ago|triangle/i.test(p5.text), p5);
+    p5.pat === 0 && p5.tl === 'up/intact,up/broken,down/intact,down/broken' && /Up trend line\s+Intact/.test(p5.text) && /Up trend line\s+Broke down\s+Through two swing lows, the later one higher, 2 touches\. (Its second point is marked [A-Z]+ [^.]+\. )?Broke 7 candles ago\./.test(p5.text) &&
+    /Down trend line\s+Intact/.test(p5.text) && /Down trend line\s+Broke up\s+Through two swing highs, the later one lower, 2 touches\. (Its second point is marked [A-Z]+ [^.]+\. )?Broke on the last closed candle\./.test(p5.text) && !/0 candles ago|triangle/i.test(p5.text), p5);
   const pe = await cq.evaluate(() => { const A = review.S.A, keep = [A.pat, A.tl, A.nc], out = {};
     A.pat = []; A.tl = []; review.patPanel(); out.none = document.getElementById('patL').innerText;
     A.nc = 20; review.patPanel(); out.short = document.getElementById('patL').innerText;
     A.pat = keep[0]; A.tl = keep[1]; A.nc = keep[2]; review.patPanel(); out.back = document.querySelectorAll('#patL li').length; return out; });
+  const pf = await cq.evaluate(() => { const A = review.S.A, keep = A.pat, last = A.B.length - 1;
+    A.pat = [{ kind: 'dtop', dir: -1, start: last - 40, end: last - 20, brk: last - 12, brkDir: -1, state: 'failed', fail: last - 3, far: 3800, key: 3700, height: 50, target: 3650, pts: [], lines: [] }];
+    review.patPanel(); const t = document.getElementById('patL').innerText; A.pat = keep; review.patPanel(); return t; });
+  ok('chart patterns (screenshot review): the Overview says when a shape broke and when it failed, where (the other side of the shape) and that its target no longer applies',
+    /Double top\s+Failed\s+21 candles\. Broke down 12 candles ago, then failed 3 candles ago: a close went back above 3,800\.00, the other side of the shape, so its target no longer applies\./.test(pf) && !/3,650/.test(pf), pf);
   ok('chart patterns: a timeframe with neither a shape nor a line says so plainly; too few candles says that; the list comes back with the analysis',
     /^No pattern or trend line found on this timeframe’s closed candles\.$/.test(pe.none) && /^Needs more candles than are loaded on this timeframe\.$/.test(pe.short) && pe.back >= 1, pe);
   await cq.close();

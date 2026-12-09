@@ -72,8 +72,11 @@ beat it, and never against that reading itself. At most the three latest are ret
   edges have started, `area`) and flag boxes. Green when the shape is read up, red when read down, violet for a
   symmetrical triangle; once broken, the colour of the way it broke; grey (`C.sub`) once failed, with no target line.
 - One label per shape: "Symmetrical triangle · forming" / "Double top · broke down · target 3,588.70" /
-  "Ascending triangle · broke down · failed" (short names on phones: "Sym triangle · forming"). It goes above or below the shape's extreme, then at its latest point, then by its key line;
-  if none of those is free (a crowded chart) there is no label, and the Overview still lists the shape.
+  "Ascending triangle · broke down · failed" (short names on phones: "Sym triangle · forming"). It goes above or
+  below the shape's extreme, then at its latest point; if those are taken, at five spots across the shape's width 7,
+  19, 31 and 43 px above and below it (its usual side first), and inside a tall one; then by its key line; then all of
+  that again with the short name. A shape is never left without its name: as a last resort the short name is written
+  on a backdrop where it covers the least of the other labels (`wordCover`, `word(..., force)`).
 - A tap or click on a label says what the shape is, whether it is still forming, how it breaks, and that it is not a
   forecast (`meaning()` keys `pat:<kind>:<state>`; `tl:<up|down>:<touches>:<i|b>` for trend lines, `i` the label of
   an intact line, `b` "broken").
@@ -118,6 +121,8 @@ beat it, and never against that reading itself. At most the three latest are ret
   retest that is not a failure, a failure that never moves or undoes itself on any fixture prefix; the fill's corners;
   `X` between two candles; the shape's name over the shape; both trend lines' labels within a few pixels of their line;
   the tap text and panel wording; the grey colour and "· failed" label.
+- **Names** (`ui.js`, "(names)"): every shape on every fixture timeframe, at 1600 px and on a phone, has its name
+  within 50 px of it (the old placement left the 1m triangle unnamed at 1600 px).
 - **Words match the code** (`web/tests/worker.test.js`): the methodology section `#patterns` and the Help answer give the
   same rules and numbers the engine uses, the layers are in the Structure group and off, and no Smart list or setup rule
   uses them.
@@ -146,6 +151,12 @@ candles cut at that minute with the page's own code; every shape and line matche
    candles every line on every timeframe has its label: on a crowded 4H the down line's reads "Trend broken" 25 px under
    the line, and on 1D the value sits 14 px under the line, the closest free spots.
 
+Then, as asked, **a shape's name is never dropped**. Measured on two candle sets (the recorded fixture, 27 Nov, and the
+live feed on 9 Dec), six cuts each, all seven timeframes, at 1280 px, 1600 px and a 390 px phone with both layers on:
+before, 23 of 120 shapes on screen had no name (19%); after, all 120, every name within 30 px of its shape, none needing
+the last resort. With every layer switched on (80 shapes at 390 and 1280 px) all are named, within 40 px, and one name
+(1D on a phone) used the last resort, covering 71 px² of another label's corner.
+
 Left as they are, by the owner's choice: 15m and 30m can give different verdicts on the same triangle (each timeframe
 has its own swings, ATR and closes); a weak-looking inverse head and shoulders that passes the rules; lines that are
 only just intact; minor items.
@@ -158,6 +169,6 @@ only just intact; minor items.
   `SETUP_ANALYZER.md`, and the same split-and-spread method.
 - Pattern recognition is partly a matter of taste. These rules are one strict, written-down reading; another trader's
   eye will accept or reject other shapes.
-- A tap on the line of a shape (not its label) says nothing; only labels carry a meaning. On a crowded chart a shape's
-  label can be dropped (the Overview still lists the shape); a trend line's label is tried at many spots along the line
-  first, but on an extremely crowded chart it can still be left out.
+- A tap on the line of a shape (not its label) says nothing; only labels carry a meaning. A shape's name is always
+  written (on a very crowded chart over the corner of another label); a trend line's label is tried at many spots along
+  the line first, but on an extremely crowded chart it can still be left out.

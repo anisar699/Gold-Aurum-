@@ -154,6 +154,25 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     review.patPanel(); const t = document.getElementById('patL').innerText; A.pat = keep; review.patPanel(); return t; });
   ok('chart patterns (screenshot review): the Overview says when a shape broke and when it failed, where (the other side of the shape) and that its target no longer applies',
     /Double top\s+Failed\s+21 candles\. Broke down 12 candles ago, then failed 3 candles ago: a close went back above 3,800\.00, the other side of the shape, so its target no longer applies\./.test(pf) && !/3,650/.test(pf), pf);
+  // every shape keeps its name, near it, on every timeframe, on a wide screen and on a phone (crowded with level labels)
+  const named = [];
+  for (const [w, h, touch] of [[1600, 900, false], [390, 844, true]]) {
+    const pg = await page(w, h, touch);
+    if (touch) { await pg.locator('#layersBtn').tap(); await pg.locator('.opt[data-id="pat"]').scrollIntoViewIfNeeded(); await pg.locator('.opt[data-id="pat"]').tap(); await pg.locator('.opt[data-id="tl"]').tap(); }
+    else { await pg.click('#menus >> text=Structure'); await pg.locator('.opt[data-id="pat"]').click(); await pg.locator('.opt[data-id="tl"]').click(); }
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+    for (const tf of ['1m', '5m', '15m', '30m', '1H', '4H', '1D']) {
+      await pg.evaluate(tf => document.querySelector('#tfs [data-tf="' + tf + '"]').click(), tf); await pg.waitForTimeout(400);
+      named.push(...await pg.evaluate(([tf, w]) => { const bx = review.hits().boxes, W = document.getElementById('chart').clientWidth;
+        return review.S.A.pat.map(p => { const xs = p.pts.map(q => review.X(q.i)), ys = p.pts.map(q => review.Y(q.p)), b = bx.find(z => z.key === 'pat:' + p.kind + ':' + p.state);
+          if (!xs.some(x => x != null && x >= 0 && x <= W)) return null;
+          const gap = b ? Math.round(Math.hypot(Math.max(0, Math.min(...xs) - (b.x + b.w), b.x - Math.max(...xs)), Math.max(0, Math.min(...ys) - (b.y + b.h), b.y - Math.max(...ys)))) : null;
+          return { w, tf, key: p.kind + '/' + p.state, text: b ? b.text : null, gap }; }).filter(Boolean); }, [tf, w]));
+    }
+    await pg.close();
+  }
+  ok('chart patterns (names): every shape on the chart has its name, within 50 px of the shape, on every timeframe, at 1600 px and on a phone (a crowded chart tries more spots, then the short name, and never drops it)',
+    named.length >= 4 && named.every(n => n.text && n.gap <= 50) && named.some(n => n.w === 390) && named.some(n => n.w === 1600), named);
   ok('chart patterns: a timeframe with neither a shape nor a line says so plainly; too few candles says that; the list comes back with the analysis',
     /^No pattern or trend line found on this timeframe’s closed candles\.$/.test(pe.none) && /^Needs more candles than are loaded on this timeframe\.$/.test(pe.short) && pe.back >= 1, pe);
   await cq.close();

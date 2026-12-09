@@ -2972,16 +2972,30 @@ details.sa-more summary:hover { color: var(--fg); }
       }
       return false;
     }
-    function word(text, x, y, color, align, base, font, key) {
+    // where a label's text would go: its box (x0, y0, w, h), slid inside the pane at the edges
+    function wordBox(text, x, y, align, base, font) {
       ctx.font = font || ('600 9.5px ' + MONO);
       var w = ctx.measureText(text).width, h = 11;
       var x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x, y0 = base === 'bottom' ? y - h : base === 'top' ? y : y - h / 2;
+      return { x0: clamp(x0, 2, W - w - 2), y0: y0, w: w, h: h };
+    }
+    // how much of the labels already written a label there would cover (its area in px², 0 when free)
+    function wordCover(text, x, y, align, base, font) {
+      var b = wordBox(text, x, y, align, base, font), a = 0;
+      taken.forEach(function (o) {
+        var ox = Math.min(b.x0 + b.w + 2, o.x + o.w) - Math.max(b.x0 - 2, o.x), oy = Math.min(b.y0 + b.h + 1, o.y + o.h) - Math.max(b.y0 - 1, o.y);
+        if (ox > 0 && oy > 0) a += ox * oy;
+      });
+      return a;
+    }
+    // force: write it even where another label is (on a backdrop), for a label that must not be lost
+    function word(text, x, y, color, align, base, font, key, force) {
+      var b = wordBox(text, x, y, align, base, font), w = b.w, h = b.h, x0 = b.x0, y0 = b.y0;
       // a mark off the visible chart gets no label; one at the edge keeps its label whole, slid inside
       // (never cut to "EEP" or "oCH" by the pane's border)
       if (x < 0 || x > W || w + 4 > W) return false;
-      x0 = clamp(x0, 2, W - w - 2);
-      if (!free(x0 - 2, y0 - 1, w + 4, h + 2)) return false;
-      if (wordBg && wordBg(x0, y0, w, h)) { ctx.fillStyle = rgba(C.chart, 0.82); ctx.fillRect(x0 - 3, y0 - 1, w + 6, h + 2); }
+      if (!free(x0 - 2, y0 - 1, w + 4, h + 2)) { if (!force) return false; taken.push({ x: x0 - 2, y: y0 - 1, w: w + 4, h: h + 2 }); }
+      if (force || (wordBg && wordBg(x0, y0, w, h))) { ctx.fillStyle = rgba(C.chart, force ? 0.92 : 0.82); ctx.fillRect(x0 - 3, y0 - 1, w + 6, h + 2); }
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
       ctx.lineWidth = 3; ctx.strokeStyle = rgba(C.chart, 0.9); ctx.strokeText(text, x0, y0);
       ctx.fillStyle = color; ctx.fillText(text, x0, y0);
@@ -3207,12 +3221,35 @@ details.sa-more summary:hover { color: var(--fg); }
       var i0 = p.box ? (p.box.i0 + p.box.i1) / 2 : (p.start + p.end) / 2, up = patAbove(p), ext = up ? -Infinity : Infinity;
       p.pts.forEach(function (q) { ext = up ? Math.max(ext, q.p) : Math.min(ext, q.p); });
       if (p.box) ext = up ? p.box.top : p.box.bot;
-      var lx = X(i0), ly = Y(ext), txt = patLine(p, narrowLbl), f9 = '600 9.5px ' + MONO;
-      // the name goes beside the shape's extreme, then the other side of it, then at its last point
-      var pk = 'pat:' + p.kind + ':' + p.state, ep = p.pts.reduce(function (a, q) { return q.i > a.i ? q : a; }), ex = X(ep.i), ey = Y(ep.p);
-      if (lx != null && ly != null) word(txt, lx, ly + (up ? -7 : 7), col, 'center', up ? 'bottom' : 'top', f9, pk) || word(txt, lx, ly + (up ? 18 : -18), col, 'center', up ? 'top' : 'bottom', f9, pk) ||
-        (ex != null && ey != null && (word(txt, ex, ey + (up ? -8 : 8), col, 'right', up ? 'bottom' : 'top', f9, pk) || word(txt, ex, ey + (up ? 20 : -20), col, 'right', up ? 'top' : 'bottom', f9, pk))) ||
-        (function () { var kx = X(p.start), ky = Y(p.key); return kx != null && ky != null && word(txt, Math.max(4, kx), ky + (up ? 14 : -14), col, 'left', up ? 'top' : 'bottom', f9, pk); })();
+      var lx = X(i0), ly = Y(ext), f9 = '600 9.5px ' + MONO, full = patLine(p, narrowLbl), short = patLine(p, true);
+      // the name goes beside the shape's extreme, then the other side of it, then at its last point; if those are taken,
+      // at spots spread over the shape's width a little further above and below it, and inside a tall one; then by its
+      // key line (which can run away from the shape); then the same with the short name. A shape never loses its name to
+      // a crowd: as a last resort the short name goes, on a backdrop, where it covers the least of the other labels.
+      var pk = 'pat:' + p.kind + ':' + p.state, ep = p.pts.reduce(function (a, q) { return q.i > a.i ? q : a; }), ex = X(ep.i), ey = Y(ep.p), kx = X(p.start), ky = Y(p.key);
+      var spots = [];
+      if (lx != null && ly != null) spots.push([lx, ly + (up ? -7 : 7), 'center', up ? 'bottom' : 'top'], [lx, ly + (up ? 18 : -18), 'center', up ? 'top' : 'bottom']);
+      if (ex != null && ey != null) spots.push([ex, ey + (up ? -8 : 8), 'right', up ? 'bottom' : 'top'], [ex, ey + (up ? 20 : -20), 'right', up ? 'top' : 'bottom']);
+      var sx = [], sy = [];
+      p.pts.forEach(function (q) { var x = X(q.i), y = Y(q.p); if (x != null) sx.push(x); if (y != null) sy.push(y); });
+      if (p.box) [p.box.top, p.box.bot].forEach(function (v) { var y = Y(v); if (y != null) sy.push(y); });
+      if (sx.length && sy.length) {
+        var xa = Math.max(0, Math.min.apply(null, sx)), xb = Math.min(W, Math.max.apply(null, sx)), yt = Math.min.apply(null, sy), yb = Math.max.apply(null, sy), fr = [0.5, 0.3, 0.7, 0.1, 0.9];
+        [7, 19, 31, 43].forEach(function (dy) {
+          [up, !up].forEach(function (above) { fr.forEach(function (f) { spots.push([xa + (xb - xa) * f, above ? yt - dy : yb + dy, 'center', above ? 'bottom' : 'top']); }); });
+        });
+        if (yb - yt > 40) fr.forEach(function (f) { spots.push([xa + (xb - xa) * f, (yt + yb) / 2, 'center', 'middle']); });
+      }
+      if (kx != null && ky != null) spots.push([Math.max(4, kx), ky + (up ? 14 : -14), 'left', up ? 'top' : 'bottom']);
+      spots = spots.filter(function (q) { return q[0] >= 0 && q[0] <= W && q[1] > 12 && q[1] < H - 12; });
+      var named = (short === full ? [full] : [full, short]).some(function (txt) {
+        return spots.some(function (q) { return word(txt, q[0], q[1], col, q[2], q[3], f9, pk); });
+      });
+      if (!named && spots.length) {
+        var best = spots[0], least = Infinity;
+        spots.forEach(function (q) { var c = wordCover(short, q[0], q[1], q[2], q[3], f9); if (c < least) { least = c; best = q; } });
+        word(short, best[0], best[1], col, best[2], best[3], f9, pk, true);
+      }
     });
     // trend line labels sit on their line: an intact line's price on the newest candle just right of it, a broken line's
     // name where it broke. Under a rising line and over a falling one, where the line runs away from the text (else the

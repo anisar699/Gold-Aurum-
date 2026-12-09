@@ -80,4 +80,42 @@ const zB = []; for (let k = 0; k < 60; k++) zB.push(bar(1796688000 + k * 900, 36
 const zSw = L.swings(zB, 4), zZ = L.srZones(zB, zSw, 10, 3595);
 const zTop = zZ.find(q => q.kind === 'R');
 ok('an S/R zone keeps its two counts (swing points, separate tests) and shows the larger', zTop && zTop.n >= 2 && typeof zTop.tests === 'number' && zTop.hits === Math.max(zTop.n, zTop.tests), zTop && { n: zTop.n, tests: zTop.tests, hits: zTop.hits });
+// LBMA fix lines: 10:30 and 15:00 London time on weekdays, with daylight saving; on 1H and lower only.
+const day = (y, m, d) => Date.UTC(y, m, d) / 1000;
+const dayBars = (t0, sec) => { const out = []; for (let t = t0; t < t0 + 86400; t += sec) out.push(bar(t, 3610, 3600)); return out; };
+const iso = t => new Date(t * 1000).toISOString().slice(11, 16);
+const winter = day(2026, 11, 8), summer = day(2026, 6, 7);   // Tue 8 Dec (GMT) and Tue 7 Jul (BST)
+const fixAt = (B, f) => iso(B[f.i].t) + '+' + Math.round(f.frac * 100) + '%';
+const fw = L.lbmaFix(dayBars(winter, 900), 900), fSum = L.lbmaFix(dayBars(summer, 900), 900), fh = L.lbmaFix(dayBars(summer, 3600), 3600);
+ok('LBMA fix in winter (London = UTC): 10:30 and 15:00 UTC, on 15m candles that open at those times',
+  new Date(summer * 1000).getUTCDay() === 2 && fw.length === 2 && fw[0].name === 'AM' && fw[1].name === 'PM' && fixAt(dayBars(winter, 900), fw[0]) === '10:30+0%' && fixAt(dayBars(winter, 900), fw[1]) === '15:00+0%', fw);
+ok('LBMA fix in summer (London = UTC+1): 09:30 and 14:00 UTC, so the lines move with daylight saving', fSum.length === 2 && fixAt(dayBars(summer, 900), fSum[0]) === '09:30+0%' && fixAt(dayBars(summer, 900), fSum[1]) === '14:00+0%', fSum);
+ok('on 1H candles the line sits inside the candle that holds the auction (09:30 UTC is half way into the 09:00 candle)', fh.length === 2 && fixAt(dayBars(summer, 3600), fh[0]) === '09:00+50%' && fixAt(dayBars(summer, 3600), fh[1]) === '14:00+0%', fh);
+ok('no LBMA fix on a Saturday, and none on 4H or daily candles', L.lbmaFix(dayBars(day(2026, 11, 12), 900), 900).length === 0 && L.lbmaFix(dayBars(winter, 14400), 14400) === null && L.lbmaFix(dayBars(winter, 86400), 86400) === null);
+ok('a missing candle leaves out its line (no 10:30 candle, no AM line)', L.lbmaFix(dayBars(winter, 900).filter(b => iso(b.t) !== '10:30'), 900).map(f => f.name).join() === 'PM');
+
+// Market regime: efficiency ratio of the last 20 candles and the ATR's place among the earlier ATRs.
+const closes = cs => cs.map((c, k) => ({ t: k * 900, o: c, h: c + 1, l: c - 1, c, v: 1 }));
+const walk = steps => { let c = 3600; const o = [c]; steps.forEach(s => { c += s; o.push(c); }); return closes(o); };
+const up30 = walk(Array(30).fill(1)), dn30 = walk(Array(30).fill(-1)), zig = walk(Array.from({ length: 30 }, (_, k) => k % 2 ? -1 : 1));
+const mix = walk(Array.from({ length: 30 }, (_, k) => k % 5 < 3 ? 1 : -1)), none = Array(31).fill(null);   // 3 up, 2 down in every 5: net 4 in 20 steps
+const rUp = L.regime(up30, none), rDn = L.regime(dn30, none), rZig = L.regime(zig, none), rMix = L.regime(mix, none);
+ok('regime: a straight climb is trending up (efficiency 1), a straight fall trending down',
+  rUp.kind === 'trend' && rUp.dir === 1 && rUp.er === 1 && L.regimeLabel(rUp) === 'Trending up' && L.regimeClass(rUp) === 'pos' &&
+  rDn.kind === 'trend' && rDn.dir === -1 && L.regimeLabel(rDn) === 'Trending down' && L.regimeClass(rDn) === 'neg', { rUp, rDn });
+ok('regime: up and down in turn is ranging (efficiency 0), 12 up and 8 down in 20 steps is mixed (0.2), no colour for either',
+  rZig.kind === 'range' && rZig.er === 0 && L.regimeLabel(rZig) === 'Ranging' && rMix.kind === 'mixed' && Math.abs(rMix.er - 0.2) < 1e-9 && L.regimeLabel(rMix) === 'Mixed' &&
+  L.regimeClass(rZig) === '' && L.regimeClass(rMix) === '', { rZig, rMix });
+ok('regime: the net move and the distance travelled are reported in dollars; flat candles are ranging, not a division by zero',
+  rUp.net === 20 && rUp.path === 20 && rZig.net === 0 && L.regime(closes(Array(30).fill(3600)), none).er === 0 && L.regime(closes(Array(30).fill(3600)), none).kind === 'range');
+ok('regime: fewer than 21 candles, or a candle past the end, gives none', L.regime(up30.slice(0, 20), none) === null && L.regime(up30, none, 99) === null && L.regime(up30, none, 19) === null && L.regime(up30, none, 20) !== null);
+const atrs = n => Array.from({ length: n }, (_, k) => k % 100 + 1), B200 = closes(Array.from({ length: 200 }, (_, k) => 3600 + (k % 7)));
+const aMid = atrs(200); aMid[199] = 50.5; const aHi = atrs(200); aHi[199] = 500; const aLo = atrs(200); aLo[199] = 0.5;
+const vMid = L.regime(B200, aMid), vHi = L.regime(B200, aHi), vLo = L.regime(B200, aLo);
+ok('regime: volatility is the share of earlier ATRs that are lower: about half is normal, above 80 high, below 20 low',
+  vMid.pct === 50 && vMid.vol === 'normal' && vMid.of === 199 && vHi.pct === 100 && vHi.vol === 'high' && vLo.pct === 0 && vLo.vol === 'low', { vMid, vHi, vLo });
+const early = L.regime(B200, aMid, 60);
+ok('regime: with fewer than 100 earlier ATRs the volatility is left out (no percentile of too few), the trend part still works',
+  early.pct === null && early.vol === null && early.of === 60 && early.kind && L.regime(B200, aMid, 99).pct === null && L.regime(B200, aMid, 100).pct !== null, { early });
+ok('regime: a missing ATR (the first candles) is skipped, and no ATR array at all still gives the trend part', L.regime(B200, [null, null, ...aMid.slice(2)]).of === 197 && L.regime(B200, null).vol === null && L.regime(B200, null).kind);
 done();

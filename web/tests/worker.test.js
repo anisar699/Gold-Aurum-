@@ -1640,6 +1640,17 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       names.every(n => /width="\d+" height="\d+"/.test(tag(n))) && /<meta property="og:image" content="\/img\/chart-desktop\.jpg">/.test(homeSrc), { webpTotal, jpgTotal });
     ok('the phone picture is not drawn where the live demo frame loads (wide screen, mouse): the CSS and the script use the same condition',
       /@media \(min-width: 900px\) and \(pointer: fine\) \{ \.shot \.phone \{ display: none; \} \}/.test(homeSrc) && /matchMedia\('\(min-width: 900px\) and \(pointer: fine\)'\)/.test(homeSrc));
+    // Finding 9: the hero's top badge no longer says LIVE over a preview that says RECORDED
+    const eyebrow = (/<span class="eyebrow">(.*?)<\/span>/.exec(homeSrc) || [, ''])[1].replace(/<[^>]+>/g, '');
+    ok('the hero badge says the live chart is the full Terminal, and the preview under it says recorded: no "Live XAU/USD" next to "Recorded preview"',
+      eyebrow === 'Live chart in the full Terminal' && !/Live XAU\/USD/.test(eyebrow) && /<span class="bn">Recorded preview<\/span>/.test(homeSrc) && /recorded candles/.test(homeSrc));
+    // Regime and LBMA fix: described on the methodology page and in Help, with the same rules the chart uses
+    const methSrc = read('learn/methodology.html'), chartSrc = read('xau-live.html');
+    ok('methodology and Help describe the market regime (20 candles, efficiency 0.35 / 0.15, volatility 80 / 20 after 100 candles) and the LBMA fix (10:30 and 15:00 London) as the chart computes them',
+      /<h2 id="regime">Market regime and the LBMA gold fix<\/h2>/.test(methSrc) && /From 0\.35 it reads/.test(methSrc) && /up to 0\.15/.test(methSrc) && /high<\/em>\s+from 80%/.test(methSrc) && /100 earlier candles/.test(methSrc) &&
+      /10:30 \(AM\) and 15:00 \(PM\) London time/.test(methSrc) && /do not predict a\s+move/.test(methSrc) && /it is not a\s+forecast|It is not a\s+forecast/.test(methSrc) &&
+      /er >= 0\.35 \? 'trend' : er <= 0\.15 \? 'range' : 'mixed'/.test(chartSrc) && /out\.pct >= 80 \? 'high' : out\.pct <= 20 \? 'low'/.test(chartSrc) && /tot >= 100/.test(chartSrc) && /var FIX_AT = \[\[630, 'AM'\], \[900, 'PM'\]\]/.test(chartSrc) && /var N = 20/.test(chartSrc) &&
+      /What are the Market regime and the LBMA gold fix\?/.test(read('help.html')) && read('help.html').includes('href="/methodology#regime"'));
     // the contact address is written into the HTML by the Worker (the footer and the contact answer), once, escaped
     const withMail = Plans.fillHome(homeSrc, { plans: [], support: 'help@example.com' }), noMail = Plans.fillHome(homeSrc, { plans: [] }), odd = Plans.fillHome(homeSrc, { plans: [], support: 'a"<b>@x.co' });
     ok('GEO: the support address is in the landing page HTML for a reader without JavaScript (footer and "How do I contact you?"), escaped; none when the admin set none; the page script writes it once',

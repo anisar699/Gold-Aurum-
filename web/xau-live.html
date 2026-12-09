@@ -334,6 +334,7 @@ a { color: var(--gold-soft); }
 @supports not (background: color-mix(in srgb, red 50%, transparent)) { .legend { background: var(--chart); } }
 .legend b { color: var(--fg); font-weight: 600; font-family: var(--font-display); font-size: 13.5px; letter-spacing: .04em; }
 .legend .k { color: var(--muted); }
+.legend .rgm { display: none; }
 .loading {
   position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
   background: var(--chart); color: var(--sub); font-size: 13px; text-align: center; padding: 20px;
@@ -367,6 +368,8 @@ a { color: var(--gold-soft); }
 .gauge { width: 150px; flex: none; }
 .gauge text { font-family: var(--font-display); font-size: 8.5px; letter-spacing: .08em; fill: var(--muted); }
 .verdict { font-family: var(--font-display); font-weight: 700; font-size: 27px; letter-spacing: .04em; text-transform: uppercase; line-height: 1; }
+.reg-v { font-family: var(--font-display); font-weight: 700; font-size: 27px; letter-spacing: .04em; text-transform: uppercase; line-height: 1; }
+.reg-t { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--sub); }
 .counts { display: flex; gap: 12px; margin-top: 7px; font-size: 11.5px; color: var(--sub); }
 .counts b { font-family: var(--font-mono); }
 .votes { margin-top: 4px; font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
@@ -727,6 +730,7 @@ details.sa-more summary:hover { color: var(--fg); }
   .rbar { flex: 1 1 auto; width: auto; min-width: 40px; }
   .legend { font-size: 10.5px; }
   .legend .ind { display: none; }
+  .legend .rgm { display: inline; }
   /* the timeframes take the first row; the second is View, Layers and Draw, each a menu that opens downwards, with
      Full view and Reset view at its right end: nothing to scroll sideways */
   .tools { flex-wrap: wrap; overflow: visible; gap: 6px; padding: 7px 10px; }
@@ -846,6 +850,13 @@ details.sa-more summary:hover { color: var(--fg); }
             </div>
             <div class="sigs" id="sigs"></div>
             <p class="caption">The score: moving-average and oscillator votes are averaged per group, then the two groups are averaged, as in TradingView's Technical Ratings. Above +0.1 is Buy, above +0.5 Strong Buy. A summary of the indicators, not a probability.</p>
+          </section>
+          <section class="sec" id="regSec" aria-labelledby="regTitle">
+            <h2><span class="lbl" id="regTitle">Market regime</span><span class="hint" id="regTf">15m</span></h2>
+            <div class="reg-v" id="regV">—</div>
+            <p class="reg-t" id="regT"></p>
+            <p class="reg-t" id="regVol"></p>
+            <p class="caption">A description of the last 20 closed candles on this timeframe, not a forecast. Efficiency is the net move divided by the distance price travelled: 1 is a straight line, 0 a round trip. From 0.35 counts as trending, up to 0.15 as ranging. Volatility compares the latest ATR (14) with the earlier candles loaded on this chart.</p>
           </section>
           <section class="sec">
             <h2><span class="lbl">Multi-timeframe</span><span class="hint">EMA trend · RSI · MACD</span></h2>
@@ -1047,6 +1058,7 @@ details.sa-more summary:hover { color: var(--fg); }
     { id: 'piv',    g: 'g-levels', name: 'Pivots · PDH/PDL', sw: '--sub', on: true, desc: 'Traditional pivots (D to 15m, W to 4H, M on 1D), prev day/week H/L' },
     { id: 'fib',    g: 'g-levels', name: 'Fibonacci (150-bar range)', sw: '--violet', on: false, desc: 'Retracement of the high and low of the last 150 bars' },
     { id: 'sess',   g: 'g-levels', name: 'Sessions · Asia range', sw: '--violet', on: true, desc: 'Asia range (00:00–06:00 UTC), London and New York bars' },
+    { id: 'fix',    g: 'g-levels', name: 'LBMA gold fix', sw: '--gold', on: true, desc: 'The two daily LBMA gold price auctions, 10:30 and 15:00 London time (1H and lower)' },
     { id: 'vp',     g: 'g-levels', name: 'Volume profile', sw: '--info', on: true, desc: 'Tick counts spread over each bar, visible range' },
     { id: 'heat',   g: 'g-liq', name: 'Hypothetical leverage levels', sw: '--warn', on: false, desc: 'Scenario, not data: where 10–100x positions would liquidate' },
     { id: 'heatx',  g: 'g-liq', name: 'Hypothetical leverage heatmap', sw: '--warn', on: false, desc: 'Every assumed leveraged cohort as a line' },
@@ -1074,8 +1086,8 @@ details.sa-more summary:hover { color: var(--fg); }
   // (on 1m they form and fill every few minutes). No moving averages or VWAP: their lines cut through the drawings.
   // While it is the chosen view it follows each change of timeframe.
   var SMART = {
-    m1: ['sr', 'conf', 'piv', 'sess', 'swp', 'ms', 'rsi', 'setups'],
-    low: ['sr', 'conf', 'piv', 'sess', 'swp', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups'],
+    m1: ['sr', 'conf', 'piv', 'sess', 'fix', 'swp', 'ms', 'rsi', 'setups'],
+    low: ['sr', 'conf', 'piv', 'sess', 'fix', 'swp', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups'],
     mid: ['sr', 'conf', 'piv', 'swp', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups'],
     high: ['sr', 'conf', 'piv', 'eq', 'ms', 'ob', 'fvg', 'rsi', 'setups']
   };
@@ -1680,6 +1692,43 @@ details.sa-more summary:hover { color: var(--fg); }
     });
     return box;
   }
+  // The LBMA Gold Price auctions, 10:30 and 15:00 London time on weekdays (daylight saving follows the zone database;
+  // London bank holidays have no auction but are not known here). For each, the candle that holds it and how far
+  // into that candle it falls (0 to 1), so a line sits at the right time even on a 15m or 1H candle. 1H and lower.
+  var FIX_AT = [[630, 'AM'], [900, 'PM']];
+  function lbmaFix(B, sec) {
+    if (sec > 3600 || !FMT_LON) return null;
+    var out = [], span = sec / 60, i, f, lm, wd;
+    for (i = 0; i < B.length; i++) {
+      wd = new Date(B[i].t * 1000).getUTCDay(); if (wd < 1 || wd > 5) continue;
+      lm = zoneMin(FMT_LON, 'L', B[i].t); if (lm < 0) continue;
+      for (f = 0; f < FIX_AT.length; f++) if (lm <= FIX_AT[f][0] && FIX_AT[f][0] < lm + span) out.push({ i: i, frac: (FIX_AT[f][0] - lm) / span, name: FIX_AT[f][1] });
+    }
+    return out;
+  }
+  // The market regime at candle i of one timeframe's candles B (atr: their ATR 14). Trend strength is Kaufman's
+  // efficiency ratio over the 20 candles up to i: the net move divided by the distance price travelled, 1 for a
+  // straight line and 0 for a round trip. From 0.35 the market counts as trending, up to 0.15 as ranging, in
+  // between as mixed. Volatility is the share of the earlier ATRs on this timeframe that are lower than this one
+  // (a percentile), high from 80 and low up to 20; it is left out until 100 earlier values exist.
+  function regime(B, atr, i) {
+    var N = 20, path = 0, k;
+    if (i == null) i = B.length - 1;
+    if (!B || i < N || i >= B.length) return null;
+    for (k = i - N + 1; k <= i; k++) path += Math.abs(B[k].c - B[k - 1].c);
+    var net = B[i].c - B[i - N].c, er = path > 0 ? Math.abs(net) / path : 0;
+    var out = { er: er, net: net, path: path, n: N, kind: er >= 0.35 ? 'trend' : er <= 0.15 ? 'range' : 'mixed', dir: net > 0 ? 1 : net < 0 ? -1 : 0, atr: null, pct: null, of: 0, vol: null };
+    var cur = atr && atr[i];
+    if (cur != null) {
+      var lower = 0, tot = 0;
+      for (k = 0; k < i; k++) if (atr[k] != null) { tot++; if (atr[k] < cur) lower++; }
+      out.atr = cur; out.of = tot;
+      if (tot >= 100) { out.pct = Math.round(100 * lower / tot); out.vol = out.pct >= 80 ? 'high' : out.pct <= 20 ? 'low' : 'normal'; }
+    }
+    return out;
+  }
+  function regimeLabel(r) { return r.kind === 'trend' ? (r.dir > 0 ? 'Trending up' : 'Trending down') : r.kind === 'range' ? 'Ranging' : 'Mixed'; }
+  function regimeClass(r) { return r.kind === 'trend' ? (r.dir > 0 ? 'pos' : 'neg') : ''; }
   // Classic floor pivots. The period follows the chart like TradingView's "Auto" setting: daily pivots up
   // to 15m, weekly up to 4H, monthly on 1D, always from the last completed period (on a weekend, Friday's
   // session and this week). Previous day and week high/low are kept on every chart.
@@ -2269,6 +2318,8 @@ details.sa-more summary:hover { color: var(--fg); }
     A.swp = sweeps(Bc, sw, sn);
     A.sess = sessions(B, sec);
     if (A.sess) asiaWhole(A.sess.last, B);
+    A.fix = lbmaFix(B, sec);
+    A.reg = regime(Bc, I.atr, Bc.length - 1);
     A.pools = pools(Bc, sw, price);
     A.vp = visibleProfile(B);
     A.conf = overlapZones(['15m', '1H', '4H'].map(zonesFor).filter(Boolean), price);
@@ -2511,6 +2562,14 @@ details.sa-more summary:hover { color: var(--fg); }
       ctx.fillStyle = rgba(C.violet, 0.055); ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       ctx.strokeStyle = rgba(C.violet, 0.4); ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
       ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(x1 - x0), Math.round(y1 - y0)); ctx.setLineDash([]);
+    });
+    // LBMA fix: a thin dotted line at each auction, from the top to the bottom of the pane
+    if (S.on.fix && A.fix) A.fix.forEach(function (f) {
+      if (f.i < vr.from - 2 || f.i > vr.to + 2) return;
+      var xc = X(f.i); if (xc == null) return;
+      var x = Math.round(xc - bw / 2 + f.frac * bw) + 0.5; if (x < 0 || x > W) return;
+      ctx.strokeStyle = rgba(C.gold, 0.7); ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
     });
     // volume profile on the left edge
     if (S.on.vp && A.vp) {
@@ -2806,6 +2865,13 @@ details.sa-more summary:hover { color: var(--fg); }
         }
       });
     }
+    // LBMA fix labels at the top, beside their lines
+    if (S.on.fix && A.fix) A.fix.forEach(function (f) {
+      if (f.i < vr.from - 2 || f.i > vr.to + 2) return;
+      var xc = X(f.i); if (xc == null) return;
+      var lx = xc - bw / 2 + f.frac * bw + 3;
+      word('LBMA ' + f.name, lx, 4, C.gold, 'left', 'top', '600 9px ' + MONO, 'fix') || word('LBMA ' + f.name, lx, H - 30, C.gold, 'left', 'bottom', '600 9px ' + MONO, 'fix');
+    });
     if (S.measure) drawMeasure(ctx, W, H);
     placed.forEach(function (o) { tag(ctx, o.l.text, xR, o.y, o.l.color, null, 'right'); });
   }
@@ -2854,14 +2920,18 @@ details.sa-more summary:hover { color: var(--fg); }
     var b = B[i], pc = i ? B[i - 1].c : b.o, ch = b.c - pc, el = $('legend');
     var I = A && A.I;
     var cls = ch >= 0 ? 'pos' : 'neg';
+    // the regime at this candle (the last closed one while the newest is still forming)
+    var ri = A ? Math.min(i, A.nc - 1) : -1, rg = !A ? null : ri === A.nc - 1 ? A.reg : regime(B, I.atr, ri);
     var h = '<b>XAU/USD · ' + S.tf + '</b> <span class="k">' + crossTime(b.t) + (b.partial ? ' · partial bar' : '') + '</span><br>' +
-      '<span class="k">O</span> ' + fmt(b.o) + ' <span class="k">H</span> ' + fmt(b.h) + ' <span class="k">L</span> ' + fmt(b.l) + ' <span class="k">C</span> <span class="' + cls + '">' + fmt(b.c) + ' (' + (ch >= 0 ? '+' : '') + fmt(ch) + ')</span>';
+      '<span class="k">O</span> ' + fmt(b.o) + ' <span class="k">H</span> ' + fmt(b.h) + ' <span class="k">L</span> ' + fmt(b.l) + ' <span class="k">C</span> <span class="' + cls + '">' + fmt(b.c) + ' (' + (ch >= 0 ? '+' : '') + fmt(ch) + ')</span>' +
+      (rg ? '<span class="rgm"> · <span class="' + regimeClass(rg) + '">' + regimeLabel(rg) + '</span></span>' : '');
     if (I) {
       var parts = [];
       if (S.on.ema) parts.push('<span style="color:' + C.ema20 + '">EMA20 ' + fmt(I.ema20[i]) + '</span>', '<span style="color:' + C.ema50 + '">EMA50 ' + fmt(I.ema50[i]) + '</span>', '<span style="color:' + C.ema200 + '">EMA200 ' + (I.ema200[i] == null && B.length < 200 ? 'needs 200 bars (' + B.length + ')' : fmt(I.ema200[i])) + '</span>');
       if (S.on.vwap) parts.push('<span style="color:' + C.vwap + '">VWAP·' + I.vwapA + (I.vwap.partial ? '*' : '') + ' ' + fmt(I.vwap[i]) + '</span>');
       parts.push('<span class="k">RSI</span> ' + fmt(I.rsi[i], 1));
       parts.push('<span class="k">MACD</span> ' + fmt(I.hist[i], 2));
+      if (rg) parts.push('<span class="k">Regime</span> <span class="' + regimeClass(rg) + '">' + regimeLabel(rg) + '</span>' + (rg.vol ? ' <span class="k">· vol ' + rg.vol + '</span>' : ''));
       h += '<br><span class="ind">' + parts.join('  ') + '</span>';
     }
     el.innerHTML = h;
@@ -2893,8 +2963,18 @@ details.sa-more summary:hover { color: var(--fg); }
     });
     if (S.tab === 'overview') $('sigs').innerHTML = h;
     $('atrv').textContent = fmt(A.atr) + ' (' + S.tf + ')';
-    if (S.tab === 'overview') renderMTF(); else if (S.tab === 'levels') renderLadder(); else if (S.tab === 'setups') renderSetups(); else renderLiq();
+    if (S.tab === 'overview') { renderRegime(); renderMTF(); } else if (S.tab === 'levels') renderLadder(); else if (S.tab === 'setups') renderSetups(); else renderLiq();
     updateHud(); updateCountdown();
+  }
+
+  function renderRegime() {
+    var A = S.A, r = A && A.reg, v = $('regV');
+    $('regTf').textContent = S.tf + ' · last ' + (r ? r.n : 20) + ' candles';
+    if (!r) { v.textContent = '—'; v.className = 'reg-v'; $('regT').textContent = 'Needs more candles than are loaded on this timeframe.'; $('regVol').textContent = ''; return; }
+    v.textContent = regimeLabel(r); v.className = 'reg-v ' + regimeClass(r);
+    $('regT').textContent = 'Price moved ' + fmt(Math.abs(r.net)) + ' net while it travelled ' + fmt(r.path) + ' (efficiency ' + r.er.toFixed(2) + ').';
+    $('regVol').textContent = r.pct == null ? 'Volatility: needs 100 earlier candles on this timeframe (' + r.of + ' loaded).'
+      : 'Volatility ' + r.vol + ': the ATR of ' + fmt(r.atr) + ' is above ' + r.pct + '% of the ' + r.of + ' earlier candles loaded.';
   }
 
   var mtfCache = {};
@@ -3960,7 +4040,8 @@ details.sa-more summary:hover { color: var(--fg); }
       'fvg:-1': 'Fair value gap down: a gap left by a fast move down. Price often comes back to fill it. The faded part is already filled; the gap goes once 80% of it is.',
       wknd: 'The market was closed here (a weekend or a holiday). The chart skips the closed days, so the last candle before and the first after sit side by side.',
       fib: 'Fibonacci retracement of the last 150 candles’ range: pullbacks often pause near 0.5 and 0.618.',
-      sess: 'Session bars: when Asia, London and New York trade. London and the New York open usually move gold the most.'
+      sess: 'Session bars: when Asia, London and New York trade. London and the New York open usually move gold the most.',
+      fix: 'LBMA gold fix: the benchmark gold price is set in an auction at 10:30 (AM) and 15:00 (PM) London time on London business days. Many gold deals are priced off it, so some traders watch those times. The chart marks the times; it does not predict a move.'
     })[key] || null;
   }
   function explainAt(x, y) {

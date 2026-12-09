@@ -45,7 +45,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     dt.menus && dt.draw && !dt.layersBtn && !dt.drawBtn && dt.view === 'Smart' && dt.tools < 60, dt);
   const onNowD = () => d.evaluate(() => ({ on: Object.keys(review.S.on).filter(k => review.S.on[k]).sort().join(), name: document.getElementById('viewName').textContent, view: review.S.view }));
   const s15 = await onNowD();
-  ok('desktop: a first visit starts on the Smart view, with the layers it picks for 15m', s15.view === 'smart' && s15.name === 'Smart' && s15.on === 'conf,eq,fvg,ms,ob,piv,rsi,sess,setups,sr,swp', s15);
+  ok('desktop: a first visit starts on the Smart view, with the layers it picks for 15m', s15.view === 'smart' && s15.name === 'Smart' && s15.on === 'conf,eq,fix,fvg,ms,ob,piv,rsi,sess,setups,sr,swp', s15);
   // the Smart view follows the timeframe: no blocks, gaps or equal highs and lows on 1m, fewer layers on 4H, back on 15m
   await d.keyboard.press('1'); await d.waitForTimeout(300);
   const s1 = await onNowD();
@@ -54,8 +54,40 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   await d.keyboard.press('3'); await d.waitForTimeout(300);
   const s15b = await onNowD();
   ok('Smart view: 1m leaves out order blocks, gaps and equal highs and lows; 4H drops the intraday layers; back on 15m they come back; never the EMAs or VWAP',
-    s1.name === 'Smart' && s1.on === 'conf,ms,piv,rsi,sess,setups,sr,swp' && ![s1, s4h, s15].some(x => /ema|vwap/.test(x.on)) &&
+    s1.name === 'Smart' && s1.on === 'conf,fix,ms,piv,rsi,sess,setups,sr,swp' && ![s1, s4h, s15].some(x => /ema|vwap/.test(x.on)) &&
     s4h.name === 'Smart' && s4h.on === 'conf,eq,fvg,ms,ob,piv,rsi,setups,sr' && s15b.on === s15.on && s15b.name === 'Smart' && (await d.evaluate(() => localStorage.getItem('aurum.view'))) === '"smart"', { s1, s4h, s15b });
+  // LBMA gold fix lines and the market regime (15m, desktop, the Smart view)
+  const fx = await d.evaluate(() => { const A = review.S.A, bx = review.hits().boxes.filter(b => b.key === 'fix');
+    return { on: !!review.S.on.fix, n: A.fix && A.fix.length, names: A.fix && [...new Set(A.fix.map(f => f.name))].sort().join(), boxes: bx.map(b => b.text), y: bx.map(b => b.y) }; });
+  ok('LBMA fix: on in the Smart view on 15m, both auctions found in the loaded candles, a label for at least one on the chart', fx.on && fx.n >= 2 && fx.names === 'AM,PM' && fx.boxes.length >= 1 && fx.boxes.every(t => /^LBMA (AM|PM)$/.test(t)), fx);
+  const fxLbl = await d.evaluate(() => review.hits().boxes.filter(b => b.key === 'fix').map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))[0]);
+  const cbx = await d.locator('#chart').boundingBox();
+  await d.mouse.click(cbx.x + fxLbl.x, cbx.y + fxLbl.y); await d.waitForTimeout(500);
+  const fxToast = await d.evaluate(() => { const t = document.getElementById('toast'); return { shown: !t.hidden, explain: t.classList.contains('explain'), text: t.textContent }; });
+  ok('LBMA fix: a click on its label says what it is (10:30 and 15:00 London, an auction) without calling a move', fxToast.shown && fxToast.explain && /10:30/.test(fxToast.text) && /15:00 \(PM\) London/.test(fxToast.text) && /does not predict a move/.test(fxToast.text), fxToast);
+  await d.click('#tab-overview'); await d.mouse.move(5, 5); await d.waitForTimeout(500);
+  const rg = await d.evaluate(() => { const A = review.S.A, ind = document.querySelector('#legend .ind'), first = document.querySelector('#legend .rgm');
+    return { kind: A.reg && A.reg.kind, ind: ind && ind.textContent, firstShown: first && getComputedStyle(first).display, regV: document.getElementById('regV').textContent, regT: document.getElementById('regT').textContent,
+      regVol: document.getElementById('regVol').textContent, hint: document.getElementById('regTf').textContent, secVisible: document.getElementById('regSec').getBoundingClientRect().height > 0 }; });
+  ok('regime: the chart legend and the Overview agree (label, efficiency, volatility percentile of the loaded candles); the copy on the price line is for phones only',
+    rg.kind && /Regime (Trending up|Trending down|Ranging|Mixed)/.test(rg.ind) && rg.ind.includes(rg.regV) && /vol (low|normal|high)/.test(rg.ind) && rg.firstShown === 'none' &&
+    /^Price moved [\d,.]+ net while it travelled [\d,.]+ \(efficiency \d\.\d\d\)\.$/.test(rg.regT) && /^Volatility (low|normal|high): the ATR of [\d,.]+ is above \d+% of the \d+ earlier candles loaded\.$/.test(rg.regVol) &&
+    rg.hint === '15m · last 20 candles' && rg.secVisible, rg);
+  await d.mouse.move(cbx.x + 120, cbx.y + 250); await d.waitForTimeout(300);
+  const hov = await d.evaluate(() => document.querySelector('#legend .ind').textContent);
+  ok('regime: moving the crosshair back over older candles shows the regime as it was there (the chip stays, tied to the hovered candle)', /Regime (Trending up|Trending down|Ranging|Mixed)/.test(hov), hov);
+  await d.click('#tfs button[data-tf="4H"]'); await d.mouse.move(5, 5); await d.waitForTimeout(600);
+  const f4 = await d.evaluate(() => ({ fix: review.S.A.fix, on: !!review.S.on.fix, boxes: review.hits().boxes.filter(b => b.key === 'fix').length, reg: review.S.A.reg && review.S.A.reg.kind, regTf: document.getElementById('regTf').textContent }));
+  ok('LBMA fix: none on 4H (an auction sits inside a 4H candle), the regime still reads on 4H', f4.fix === null && !f4.on && f4.boxes === 0 && f4.reg && f4.regTf === '4H · last 20 candles', f4);
+  await d.click('#tfs button[data-tf="15m"]'); await d.waitForTimeout(400);
+  const g = await page(1280, 720);
+  await g.click('#menus >> text=Levels'); await g.waitForTimeout(200);
+  const opt = g.locator('.opt[data-id="fix"]');
+  const optInfo = await opt.evaluate(b => ({ text: b.textContent, pressed: b.getAttribute('aria-pressed') }));
+  await opt.click(); await g.waitForTimeout(300);
+  const fxOff = await g.evaluate(() => ({ on: !!review.S.on.fix, boxes: review.hits().boxes.filter(b => b.key === 'fix').length, view: document.getElementById('viewName').textContent }));
+  ok('LBMA fix: a switch in the Levels menu ("LBMA gold fix", on); turning it off removes the labels and the view reads Custom', /LBMA gold fix/.test(optInfo.text) && optInfo.pressed === 'true' && !fxOff.on && fxOff.boxes === 0 && fxOff.view === 'Custom', { optInfo, fxOff });
+  await g.close();
   // the View menu: the main views with a tick on the one in use, More views for the rest; arrow keys and Enter choose one
   await d.click('#viewBtn');
   const vm = await d.evaluate(() => ({ rows: [...document.querySelectorAll('#pop [data-view]')].map(b => b.dataset.view + (b.getAttribute('aria-current') ? '*' : '') + (b.disabled ? '-' : '')).join(),
@@ -175,7 +207,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const lm = await q.evaluate(() => { const p = document.getElementById('pop'), r = p.getBoundingClientRect();
     return { open: !p.hidden, heads: [...p.querySelectorAll('.ph .lbl')].map(x => x.textContent).join(), opts: p.querySelectorAll('.opt[data-id]').length, l: r.left, r: r.right, t: r.top, b: r.bottom,
       below: r.top >= document.getElementById('layersBtn').getBoundingClientRect().bottom }; });
-  ok('phone: Layers opens downwards inside the screen with every layer under its group heading', lm.open && lm.heads === 'Levels,Liquidity,Structure,Indicators' && lm.opts === 23 && lm.l >= 0 && lm.r <= 390 && lm.b <= 844 && lm.below, lm);
+  ok('phone: Layers opens downwards inside the screen with every layer under its group heading', lm.open && lm.heads === 'Levels,Liquidity,Structure,Indicators' && lm.opts === 24 && lm.l >= 0 && lm.r <= 390 && lm.b <= 844 && lm.below, lm);
   await q.locator('#pop .ph button[data-all="g-ind"]').tap();
   const ind = await q.evaluate(() => ['ema', 'vwap', 'bb', 'st', 'vol', 'rsi', 'macd'].every(k => review.S.on[k]));
   ok('phone: Toggle all under a heading turns that group on', ind);
@@ -199,6 +231,10 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     toast: !document.getElementById('toast').hidden && document.getElementById('toast').textContent }));
   const c0 = await onNow();
   ok('phone: a first visit starts on the Smart view, with fewer layers than a computer', c0.on === 'conf,eq,fvg,ob,piv,rsi,setups,sr,swp' && c0.pressed === 'Smart', c0);
+  await pd.waitForTimeout(600);
+  const prg = await pd.evaluate(() => { const first = document.querySelector('#legend .rgm'), ind = document.querySelector('#legend .ind');
+    return { chip: first && first.textContent, shown: first && getComputedStyle(first).display, indShown: ind && getComputedStyle(ind).display, fix: !!review.S.on.fix, regV: document.getElementById('regV').textContent }; });
+  ok('phone: the regime ends the legend\'s open-high-low-close line (the indicator line is hidden there), as the Overview says; no LBMA lines in the phone\'s Smart view', /^ · (Trending up|Trending down|Ranging|Mixed)$/.test(prg.chip) && prg.chip.includes(prg.regV) && prg.shown !== 'none' && prg.indShown === 'none' && !prg.fix, prg);
   await pd.tap('#tfs button[data-tf="4H"]'); await pd.waitForTimeout(300);
   const c4 = await onNow();
   ok('phone: on 4H the Smart view swaps sweeps for structure', c4.on === 'conf,eq,fvg,ms,ob,piv,rsi,setups,sr' && c4.pressed === 'Smart', c4);

@@ -57,7 +57,7 @@ export const DOCS = [
   { slug: 'methodology', path: '/methodology', title: 'Methodology: how XAUUSD Terminal works out its levels, structure and setups',
     short: 'Methodology',
     description: 'The data XAUUSD Terminal uses, how often it updates, the exact rules behind every level, zone and score on the chart, how setups are validated, and what the numbers cannot tell you.',
-    published: '2026-12-08', updated: '2026-12-08', image: '/img/chart-levels.jpg' }
+    published: '2026-12-08', updated: '2026-12-09', image: '/img/chart-levels.jpg' }
 ];
 export const docByPath = path => DOCS.find(d => d.path === path) || null;
 

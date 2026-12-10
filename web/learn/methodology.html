@@ -87,7 +87,7 @@ partly filled, because a price that was reached stays reached.</p>
   <li><b>Order blocks.</b> The last opposite candle before a candle whose body is more than 1.25 ATR and that closes
     beyond the three candles before it.</li>
   <li><b>Fair value gaps.</b> A gap of at least 0.15 ATR between the first and third of three candles. It is gone
-    once it is 80% filled.</li>
+    once it is 80% filled, or trimmed by price to under 0.15 of the ATR it formed with; a gap price has not reached stays.</li>
 </ul>
 <p>Full rules: <a href="/learn/liquidity-sweeps-bos-choch">sweeps, BOS and CHoCH</a> and
 <a href="/learn/order-blocks-and-fair-value-gaps">order blocks and fair value gaps</a>.</p>

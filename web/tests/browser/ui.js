@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const env = require('../lib/env.js'), serve = require('../lib/serve.js'), { ok, done } = require('../lib/check.js');
 const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'utf8'));
 (async () => {
-  const app = await serve('S,chart,candle,L,hits:function(){return lineHits},patPanel:function(){renderPatterns()},pcol:function(p){var c=patColor(p);return c===C.up?\'up\':c===C.down?\'down\':c===C.violet?\'violet\':c===C.sub?\'sub\':c},X,Y,patLine,ts:function(){return chart.timeScale()}'), url = app.url;
+  const app = await serve('S,chart,candle,L,hits:function(){return lineHits},patPanel:function(){renderPatterns()},pcol:function(p){var c=patColor(p);return c===C.up?\'up\':c===C.down?\'down\':c===C.violet?\'violet\':c===C.sub?\'sub\':c},X,Y,patLine,ts:function(){return chart.timeScale()},col:function(){return C},smartIds,shownZones'), url = app.url;
   const browser = await chromium.launch(), errors = [];
   async function page(w, h, touch) {
     const p = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: !!touch, isMobile: !!touch });
@@ -431,10 +431,12 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
       const yHi = m && review.candle.priceToCoordinate(hi), yLo = m && review.candle.priceToCoordinate(lo), cy = b.y + b.h / 2;
       return { key: b.key, shown: b.text, full: b.full, lo, hi, tall: m && yLo - yHi >= 13 && yHi >= 0, at: review.candle.coordinateToPrice(cy), x: b.x + b.w / 2, y: cy };
     }));
-    const okFull = lb.length >= 3 && lb.every(l => /^(Bull OB|Bear OB|OB|FVG) [\d,]+\.\d\d–[\d,]+\.\d\d( · tested| · \d+% filled)?$/.test(l.full) && l.lo < l.hi) &&
-      lb.some(l => /^(Bull OB|OB) .* · tested$/.test(l.full)) && lb.some(l => /^FVG .* · \d+% filled$/.test(l.full));
+    // every name carries its direction: ↑ for a bullish zone, ↓ for a bearish one
+    const okFull = lb.length >= 3 && lb.every(l => /^[↑↓] (Bull OB|Bear OB|OB|FVG) [\d,]+\.\d\d–[\d,]+\.\d\d( · tested| · \d+% filled)?$/.test(l.full) && l.lo < l.hi &&
+        (/Bull OB/.test(l.full) ? l.full[0] === '↑' : /Bear OB/.test(l.full) ? l.full[0] === '↓' : true)) &&
+      lb.some(l => /^↑ (Bull OB|OB) .* · tested$/.test(l.full)) && lb.some(l => /^[↑↓] FVG .* · \d+% filled$/.test(l.full));
     const core = l => l.full.replace(/ · (tested|\d+% filled)$/, '');
-    const okShown = lb.every(l => l.shown === l.full || core(l) === l.shown || core(l).endsWith(l.shown) || /^(Bull OB|Bear OB|OB|FVG)( [\d,]+–[\d,]+)?$/.test(l.shown) || /^[\d,]+–[\d,]+$/.test(l.shown)) &&
+    const okShown = lb.every(l => l.shown === l.full || core(l) === l.shown || core(l).endsWith(l.shown) || /^[↑↓] (Bull OB|Bear OB|OB|FVG)( [\d,]+(\.\d\d)?–[\d,]+(\.\d\d)?)?$/.test(l.shown)) &&
       lb.filter(l => l.shown === l.full).length >= 2 && lb.some(l => /^(ob)/.test(l.key)) && lb.some(l => /^fvg/.test(l.key));
     const okInside = lb.filter(l => l.tall).every(l => l.at >= l.lo - 0.01 && l.at <= l.hi + 0.01) && lb.some(l => l.tall);
     const cb = await e.locator('#chart').boundingBox(), t = lb.find(l => l.shown !== l.full) || lb[0];
@@ -507,6 +509,45 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     ok((touch ? 'phone' : 'desktop') + ': Done ends the guide for good (not after a reload); Quick guide starts it again and Escape closes it',
       end.hidden && end.done === 'true' && end.targets === 0 && again && re.n === '1 of 4' && esc.hidden && esc.targets === 0, { end, again, re, esc });
     await gp.close();
+  }
+  // overlay colours: one colour per kind of drawing in both themes, none of them the candles' green or red (a zone's
+  // direction is told by the arrow in its label)
+  {
+    const res = {};
+    for (const th of ['dark', 'light']) {
+      const p = await page(1280, 720);
+      await p.evaluate(t => localStorage.setItem('aurum.theme', JSON.stringify(t)), th); await p.reload(); await p.locator('#loading').waitFor({ state: 'hidden' });
+      res[th] = await p.evaluate(() => { const C = review.col(); return { t: document.documentElement.dataset.theme, ob: C.ob, fvg: C.fvg, sr: C.sr, conf: C.conf, liq: C.liq, struct: C.struct, piv: C.piv, up: C.up, down: C.down }; });
+      await p.close();
+    }
+    const kinds = ['ob', 'fvg', 'sr', 'conf', 'liq', 'struct', 'piv'];
+    const apart = t => new Set(kinds.map(k => res[t][k])).size === kinds.length && kinds.every(k => /^#[0-9a-f]{6}$/.test(res[t][k]) && res[t][k] !== res[t].up && res[t][k] !== res[t].down);
+    ok('overlay colours: order blocks, gaps, support/resistance, confluence, liquidity, structure and pivots each have their own colour in dark and light, none the candles\' green or red',
+      res.dark.t === 'dark' && res.light.t === 'light' && apart('dark') && apart('light') && res.dark.ob === '#a78bfa' && res.light.ob === '#6d28d9' && res.dark.fvg === '#38bdf8' && res.light.fvg === '#0369a1' &&
+      res.dark.conf === '#fbbf24' && res.light.conf === '#854d0e', res);
+  }
+  // the Smart view on 5m keeps, of each kind of zone, the one price is in and the nearest above and below; layers chosen
+  // by hand show them all. On 1D the Smart view leaves the intraday confluence off (it stays in Layers).
+  {
+    const p = await page(1280, 720);
+    await p.evaluate(() => document.querySelector('#tfs [data-tf="5m"]').click()); await p.waitForTimeout(400);
+    const r = await p.evaluate(() => {
+      const S = review.S, A = S.A, z = review.shownZones(), px = A.price, out = { view: S.view, tf: S.tf };
+      ['sr', 'conf', 'ob', 'fvg'].forEach(k => {
+        const all = A[k], sh = z[k], up = all.filter(q => q.bot > px), dn = all.filter(q => q.top < px), inn = all.filter(q => q.bot <= px && q.top >= px);
+        const nu = up.length ? Math.min(...up.map(q => q.bot)) : null, nd = dn.length ? Math.max(...dn.map(q => q.top)) : null;
+        out[k] = { all: all.length, shown: sh.length, ok: sh.every(q => all.indexOf(q) >= 0) && sh.filter(q => q.bot > px).length <= 1 && sh.filter(q => q.top < px).length <= 1 &&
+          (nu == null || sh.some(q => q.bot === nu)) && (nd == null || sh.some(q => q.top === nd)) && inn.every(q => sh.indexOf(q) >= 0) };
+      });
+      S.view = null; const z2 = review.shownZones(); out.manual = ['sr', 'conf', 'ob', 'fvg'].every(k => z2[k].length === A[k].length); S.view = 'smart';
+      return out;
+    });
+    await p.evaluate(() => document.querySelector('#tfs [data-tf="1D"]').click()); await p.waitForTimeout(400);
+    const d = await p.evaluate(() => ({ tf: review.S.tf, conf: review.S.on.conf, ob: review.S.on.ob, day: review.smartIds('1D').indexOf('conf'), h4: review.smartIds('4H').indexOf('conf'), d1all: review.shownZones().ob.length === review.S.A.ob.length }));
+    ok('Smart view: on 5m each kind of zone shows the one price is in and the nearest above and below, all of them once layers are chosen by hand; on 1D the intraday confluence starts off',
+      r.view === 'smart' && r.tf === '5m' && ['sr', 'conf', 'ob', 'fvg'].every(k => r[k].ok) && ['sr', 'ob', 'fvg'].some(k => r[k].shown < r[k].all) && r.manual &&
+      d.tf === '1D' && d.conf === false && d.ob === true && d.day < 0 && d.h4 >= 0 && d.d1all, { r, d });
+    await p.close();
   }
   await browser.close(); app.close();
   done(errors);

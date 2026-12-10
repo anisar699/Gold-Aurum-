@@ -5521,10 +5521,20 @@ details.sa-more summary:hover { color: var(--fg); }
     });
     subCandles();
   }
+  // the recent candles, with every price scale back on auto: dragging the price axis or the chart up and down
+  // turns a scale's auto-fit off, and then the candles could sit off screen or squashed after a reset
   function fitRecent() {
     var B = S.bars[S.tf]; if (!B) return;
     var w = $('chart').clientWidth, n = Math.round(clamp(w / 8.5, 50, 150));
+    chart.panes().forEach(function (p, i) { try { chart.priceScale('right', i).applyOptions({ autoScale: true }); } catch (x) {} });
+    if (vol) { try { vol.priceScale().applyOptions({ autoScale: true }); } catch (x) {} }
     ts.setVisibleLogicalRange({ from: B.length - n, to: B.length + 12 });
+  }
+  // the Reset view button and R: also the RSI and MACD panes back to their first size
+  function resetView() {
+    var panes = chart.panes();
+    for (var i = 0; i < panes.length; i++) panes[i].setStretchFactor(i ? 0.22 : 1);
+    fitRecent();
   }
 
   var timers = false, bootRetry = null, hiddenAt = 0;
@@ -5763,7 +5773,7 @@ details.sa-more summary:hover { color: var(--fg); }
     if (e.ctrlKey || e.metaKey || e.altKey || t === 'INPUT' || t === 'TEXTAREA') return;
     var k = e.key.toLowerCase();
     if (k === 'f') { e.preventDefault(); setFull(!isFull()); }
-    else if (k === 'r') fitRecent();
+    else if (k === 'r') resetView();
     else if (k === 'h') setTool(S.tool === 'level' ? null : 'level');
     else if (k === 'm') setTool(S.tool === 'measure' ? null : 'measure');
     else if (/^[1-7]$/.test(e.key)) { var tf = TFK[+e.key - 1]; if (tf && tf !== S.tf) selectTf(tf); }
@@ -5798,7 +5808,7 @@ details.sa-more summary:hover { color: var(--fg); }
     idleTimer = setTimeout(function () {
       if (!isFull()) return;
       // keep the tools while they are in use: mouse over them, a menu open, or keyboard focus inside
-      if (openKey || toolsHover || toolsEl.querySelector(':focus-visible')) { wake(); return; }
+      if (openKey || toolsHover || btnsHover || toolsEl.querySelector(':focus-visible')) { wake(); return; }
       setIdle(true);
     }, 2500);
   }
@@ -5832,8 +5842,16 @@ details.sa-more summary:hover { color: var(--fg); }
     if (document.fullscreenElement) inFs = true;
     else if (inFs) { inFs = false; setFull(false); }   // the browser's own Esc ends full view too
   });
+  // a finger or pointer on the corner buttons must not bring the tools out: that moves the buttons down, away
+  // from under it, and the tap then misses them (Reset view did nothing in full view on a phone)
+  var btnsEl = $('chartBtns'), btnsHover = false;
+  function onBtns(e) { return !!(e.target && e.target.closest && e.target.closest('#chartBtns')); }
+  btnsEl.addEventListener('pointerenter', function (e) { if (canHover && e.pointerType === 'mouse') btnsHover = true; });
+  btnsEl.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') btnsHover = false; });
+  // with the tools out, a tap on a button keeps them out for now, so the buttons stay where the finger is
+  btnsEl.addEventListener('pointerdown', function () { if (isFull() && !document.body.classList.contains('idle')) wake(); });
   document.addEventListener('mousemove', function (e) {
-    if (isFull() && (e.clientY < 72 || toolsHover)) wake();
+    if (isFull() && !onBtns(e) && (e.clientY < 72 || toolsHover)) wake();
   });
   $('full').addEventListener('click', function () { setFull(!isFull()); });
 
@@ -5903,7 +5921,7 @@ details.sa-more summary:hover { color: var(--fg); }
   drawLevels();
   $('handle').addEventListener('click', wake);
   toolsEl.addEventListener('focusin', function () { if (isFull()) wake(); });
-  document.addEventListener('touchstart', function (e) { if (isFull() && e.touches[0] && e.touches[0].clientY < 72) wake(); }, { passive: true });
+  document.addEventListener('touchstart', function (e) { if (isFull() && !onBtns(e) && e.touches[0] && e.touches[0].clientY < 72) wake(); }, { passive: true });
   window.addEventListener('resize', closeMenu);
   document.querySelector('.tools').addEventListener('scroll', closeMenu);
   var allHint = false;
@@ -6167,7 +6185,7 @@ details.sa-more summary:hover { color: var(--fg); }
     e.preventDefault();
   });
   drawGauge(0);
-  $('fit').addEventListener('click', fitRecent);
+  $('fit').addEventListener('click', resetView);
 
   /* ================= account: one device at a time ================= */
   // The page keeps a WebSocket to the Worker (/api/session/ws, one Durable Object per user). When the account

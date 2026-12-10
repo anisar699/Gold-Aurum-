@@ -38,6 +38,23 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   await d.keyboard.press('Escape'); await d.waitForFunction(() => !document.body.classList.contains('full'));
   const back = await d.evaluate(() => ({ inert: document.querySelector('.side').inert, active: document.activeElement && document.activeElement.id }));
   ok('leaving full view restores the panel and focus', back.inert === false && back.active === 'tab-levels', back);
+  // Reset view: after the price axis is dragged (which turns its auto-fit off), the chart panned away and an
+  // oscillator pane stretched, the button brings back auto-fit, the recent candles and the first pane sizes
+  const ax = c.x + c.width - 20;
+  await d.mouse.move(ax, c.y + 120); await d.mouse.down(); await d.mouse.move(ax, c.y + 300, { steps: 8 }); await d.mouse.up();
+  await d.evaluate(() => { review.ts().setVisibleLogicalRange({ from: 20, to: 60 }); const ps = review.chart.panes(); if (ps[1]) ps[1].setStretchFactor(1.5); });
+  await d.waitForTimeout(200);
+  const before = await d.evaluate(() => ({ auto: review.chart.priceScale('right').options().autoScale }));
+  await d.locator('#fit').click(); await d.waitForTimeout(300);
+  const reset = await d.evaluate(() => {
+    const B = review.S.bars[review.S.tf], r = review.ts().getVisibleLogicalRange(), ps = review.chart.panes(), h0 = ps[0].getHeight();
+    const last = B[B.length - 1], yH = review.candle.priceToCoordinate(last.h), yL = review.candle.priceToCoordinate(last.l);
+    return { auto: ps.every((p, i) => review.chart.priceScale('right', i).options().autoScale), to: Math.round(r.to - B.length), from: Math.round(B.length - r.from),
+      onScreen: yH != null && yL != null && yH >= 0 && yL <= h0, factors: ps.map(p => p.getStretchFactor()) };
+  });
+  ok('Reset view: price axis back on auto-fit, the latest candles in view and on screen, panes back to their first size',
+    before.auto === false && reset.auto && reset.to >= 10 && reset.to <= 14 && reset.from >= 50 && reset.from <= 150 && reset.onScreen &&
+      reset.factors.every((f, i) => Math.abs(f - (i ? 0.22 : 1)) < 1e-6), { before, reset });
   const dt = await d.evaluate(() => { const shown = id => getComputedStyle(document.getElementById(id)).display !== 'none';
     return { menus: shown('menus'), draw: shown('draw'), layersBtn: shown('layersBtn'), drawBtn: shown('drawBtn'), view: document.getElementById('viewName').textContent,
       tools: Math.round(document.querySelector('.tools').getBoundingClientRect().height) }; });
@@ -286,6 +303,13 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const shut = await tappable();
   ok('phone full view: with the tools panel away, the three buttons are back in the top corner and can be tapped',
     shut.b.every(x => x.w >= 28 && x.hit && x.top <= 24), shut);
+  // a real tap on Reset view in full view resets the chart, and the tools stay away so the buttons don't move
+  // from under the finger (the tap used to bring the tools out, the button dropped below them and nothing reset)
+  await q.evaluate(() => review.ts().setVisibleLogicalRange({ from: 20, to: 60 }));
+  await q.tap('#fit'); await q.waitForTimeout(300);
+  const tapReset = await q.evaluate(() => { const B = review.S.bars[review.S.tf], r = review.ts().getVisibleLogicalRange();
+    return { idle: document.body.classList.contains('idle'), to: Math.round(r.to - B.length), top: Math.round(document.getElementById('fit').getBoundingClientRect().top) }; });
+  ok('phone full view: tapping Reset view resets the chart, and the button stays where it was tapped', tapReset.idle && tapReset.to >= 10 && tapReset.to <= 14 && tapReset.top <= 24, tapReset);
   await q.tap('#full'); await q.waitForFunction(() => !document.body.classList.contains('full'));
   const pill = await q.evaluate(() => {
     document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'recorded up to 3 Dec, 11:16 UTC';

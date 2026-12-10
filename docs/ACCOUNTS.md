@@ -115,6 +115,12 @@ ki apni "Time Travel" se bhi pichhle dino ki halat par wapas laya ja sakta hai.)
   "Sign out now" (`admin`) and an expiry set in the past (`expired`). The page then goes to `/login?r=<reason>`,
   which shows the reason. If its socket drops, the page reconnects. If the server then refuses the socket, the page
   asks `/api/session` why.
+  **Admins are the exception.** An account with the `admin` role may be signed in on several devices at once (the
+  owner's phone and laptop). Each admin sign-in is also written to the `admin_sessions` table (token hash and issue
+  time; the newest 10 are kept, 30 days each), and the cookie is accepted if it is the newest one in `sid` or is listed
+  there. A new admin sign-in signs nobody out (the hub is told not to close the other pages). Signing out ends that
+  device only. Another admin setting a new password, disabling or expiring the account, removing the role, or "Sign
+  out now" ends all of them. The sign-in still needs the password and the emailed code. Customers are unchanged.
 - **Forgery.**
   - POST and DELETE must come from the site's own origin. A request the browser marks `Sec-Fetch-Site` other than
     `same-origin` (or `none`) is refused.
@@ -171,7 +177,7 @@ If the site outgrows the Free plan (well over 1,000 daily users opening the char
 
 ## Limits
 
-- One device at a time is enforced, but sharing a password is not prevented: the account then works on one device
+- One device at a time is enforced for customers (not for admins), but sharing a password is not prevented: the account then works on one device
   at a time, and the sign-in history shows the addresses.
 - The chart's live prices come from biquote.io directly to the browser. Sign-in protects this site (the page, its
   analysis code and the history store), not biquote's public feed. A signed-in user could save the page. Two cheap

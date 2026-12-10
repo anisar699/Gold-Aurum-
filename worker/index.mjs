@@ -42,6 +42,8 @@
 //
 // One device per account: each login stores a new session hash in users.sid, so the older device's cookie stops
 // matching at once, and its open page is signed out through the user's SessionHub (session-hub.mjs).
+// Admins are the exception: they may be signed in on several devices at once (admin_sessions, auth.mjs), and a new
+// admin sign-in signs nobody out.
 //
 // Free-plan budget: a page visit is about 9 Worker requests (page, session socket, 7 history timeframes) and one
 // Durable Object request; D1 reads about 16 rows per visit. Keep-alive pings on the socket are free.
@@ -83,7 +85,7 @@ const now = () => Math.floor(Date.now() / 1000);
 // The tables are created (and later columns added) once per schema version: a new Worker instance reads one setting
 // row to see the database is up to date, instead of running every CREATE statement. Raise SCHEMA_VERSION whenever a
 // table, index or column is added.
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady) return;
@@ -277,7 +279,12 @@ async function who(request, env, renewing) {
   if (!c) return { reason: 'logged-out' };
   const row = await env.DB.prepare(A.SQL.byId).bind(c.id).first();
   const hash = await A.tokenHash(c.token);
-  const reason = A.sessionProblem(renewing && row ? { ...row, expires: null } : row, hash, now());
+  let reason = A.sessionProblem(renewing && row ? { ...row, expires: null } : row, hash, now());
+  // an admin's other devices: not the newest sign-in, but listed (disabled and expired are decided above and stay so)
+  if ((reason === 'other-device' || reason === 'logged-out') && row && row.role === 'admin') {
+    const s = await env.DB.prepare(A.SQL.adminHas).bind(row.id, hash).first();
+    if (s && s.at > now() - A.SESSION_DAYS * 86400) reason = null;
+  }
   return reason ? { reason } : { user: row, hash };
 }
 const account = u => ({ u: u.username, role: u.role, exp: u.expires == null ? null : u.expires, ...(u.trial ? { trial: 1 } : {}) });
@@ -400,8 +407,10 @@ async function loginCode(request, env, ctx, url) {
 // the account's other device is signed out; returns the cookie
 async function startSession(env, ctx, id, request, url, why) {
   const { ip, ua } = client(request), t = now(), token = A.randomToken(), hash = await A.tokenHash(token);
-  await env.DB.batch([env.DB.prepare(A.SQL.signIn).bind(id, hash, t, ip, ua), env.DB.prepare(A.SQL.logLogin).bind(id, t, ip, ua, 1, why)]);
-  ctx.waitUntil(kick(env, id, hash, 'other-device'));
+  const admin = await env.DB.prepare(A.SQL.byId).bind(id).first().then(r => !!r && r.role === 'admin');
+  await env.DB.batch([env.DB.prepare(A.SQL.signIn).bind(id, hash, t, ip, ua), env.DB.prepare(A.SQL.logLogin).bind(id, t, ip, ua, 1, why),
+    ...(admin ? [env.DB.prepare(A.SQL.adminAdd).bind(id, hash, t), env.DB.prepare(A.SQL.adminPrune).bind(id, t - A.SESSION_DAYS * 86400, A.MAX_ADMIN_SESSIONS)] : [])]);
+  if (!admin) ctx.waitUntil(kick(env, id, hash, 'other-device'));
   return A.sessionCookie(id, token, url.protocol === 'https:');
 }
 
@@ -550,8 +559,10 @@ async function logout(request, env, url) {
   await readJson(request, 256);   // JSON only, like every other post (no cross-site form can send it)
   const w = await who(request, env, true);   // an expired account's session (for renewing) ends too
   if (w.user) {
-    await env.DB.batch([env.DB.prepare(A.SQL.signOutIf).bind(w.user.id, w.hash), env.DB.prepare(Al.SQL.del).bind(w.user.id)]);
-    await kick(env, w.user.id, null, 'logged-out');
+    await env.DB.batch([env.DB.prepare(A.SQL.signOutIf).bind(w.user.id, w.hash), env.DB.prepare(A.SQL.adminDel).bind(w.user.id, w.hash), env.DB.prepare(Al.SQL.del).bind(w.user.id)]);
+    // an admin's other devices stay signed in: only the pages of the session that signed out are closed
+    if (w.user.role === 'admin') { try { await hub(env, w.user.id).end(w.hash, 'logged-out'); } catch {} }
+    else await kick(env, w.user.id, null, 'logged-out');
   }
   return json({ ok: true }, 200, { 'set-cookie': A.clearCookie(url.protocol === 'https:') });
 }
@@ -722,6 +733,7 @@ async function sessionSocket(request, env, url) {
   const w = await who(request, env);
   if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
   const h = new Headers(request.headers); h.set('x-session', w.hash);
+  if (w.user.role === 'admin') h.set('x-multi', '1'); else h.delete('x-multi');   // never taken from the browser
   return hub(env, w.user.id).fetch(new Request(url.toString(), { headers: h }));
 }
 
@@ -823,7 +835,7 @@ async function admin(request, env, ctx, url, me) {
   if (mm[2] === '/logins' && m === 'GET') return json({ ok: true, logins: (await env.DB.prepare(A.SQL.logins).bind(id).all()).results });
   if (mm[2] === '/logout' && m === 'POST') {
     await readJson(request, 256);
-    await env.DB.prepare(A.SQL.signOut).bind(id).run();
+    await env.DB.batch([env.DB.prepare(A.SQL.signOut).bind(id), env.DB.prepare(A.SQL.adminClear).bind(id)]);
     return json({ ok: true, closed: await kick(env, id, null, 'admin') });
   }
   if (mm[2]) return fail(404, 'Not found');
@@ -869,9 +881,10 @@ async function admin(request, env, ctx, url, me) {
   }
   if (!set.length) return fail(400, 'Nothing to change');
   if (signOut) { set.push('sid'); vals.push(null); }
+  const endAdmin = signOut || ('role' in b && b.role !== 'admin');   // every device of an admin ends with it
   // (a new password also ends any admin sign-in code sent for the old one)
   await env.DB.batch([env.DB.prepare(`UPDATE users SET ${set.map((k, i) => `${k} = ?${i + 2}`).join(', ')} WHERE id = ?1`).bind(id, ...vals),
-    ...('password' in b ? [env.DB.prepare(G.SQL.forget).bind(id)] : [])]);
+    ...('password' in b ? [env.DB.prepare(G.SQL.forget).bind(id)] : []), ...(endAdmin ? [env.DB.prepare(A.SQL.adminClear).bind(id)] : [])]);
   if (reason) await kick(env, id, null, reason);
   return json({ ok: true });
 }

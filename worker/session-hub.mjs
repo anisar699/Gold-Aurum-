@@ -17,7 +17,8 @@ export class SessionHub extends DurableObject {
   async fetch(request) {
     const sid = request.headers.get('x-session');
     if (request.headers.get('Upgrade') !== 'websocket' || !sid) return new Response('expected a WebSocket', { status: 426 });
-    this.kick(sid, 'other-device');
+    // an admin may be signed in on several devices: a new page does not close the others (the Worker says so)
+    if (request.headers.get('x-multi') !== '1') this.kick(sid, 'other-device');
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [sid]);
     return new Response(null, { status: 101, webSocket: pair[0] });
@@ -28,6 +29,18 @@ export class SessionHub extends DurableObject {
     let n = 0;
     for (const ws of this.ctx.getWebSockets()) {
       if (keep && this.ctx.getTags(ws).includes(keep)) continue;
+      try { ws.send(JSON.stringify({ type: 'logout', reason })); } catch {}
+      try { ws.close(4001, String(reason).slice(0, 60)); } catch {}
+      n++;
+    }
+    return n;
+  }
+
+  // sign out only the pages of session `sid` (an admin signing out on one device)
+  end(sid, reason) {
+    let n = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      if (!this.ctx.getTags(ws).includes(sid)) continue;
       try { ws.send(JSON.stringify({ type: 'logout', reason })); } catch {}
       try { ws.close(4001, String(reason).slice(0, 60)); } catch {}
       n++;

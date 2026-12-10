@@ -6,6 +6,10 @@
 // - Sessions: the cookie holds "<user id>.<random token>"; the users table keeps only the token's SHA-256 and
 //   when it was issued. One session per user: a new login replaces the stored hash, so the older device's
 //   cookie stops matching at once, and its open page is told over the session socket.
+//   The exception is the admin role: an admin may be signed in on several devices (the owner's phone and laptop).
+//   Each admin sign-in is also kept in admin_sessions (token hash, issued time; the newest MAX_ADMIN_SESSIONS), and a
+//   cookie is accepted if it is the newest one in users.sid or is listed there. Signing out, a new password set by
+//   another admin, disabling, expiring or removing the role ends all of them.
 import { sha256 } from './security.mjs';
 
 export const PBKDF2_ITERATIONS = 20000;
@@ -13,6 +17,7 @@ export const SESSION_DAYS = 30;
 export const COOKIE = 'aurum_session';
 export const MAX_FAILS = 5;          // wrong passwords in a row before the account is locked for a while
 export const LOCK_MINUTES = 15;
+export const MAX_ADMIN_SESSIONS = 10;   // devices an admin may be signed in on at once; the oldest is dropped past this
 
 const enc = new TextEncoder();
 function b64url(bytes) {
@@ -152,7 +157,8 @@ export const SQL = {
     `CREATE TABLE IF NOT EXISTS logins (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, t INTEGER NOT NULL,
       ip TEXT, ua TEXT, ok INTEGER NOT NULL, why TEXT)`,
-    'CREATE INDEX IF NOT EXISTS logins_user_t ON logins (user_id, t)'
+    'CREATE INDEX IF NOT EXISTS logins_user_t ON logins (user_id, t)',
+    'CREATE TABLE IF NOT EXISTS admin_sessions (user_id INTEGER NOT NULL, hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, hash)) WITHOUT ROWID'
   ],
   // columns added after the first release: run once on an older table (a "duplicate column" error means done)
   migrate: ['ALTER TABLE users ADD COLUMN trial INTEGER NOT NULL DEFAULT 0'],
@@ -175,6 +181,13 @@ export const SQL = {
   admins: "SELECT COUNT(*) AS n FROM users WHERE role = 'admin'",
   create: 'INSERT INTO users (username, pass, role, expires, note, created, trial) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)',
   signIn: 'UPDATE users SET sid = ?2, sid_at = ?3, last_login = ?3, last_ip = ?4, last_ua = ?5, fails = 0, locked_until = NULL WHERE id = ?1',
+  // an admin's own list of signed-in devices (see the top of this file)
+  adminAdd: 'INSERT OR REPLACE INTO admin_sessions (user_id, hash, at) VALUES (?1, ?2, ?3)',
+  // ?1 user, ?2 oldest issue time still valid, ?3 how many to keep: drops the expired and all but the newest ?3
+  adminPrune: 'DELETE FROM admin_sessions WHERE user_id = ?1 AND (at <= ?2 OR hash NOT IN (SELECT hash FROM admin_sessions WHERE user_id = ?1 ORDER BY at DESC LIMIT ?3))',
+  adminHas: 'SELECT at FROM admin_sessions WHERE user_id = ?1 AND hash = ?2',
+  adminDel: 'DELETE FROM admin_sessions WHERE user_id = ?1 AND hash = ?2',
+  adminClear: 'DELETE FROM admin_sessions WHERE user_id = ?1',
   signOut: 'UPDATE users SET sid = NULL WHERE id = ?1',
   signOutIf: 'UPDATE users SET sid = NULL WHERE id = ?1 AND sid = ?2',
   logLogin: 'INSERT INTO logins (user_id, t, ip, ua, ok, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',

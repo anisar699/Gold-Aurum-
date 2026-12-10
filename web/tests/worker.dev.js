@@ -204,6 +204,29 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       adm1.status === 202 && adm1.json.code === true && !adm1.cookie && adm1.json.sentTo === 'ow…@example.com' && /^To: <owner@example\.com>/m.test(codeMail || '') &&
       wrongCode.status === 401 && adm.status === 200 && !!A && reuse.status === 410, { adm1: adm1.json, wrong: wrongCode.json, adm: adm.json, reuse: reuse.status });
     ok('the admin signs in: an HttpOnly session cookie', adm.status === 200 && /^aurum_session=1\./.test(A) && /HttpOnly/.test(adm.headers.get('set-cookie') || ''), adm.json);
+    // an admin may be signed in on several devices (the owner's phone and laptop); everyone else keeps one
+    {
+      const wsA = new WebSocket(base.replace('http', 'ws') + '/api/session/ws', { headers: { cookie: A, origin: base } });
+      const gotA = []; let closedA = null;
+      wsA.onmessage = e => gotA.push(String(e.data)); wsA.onclose = e => { closedA = e.code; };
+      await new Promise(r => { wsA.onopen = r; wsA.onerror = r; });
+      const seen = emails().slice();
+      const p1 = await post('/api/login', { username: 'boss', password: 'boss-password-1' });
+      const m2 = await findMail(/^Admin sign-in code: \d{6}$/, seen), c2 = m2 ? /(\d{6})/.exec(subjectOf(m2))[1] : '';
+      const second = await post('/api/login/code', { challenge: p1.json && p1.json.challenge, code: c2 }), A2 = second.cookie;
+      await wait(600);
+      ok('an admin signing in on a second device does not sign the first out: both cookies work, the first page is not closed',
+        second.status === 200 && !!A2 && A2 !== A && (await get('/api/session', A)).status === 200 && (await get('/api/session', A2)).status === 200 &&
+        (await get('/api/admin/users', A)).status === 200 && (await get('/api/admin/users', A2)).status === 200 && closedA == null && !gotA.some(m => /logout/.test(m)), { gotA, closedA });
+      const out2 = await post('/api/logout', {}, A2);
+      ok('signing out on one admin device ends that device only', out2.status === 200 && (await get('/api/session', A2)).status === 401 && (await get('/api/session', A)).status === 200 && closedA == null);
+      const seen3 = emails().slice();
+      const p3 = await post('/api/login', { username: 'boss', password: 'boss-password-1' });
+      const m3 = await findMail(/^Admin sign-in code: \d{6}$/, seen3), c3 = m3 ? /(\d{6})/.exec(subjectOf(m3))[1] : '';
+      const third = await post('/api/login/code', { challenge: p3.json && p3.json.challenge, code: c3 }), A3 = third.cookie;
+      ok('a third sign-in works beside the first', third.status === 200 && (await get('/api/session', A3)).status === 200 && (await get('/api/session', A)).status === 200);
+      wsA.close();
+    }
     ok('a bad timeframe is a 400; near-miss API paths are 404', (await get('/api/history?tf=2h', A)).status === 400 &&
       (await get('/api/historyX?tf=15m', A)).status === 404 && (await get('/api/history/other', A)).status === 404);
 

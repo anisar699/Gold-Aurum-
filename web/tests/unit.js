@@ -327,4 +327,11 @@ ok('trend lines: two lows less than 8 candles apart make no line', found(turns([
 ok('patterns: every pattern has what the chart and the panel need (name, state, points, lines, key line) and a unit-tested constant set',
   [dt, hs, asc, bfb].every(p => p && PAT_KINDS.includes(p.kind) && p.pts.length >= 2 && p.lines.length >= 1 && isFinite(p.key) && isFinite(p.height) && p.start < p.end) &&
   L.PAT_H === 2 && L.PAT_EQ === 0.5 && L.PAT_AGE === 150 && L.PAT_BRK === 30 && L.PAT_FLAG === 0.4 && Object.keys(L.PAT_NAME).join() === PAT_KINDS.join());
+// swing marks on the chart (chart review 10 Dec 2026): each swing against the last six of its kind, not only the one
+// before it, so a high under the recent top is LH even when the high just before it was lower still
+{ const H = (i, p) => ({ i, type: 'H', p }), Lo = (i, p) => ({ i, type: 'L', p });
+  const sw = [H(1, 100), Lo(3, 90), H(5, 110), Lo(7, 95), H(9, 104), Lo(11, 88), H(13, 107), Lo(13, 92), H(15, 110), H(17, 115), Lo(19, 88)];
+  const m = L.swingMarks(sw);
+  ok('swing marks: HH tops the last six highs, LH stays under the recent top even after a lower high, EH/EL level with it, both marks on an outside bar',
+    m.join() === ',,HH,HL,LH,LL,LH,HL,EH,HH,EL', m); }
 done();

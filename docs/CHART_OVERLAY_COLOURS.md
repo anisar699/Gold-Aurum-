@@ -1,23 +1,47 @@
 # Chart overlay colours
 
-Each kind of drawing has its own colour, in both themes. A zone's direction is told by the arrow in its label
-(↑ bullish, ↓ bearish), not by its colour: green and red belong to the candles. Set on 10 Dec 2026 from a developer's
-review: in the dark theme bullish order blocks and support were the same teal and bearish order blocks and resistance
-the same red, so zones in the same price range ran together, most of all on 1m and 5m.
+**Changed on 10 Dec 2026 (third round, owner's choice after a chart review):** zones and breaks are coloured by
+direction again: green for bullish, red for bearish. This replaces the first round's "colour by kind, direction by
+arrow" (below, kept for the record). In the review, purple order blocks and grey breaks made users read the arrow to
+tell up from down, and PDL in orange read as resistance. Kind is now told by the line style and the label instead.
 
 | Kind | Dark | Light | Drawn as |
 | --- | --- | --- | --- |
-| Order block | `#a78bfa` purple | `#6d28d9` | solid top and bottom edges, 9 % fill (tested: 3.5 %); `↑ Bull OB`, `↓ Bear OB` (`↑ OB` on a phone) |
-| Fair value gap | `#38bdf8` sky blue | `#075985` | dashed edges, 5.5 % fill on the part still open; the filled part keeps only a faint dashed outline; `↑ FVG`, `↓ FVG` |
-| Support / resistance | `#94a3b8` slate | `#475569` | thin edges, 3.5–7.5 % fill; labels say Support, Resistance, Flip, Zone (S, R on a phone) |
-| Confluence | `#fbbf24` gold | `#854d0e` dark gold | a thin line at the middle over a 4 % band; `Confluence 1H+4H` |
-| Liquidity: EQH/EQL, sweeps | `#f472b6` pink | `#be185d` | dotted line for equal highs and lows, a small triangle and SWEEP for a sweep |
-| Structure: BOS, CHoCH, swing marks, trend lines | `#cbd5e1` light grey | `#334155` dark slate | thin lines, short labels with an arrow (`BOS ↑`, `CHoCH ↓`) |
-| Pivots, PDH/PDL, PWH/PWL | `#fb923c` orange | `#c2410c` | dashed lines; the name (P, R1, S1, PDH…) says which |
-| Asia range, Fibonacci | `--muted` warm grey | `--muted` | dashed; they were violet, too close to the order blocks' purple |
+| Bullish order block, gap, break, support pivot | `--bull` `#4ade80` | `#15803d` | by kind, below |
+| Bearish order block, gap, break, resistance pivot | `--bear` `#f87171` | `#b91c1c` | by kind, below |
+| Order block | by direction | by direction | solid top and bottom edges, 10 % fill (tested: 3.5 %, fainter edges); `↑ Bull OB`, `↓ Bear OB` |
+| Fair value gap | by direction | by direction | dashed edges, 4.5 % fill; `↑ FVG`, `↓ FVG` |
+| CHoCH | by direction | by direction | solid 1.5 px line, its label on a filled pill (`CHoCH ↑`) |
+| BOS | by direction | by direction | dashed 1 px line, plain label (`BOS ↓`) |
+| Major BOS / CHoCH | by direction | by direction | 2 px solid line, `Major BOS ↓`; the last four, from swings three times as wide |
+| Swing marks (HH, HL, LH, LL, EH, EL) | `#cbd5e1` light grey | `#334155` | small text above a high, below a low |
+| Support / resistance zones | `#94a3b8` slate | `#475569` | unchanged |
+| Confluence | `#fbbf24` gold | `#854d0e` | unchanged |
+| Liquidity: EQH/EQL, sweeps | `#f472b6` pink | `#be185d` | unchanged |
+| Pivots | P `#fb923c` orange; R1–R3, PDH, PWH red; S1–S3, PDL, PWL green | same rule | dashed lines |
+| Asia range, Fibonacci | `--muted` warm grey | `--muted` | unchanged |
 
-The colours are CSS variables (`--ob`, `--fvg`, `--sr`, `--conf`, `--liq`, `--struct`, `--piv`) in `web/xau-live.html`,
-read into `C` with the theme.
+`--bull` and `--bear` are CSS variables in `web/xau-live.html` (both themes, and the Auto light theme), read into `C`
+with the other colours. The Layers menu shows a half green, half red swatch for the layers coloured by direction.
+
+## Labels (third round)
+
+- Breaks are drawn before sweeps and swing marks, so a BOS or CHoCH keeps its label when a sweep of the same swing
+  happened a candle earlier. A break label tries the middle of its line, then three other points on either side, and
+  is written on a backdrop at the middle as a last resort.
+- A swing mark moves clear of a sweep's mark on the same candle instead of being left out, and a candle that is both a
+  swing high and a swing low carries both marks.
+- A right-edge label gets a backdrop when it sits over candles as well as over the volume bars.
+- A tested zone no longer forces its label onto a backdrop when there is no room; a tap on the zone still names it.
+- The watermark is fainter (2.2 % instead of 3.5 %).
+- Reset view and Full view sit in the chart's top-right corner, just left of the price scale; chart labels keep clear
+  of them.
+
+## First round (10 Dec 2026, replaced by the third round above)
+
+Each kind of drawing had its own colour (order blocks purple `#a78bfa`, gaps sky blue `#38bdf8`, structure light grey,
+pivots orange) and the arrow told the direction, after a developer's review found bullish order blocks and support the
+same teal in the dark theme. Support/resistance, confluence, liquidity and the Asia range keep those colours.
 
 ## Overlaps and labels
 
@@ -38,9 +62,10 @@ Detection and calculations are unchanged: only drawing, colour, labels and which
 ## Left as they were
 
 - Chart patterns (opt-in) keep green/red for a broken shape's direction and violet while forming.
+- The candles keep their own up and down colours, separate from `--bull` and `--bear`.
 - Setups keep green targets and a red stop: those are trade levels, where green and red mean profit and loss.
 - The hypothetical leverage layers keep their own colours.
-- The images in the Learn guides were taken before this change and show the old colours.
+- The images in the Learn guides were taken before these changes and show older colours.
 
 ## Second round (labels at the right edge, zoom-out, theme finishing)
 

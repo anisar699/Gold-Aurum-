@@ -51,6 +51,10 @@
   --liq: #f472b6;
   --struct: #cbd5e1;
   --piv: #fb923c;
+  /* direction of a structure break, order block or gap, and of the levels below and above price (PDL, S1 against
+     PDH, R1): green is bullish or support, red bearish or resistance (chart review 10 Dec 2026) */
+  --bull: #4ade80;
+  --bear: #f87171;
   --bsl: #ff8a65;
   --ssl: #26a69a;
   --ema20: #4fc3f7;
@@ -99,6 +103,8 @@
   --liq: #be185d;
   --struct: #334155;
   --piv: #c2410c;
+  --bull: #15803d;
+  --bear: #b91c1c;
   --bsl: #d9480f;
   --ssl: #089981;
   --ema20: #0277bd;
@@ -143,6 +149,8 @@
     --liq: #be185d;
     --struct: #334155;
     --piv: #c2410c;
+    --bull: #15803d;
+    --bear: #b91c1c;
     --bsl: #d9480f;
     --ssl: #089981;
     --ema20: #0277bd;
@@ -280,7 +288,7 @@ a { color: var(--gold-soft); }
 .view-btn .vk { color: var(--muted); }
 .view-btn .vn { color: var(--fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .narrow-only { display: none; }
-/* View to Reset view: part of the tool bar on wider screens, one row of their own on a phone */
+/* View, Layers and Draw: part of the tool bar on wider screens, one row of their own on a phone */
 .row2 { display: contents; }
 .row2 > * { flex: none; }
 /* a drawing tool is on (phone): the Draw button reads "Done" and ends it */
@@ -302,6 +310,8 @@ a { color: var(--gold-soft); }
 }
 .opt:hover { background: var(--raise); }
 .opt .sw { width: 10px; height: 10px; border-radius: 2px; background: var(--sw, var(--muted)); }
+/* a layer drawn green when bullish and red when bearish shows both halves */
+.opt .sw.dir { background: linear-gradient(135deg, var(--bull) 50%, var(--bear) 50%); }
 .opt .t { font-size: 12.5px; color: var(--fg); min-width: 0; }
 .opt .t small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
 .switch { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--line); transition: background .15s; }
@@ -348,7 +358,7 @@ a { color: var(--gold-soft); }
 #chart { position: absolute; inset: 0; }
 .chart-wrap.measuring, .chart-wrap.measuring * { touch-action: none !important; cursor: crosshair; }
 .legend {
-  position: absolute; top: 8px; left: 12px; z-index: 3; pointer-events: none; max-width: calc(100% - 110px);
+  position: absolute; top: 8px; left: 12px; z-index: 3; pointer-events: none; max-width: calc(100% - var(--ps, 64px) - 112px);
   font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; color: var(--sub);
   text-shadow: 0 0 4px var(--chart), 0 0 8px var(--chart), 0 0 2px var(--chart);
   /* a translucent backdrop: the values stay readable over candles and lines */
@@ -358,6 +368,14 @@ a { color: var(--gold-soft); }
 .legend b { color: var(--fg); font-weight: 600; font-family: var(--font-display); font-size: 13.5px; letter-spacing: .04em; }
 .legend .k { color: var(--muted); }
 .legend .rgm { display: none; }
+/* Reset view and Full view: in the chart's top-right corner, just left of the price scale (its width comes from the
+   script as --ps), so they are always one move away, also in full view when the tools have slid away */
+.chart-btns { position: absolute; z-index: 4; top: 8px; right: calc(var(--ps, 64px) + 8px); display: flex; gap: 4px; }
+.chart-btns .ghost { width: 28px; height: 28px; padding: 0; justify-content: center; background: color-mix(in srgb, var(--panel) 88%, transparent); box-shadow: 0 1px 4px var(--shadow); }
+@supports not (background: color-mix(in srgb, red 50%, transparent)) { .chart-btns .ghost { background: var(--panel); } }
+.chart-btns .ghost svg { width: 13px; height: 13px; }
+@media (hover: none) { .chart-btns { gap: 6px; } .chart-btns .ghost { width: 34px; height: 34px; } .chart-btns .ghost svg { width: 15px; height: 15px; } }
+body.full .chart-btns { top: calc(8px + env(safe-area-inset-top, 0px)); }
 .loading {
   position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
   background: var(--chart); color: var(--sub); font-size: 13px; text-align: center; padding: 20px;
@@ -499,7 +517,7 @@ body.full .legend { top: calc(10px + env(safe-area-inset-top, 0px)); left: max(1
 .handle:hover { color: var(--fg); }
 .handle svg { width: 10px; height: 10px; }
 body.full.idle .handle { display: inline-flex; }
-@media (hover: none) { .handle { left: auto; transform: none; right: calc(80px + env(safe-area-inset-right, 0px)); } }
+@media (hover: none) { .handle { left: auto; transform: none; right: calc(var(--ps, 64px) + 96px + env(safe-area-inset-right, 0px)); } }
 .hud { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 11px; }
 .hud .st { display: inline-flex; align-items: center; gap: 5px; color: var(--fg); font-family: var(--font-display); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .hud .st i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
@@ -702,10 +720,9 @@ details.sa-more summary:hover { color: var(--fg); }
 /* ---------- narrower screens: the drawing tools and Full view show their icons (names stay for screen
    readers and tooltips) so the tool bar keeps to one row down to 1280 px ---------- */
 @media (max-width: 1400px) {
-  #draw .bt, #fullLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #draw .bt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   #draw button { padding: 4px 8px; }
   #draw button svg { margin-right: 0; width: 12px; height: 12px; }
-  #full { padding: 5px 8px; gap: 0; }
   .tools { column-gap: 6px; }
   .menu-btn { padding: 5px 7px 5px 8px; gap: 6px; }
 }
@@ -759,8 +776,8 @@ details.sa-more summary:hover { color: var(--fg); }
   .legend { font-size: 10.5px; }
   .legend .ind { display: none; }
   .legend .rgm { display: inline; }
-  /* the timeframes take the first row; the second is View, Layers and Draw, each a menu that opens downwards, with
-     Full view and Reset view at its right end: nothing to scroll sideways */
+  /* the timeframes take the first row; the second is View, Layers and Draw, each a menu that opens downwards (Full view
+     and Reset view sit in the chart's top corner): nothing to scroll sideways */
   .tools { flex-wrap: wrap; overflow: visible; gap: 6px; padding: 7px 10px; }
   .tools .sep { display: none; }
   #menus, #draw { display: none; }
@@ -831,8 +848,6 @@ details.sa-more summary:hover { color: var(--fg); }
       <button type="button" id="tMeasure" aria-pressed="false" title="Measure (M, or hold Shift and drag)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 10L10 2M2 6v4h4M10 6V2H6"/></svg><span class="bt">Measure</span></button>
       <button type="button" id="tClear" title="Remove your levels and measurement"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 3.5h7M4.5 3.5V2h3v1.5M3.5 3.5l.5 7h4l.5-7"/></svg><span class="bt">Clear</span></button>
     </div>
-    <button class="ghost push" id="full" type="button" aria-pressed="false" title="Full view (F)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4.5 1H1v3.5M7.5 1H11v3.5M11 7.5V11H7.5M1 7.5V11h3.5"/></svg><span id="fullLabel">Full view</span></button>
-    <button class="ghost icon" id="fit" type="button" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.1 7.4a4.2 4.2 0 1 0 .9-4.3L1.5 4.6"/><path d="M1.5 1.6v3h3"/></svg><span class="sr">Reset view</span></button>
     </div>
   </nav>
 
@@ -845,6 +860,10 @@ details.sa-more summary:hover { color: var(--fg); }
     <section class="chart-wrap" aria-label="XAU/USD chart. Arrow keys pan, plus and minus zoom, Shift with an arrow steps through candles, Escape clears." tabindex="0">
       <div id="chart"></div>
       <div class="legend"><div id="legend"></div><div class="hud" id="hud" hidden></div></div>
+      <div class="chart-btns" id="chartBtns">
+        <button class="ghost icon" id="fit" type="button" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.1 7.4a4.2 4.2 0 1 0 .9-4.3L1.5 4.6"/><path d="M1.5 1.6v3h3"/></svg><span class="sr">Reset view</span></button>
+        <button class="ghost icon" id="full" type="button" aria-pressed="false" title="Full view (F)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4.5 1H1v3.5M7.5 1H11v3.5M11 7.5V11H7.5M1 7.5V11h3.5"/></svg><span class="sr" id="fullLabel">Full view</span></button>
+      </div>
       <div class="cd" id="cd" hidden></div>
       <div class="loading" id="loading"><div class="bar"></div><span id="loadingText">Connecting to the gold feed…</span></div>
     </section>
@@ -1098,9 +1117,9 @@ details.sa-more summary:hover { color: var(--fg); }
     { id: 'swp',    g: 'g-liq', name: 'Sweeps (swing rejections)', sw: '--liq', on: true, desc: 'Wick beyond a swing that closed back inside' },
     { id: 'eq',     g: 'g-liq', name: 'Equal highs/lows', sw: '--liq', on: true, desc: 'Equal highs and lows where stops rest' },
     { id: 'lmap',   g: 'g-liq', name: 'Liquidity map (BSL / SSL)', sw: '--bsl', on: true, desc: 'The setup analyzer pools: equal highs/lows, swings, session levels' },
-    { id: 'ms',     g: 'g-smc', name: 'BOS / CHoCH', sw: '--struct', on: true, desc: 'Break of structure, change of character' },
-    { id: 'ob',     g: 'g-smc', name: 'Order blocks', sw: '--ob', on: true, desc: 'Last opposite candle before a displacement' },
-    { id: 'fvg',    g: 'g-smc', name: 'Fair value gaps', sw: '--fvg', on: true, desc: 'Unfilled three-candle imbalances' },
+    { id: 'ms',     g: 'g-smc', name: 'BOS / CHoCH', sw: '--struct', dir: true, on: true, desc: 'Break of structure, change of character' },
+    { id: 'ob',     g: 'g-smc', name: 'Order blocks', sw: '--ob', dir: true, on: true, desc: 'Last opposite candle before a displacement' },
+    { id: 'fvg',    g: 'g-smc', name: 'Fair value gaps', sw: '--fvg', dir: true, on: true, desc: 'Unfilled three-candle imbalances' },
     { id: 'pat',    g: 'g-smc', name: 'Chart patterns', sw: '--violet', on: false, desc: 'Double top/bottom, head and shoulders, triangles, flags: found by fixed rules' },
     { id: 'tl',     g: 'g-smc', name: 'Trend lines', sw: '--struct', on: false, desc: 'Rising lines through two recent swing lows, falling lines through two swing highs, intact or just broken' },
     { id: 'ema',    g: 'g-ind', name: 'EMA 20/50/200', sw: '--ema50', on: true, desc: 'Exponential moving averages' },
@@ -1148,7 +1167,7 @@ details.sa-more summary:hover { color: var(--fg); }
   function put(id, s) { var el = $(id); if (el.textContent !== s) el.textContent = s; return el; }
   var cssv = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
   var C = {}, MONO = '"JetBrains Mono", ui-monospace, Menlo, monospace', DISPLAY = '"Barlow Condensed", "Arial Narrow", sans-serif';
-  var COLOR_KEYS = ['bg', 'frame', 'chart', 'raise', 'gold-deep', 'panel', 'panel-2', 'line', 'grid', 'fg', 'sub', 'muted', 'gold', 'gold-soft', 'up', 'down', 'warn', 'info', 'violet', 'ema20', 'ema50', 'ema200', 'vwap', 'bsl', 'ssl', 'ob', 'fvg', 'sr', 'conf', 'liq', 'struct', 'piv'];
+  var COLOR_KEYS = ['bg', 'frame', 'chart', 'raise', 'gold-deep', 'panel', 'panel-2', 'line', 'grid', 'fg', 'sub', 'muted', 'gold', 'gold-soft', 'up', 'down', 'warn', 'info', 'violet', 'ema20', 'ema50', 'ema200', 'vwap', 'bsl', 'ssl', 'ob', 'fvg', 'sr', 'conf', 'liq', 'struct', 'piv', 'bull', 'bear'];
   function readColors() { COLOR_KEYS.forEach(function (k) { C[k] = cssv('--' + k); }); }
   readColors();
   function rgba(hex, a) {
@@ -1454,6 +1473,23 @@ details.sa-more summary:hover { color: var(--fg); }
       if (lastL && !lastL.br && B[i].c < lastL.p) { breaks.push({ from: lastL.i, to: i, p: lastL.p, dir: -1, kind: trend === 1 ? 'CHoCH' : 'BOS' }); trend = -1; lastL.br = true; }
     }
     return { breaks: breaks, trend: trend };
+  }
+  // the swing marks drawn on the chart. A swing high is HH only when it tops every swing high of the last six (the
+  // recent top), LH when it is under that top, EH when level with it; a low is LL only under every swing low of the last
+  // six, HL above that recent bottom, EL level with it. structure() keeps its own marks (each swing against the one just
+  // before it), which the setup analyzer and the alerts read; only what is drawn follows this rule. Chart review 10 Dec
+  // 2026: a high under the day's top was marked HH because the swing high before it was lower still.
+  function swingMarks(sw) {
+    var hs = [], ls = [];
+    return sw.map(function (s) {
+      var prev = s.type === 'H' ? hs : ls, lab = '';
+      if (prev.length) {
+        var ex = s.type === 'H' ? Math.max.apply(null, prev) : Math.min.apply(null, prev);
+        lab = s.type === 'H' ? (s.p > ex ? 'HH' : s.p < ex ? 'LH' : 'EH') : (s.p < ex ? 'LL' : s.p > ex ? 'HL' : 'EL');
+      }
+      prev.push(s.p); if (prev.length > 6) prev.shift();
+      return lab;
+    });
   }
   // S/R: swing points clustered within half an ATR. A zone earns its place by reactions (candles whose wick
   // tagged it while the body stayed outside). A zone that price has closed through against its current role
@@ -2034,8 +2070,8 @@ details.sa-more summary:hover { color: var(--fg); }
   // swings broke while an older line holds). An intact line is shown while its second point is at most 150 candles
   // old; one that broke by then, for 30 candles after the break. touches: the swing points within 0.3 ATR of it from
   // the first point up to its break. all = true returns every candidate line instead. The line is about its two
-  // points only: the HH/HL/LH/LL marks compare each swing with the one just before it, so a rising line's second low
-  // can carry LL (when a higher low came between them) and the panel says so.
+  // points only: the HH/HL/LH/LL marks (swingMarks) compare each swing with the last six of its kind, and the panel
+  // says so should a mark ever differ from the line's direction.
   function trendLines(B, sw, atr, all) {
     var out = [], last = B.length - 1;
     if (last < 30) return out;
@@ -2652,6 +2688,12 @@ details.sa-more summary:hover { color: var(--fg); }
       eq: equalLevels(Bc, sw, atr), fib: fib(B), liq: liqModel(Bc, price, sw), piv: pivotsFromDaily(S.bars['1D'], (S.src === 'snapshot' ? S.snapAt : Date.now()) / 1000, sec), rating: rate(B, I)
     };
     A.swp = sweeps(Bc, sw, sn);
+    A.swl = swingMarks(sw);
+    // major structure: the same break and sweep rules on swings three times as wide (12 candles each side, 9 on 1D).
+    // structure() follows only the latest swing, so an older major high or low (a day's low, the start of the leg) is
+    // forgotten once a newer swing forms; these keep it, and the chart marks a close or a wick through it.
+    var snM = sn * 3, swM = swings(Bc, snM);
+    A.msM = structure(Bc, swM, snM); A.swpM = sweeps(Bc, swM, snM);
     A.sess = sessions(B, sec);
     if (A.sess) asiaWhole(A.sess.last, B);
     A.fix = lbmaFix(B, sec);
@@ -2877,7 +2919,7 @@ details.sa-more summary:hover { color: var(--fg); }
     var A = S.A, vr = visRange(), i, bw = Math.max(1, ts.options().barSpacing);
     var ZS = shownZones(), SRZ = ZS.sr, CFZ = ZS.conf, OBZ = ZS.ob, FVZ = ZS.fvg;
     // watermark: instrument and timeframe, barely there
-    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rgba(C.fg, 0.035);
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = rgba(C.fg, 0.022);
     ctx.font = '700 ' + Math.round(clamp(W / 8, 40, 110)) + 'px ' + DISPLAY; ctx.fillText('XAUUSD', W / 2, H / 2 - 8);
     ctx.font = '600 ' + Math.round(clamp(W / 32, 13, 24)) + 'px ' + DISPLAY;
     ctx.fillText(S.tf + '  ·  XAUUSD Terminal', W / 2, H / 2 + clamp(W / 14, 34, 64));
@@ -2947,18 +2989,21 @@ details.sa-more summary:hover { color: var(--fg); }
       var y = Y(o.mid); if (y == null) return;
       ctx.strokeStyle = rgba(C.conf, 0.55); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(W, Math.round(y) + 0.5); ctx.stroke();
     });
-    // an order block: purple whichever way it points, solid edges and a light fill; a tested block (price came back
-    // to it) is fainter
+    // an order block: green when bullish, red when bearish (chart review 10 Dec 2026), solid edges and a light fill; a
+    // tested block (price came back to it) is fainter
     if (S.on.ob) OBZ.forEach(function (o) {
-      box(ctx, o.i, o.top, o.bot, W, rgba(C.ob, o.tested ? 0.03 : 0.09), rgba(C.ob, o.tested ? (bw < 4 ? 0.22 : 0.4) : 0.75));
+      var oc = o.dir === 1 ? C.bull : C.bear;
+      box(ctx, o.i, o.top, o.bot, W, rgba(oc, o.tested ? 0.035 : 0.1), rgba(oc, o.tested ? (bw < 4 ? 0.25 : 0.45) : 0.8));
     });
-    // a gap: blue with dashed edges. The part still open is shaded, the part already filled keeps only a faint outline.
+    // a gap: green or red like an order block, but dashed edges and a lighter fill, so the two kinds stay apart. The
+    // part still open is shaded, the part already filled keeps only a faint outline.
     // Where an order block already shades the same prices the gap adds its outline only, so the fills never stack.
     if (S.on.fvg) FVZ.forEach(function (g) {
       var clear = 'rgba(0,0,0,0)', under = S.on.ob && OBZ.some(function (o) { return Math.min(o.top, g.top) - Math.max(o.bot, g.bot) > 0; });
       ctx.setLineDash([4, 3]);
-      if (g.filled > 0.02) box(ctx, g.i, g.top0, g.bot0, W, clear, rgba(C.fvg, 0.3));
-      box(ctx, g.i, g.top, g.bot, W, under ? clear : rgba(C.fvg, 0.055), rgba(C.fvg, 0.8));
+      var gc = g.dir === 1 ? C.bull : C.bear;
+      if (g.filled > 0.02) box(ctx, g.i, g.top0, g.bot0, W, clear, rgba(gc, 0.3));
+      box(ctx, g.i, g.top, g.bot, W, under ? clear : rgba(gc, 0.045), rgba(gc, 0.8));
       ctx.setLineDash([]);
     });
     if (S.on.fib) {
@@ -3002,7 +3047,7 @@ details.sa-more summary:hover { color: var(--fg); }
       taken.push({ x: x, y: y, w: w, h: h }); return true;
     }
     // set while a zone's label is placed: a label that lands over candles gets a backdrop so it reads clearly
-    var wordBg = null;
+    var wordBg = null, wordPill = null;   // wordPill: a colour, the label is written on a filled tag of it
     function overCandles(x0, y0, w, h) {
       for (var k = Math.max(0, Math.floor(vr.from)); k <= Math.min(B.length - 1, Math.ceil(vr.to)); k++) {
         var xc = X(k); if (xc == null || xc + bw / 2 < x0 || xc - bw / 2 > x0 + w) continue;
@@ -3034,6 +3079,14 @@ details.sa-more summary:hover { color: var(--fg); }
       if (x < 0 || x > W || w + 4 > W) return false;
       if (!free(x0 - 2, y0 - 1, w + 4, h + 2)) { if (!force) return false; taken.push({ x: x0 - 2, y: y0 - 1, w: w + 4, h: h + 2 }); }
       var inVol = S.on.vol && y0 + h >= H * 0.86;   // over the volume bars
+      if (wordPill) {
+        ctx.fillStyle = wordPill; ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x0 - 3, y0 - 2, w + 6, h + 3, 3); else ctx.rect(x0 - 3, y0 - 2, w + 6, h + 3);
+        ctx.fill();
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = C.chart; ctx.fillText(text, x0, y0);
+        if (key) lineHits.boxes.push({ x: x0 - 3, y: y0 - 3, w: w + 6, h: h + 6, key: key, text: text });
+        return true;
+      }
       if (force || inVol || (wordBg && wordBg(x0, y0, w, h))) { ctx.fillStyle = rgba(C.chart, force || inVol ? 0.95 : 0.82); ctx.fillRect(x0 - 3, y0 - 1, w + 6, h + 2); }
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
       ctx.lineWidth = 3; ctx.strokeStyle = rgba(C.chart, 0.9); ctx.strokeText(text, x0, y0);
@@ -3043,6 +3096,7 @@ details.sa-more summary:hover { color: var(--fg); }
     }
     // the DOM legend sits over the top-left corner: keep canvas labels out from under it
     if (legendBox) taken.push(legendBox);
+    if (btnBox) taken.push(btnBox);
 
     // ---- lines, collecting labels for the right-hand column ----
     var profW = 0;
@@ -3070,7 +3124,7 @@ details.sa-more summary:hover { color: var(--fg); }
     }
     if (S.on.piv && A.piv) {
       var pv = A.piv;
-      [['P', C.piv], ['R1', C.piv], ['R2', C.piv], ['R3', C.piv], ['S1', C.piv], ['S2', C.piv], ['S3', C.piv], ['PDH', C.piv], ['PDL', C.piv], ['PWH', C.piv], ['PWL', C.piv]].forEach(function (d) {
+      [['P', C.piv], ['R1', C.bear], ['R2', C.bear], ['R3', C.bear], ['S1', C.bull], ['S2', C.bull], ['S3', C.bull], ['PDH', C.bear], ['PDL', C.bull], ['PWH', C.bear], ['PWL', C.bull]].forEach(function (d) {
         var v = pv[d[0]]; if (v == null) return;
         var major = d[0] === 'P' || d[0] === 'R1' || d[0] === 'S1' || d[0].length > 2;
         var y = hline(v, null, rgba(d[1], major ? 0.42 : 0.22), d[0].length > 2 ? [2, 3] : [6, 4]);
@@ -3141,6 +3195,8 @@ details.sa-more summary:hover { color: var(--fg); }
     right.forEach(function (l) {
       if (placed.length >= cap) return;
       var w = ctx.measureText(l.text).width + 8, tries = [l.y, l.y - 15, l.y + 15, l.y - 30, l.y + 30];
+      // a level up under Reset view and Full view (the chart's top corner) moves to just below them, tied to its price
+      if (btnBox && l.y - 7 < btnBox.y + btnBox.h) tries.push(btnBox.y + btnBox.h + 8, btnBox.y + btnBox.h + 23);
       for (var q = 0; q < tries.length; q++) {
         var y = tries[q];
         if (y < 8 || y > H - 8) continue;
@@ -3155,33 +3211,62 @@ details.sa-more summary:hover { color: var(--fg); }
     right.forEach(function (l) { if (l.key && l.y >= 0 && l.y <= H) lineHits.lines.push({ y: l.y, key: l.key, text: l.text, full: l.full, also: l.also }); });
     // ---- on-chart marks, most telling first so they win any overlap: setups, then structure ----
     saDrawTop(ctx, W, word, right, 'marks');
-    if (S.on.swp) A.swp.forEach(function (s) {
-      if (s.i < vr.from - 2 || s.i > vr.to + 2) return;
-      var x = X(s.i), x0 = X(s.from), y = Y(s.p), ye = Y(s.ext); if (x == null || x0 == null || y == null || ye == null) return;
-      var col = C.liq, up = s.side === 'buy';
-      ctx.strokeStyle = rgba(col, 0.8); ctx.lineWidth = 1; ctx.setLineDash([1, 2]);
-      ctx.beginPath(); ctx.moveTo(x0, Math.round(y) + 0.5); ctx.lineTo(x, Math.round(y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = col; ctx.beginPath();
-      if (up) { ctx.moveTo(x - 4, ye - 10); ctx.lineTo(x + 4, ye - 10); ctx.lineTo(x, ye - 4); }
-      else { ctx.moveTo(x - 4, ye + 10); ctx.lineTo(x + 4, ye + 10); ctx.lineTo(x, ye + 4); }
-      ctx.closePath(); ctx.fill();
-      word('SWEEP', x, up ? ye - 12 : ye + 12, col, 'center', up ? 'bottom' : 'top', '700 9.5px ' + MONO, 'sweep:' + s.side);
-    });
+    // a break: green up, red down. CHoCH (the first break against the trend) is a solid line with its name on a filled
+    // tag; BOS a dashed line and plain text. A break of a major swing (A.msM: an older high or low the latest swing no
+    // longer tracks) is a thicker line marked Major; where it is the same break as the latest swing's it is drawn once.
+    // Breaks are drawn before sweeps and their label is never lost: with a sweep or another label in the way it moves
+    // along its line or to the other side, and last of all is written on a backdrop (chart review 10 Dec 2026: a BOS
+    // one candle after a SWEEP of the same swing showed only SWEEP, so a close through read as a rejection).
     if (S.on.ms) {
-      A.ms.breaks.slice(-6).forEach(function (b) {
-        if (b.to < vr.from - 5) return;
-        var y = Y(b.p), x0 = X(b.from), x1 = X(b.to); if (y == null || x0 == null || x1 == null) return;
-        var col = C.struct;
-        ctx.strokeStyle = rgba(col, 0.85); ctx.setLineDash(b.kind === 'CHoCH' ? [5, 3] : [2, 2]); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x0, Math.round(y) + 0.5); ctx.lineTo(x1, Math.round(y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
-        word(b.kind + (b.dir === 1 ? ' ↑' : ' ↓'), (x0 + x1) / 2, y + (b.dir === 1 ? -2 : 2), col, 'center', b.dir === 1 ? 'bottom' : 'top', '700 9.5px ' + MONO, 'ms:' + b.kind + ':' + b.dir);
+      var mjr = A.msM.breaks.slice(-4), mk = {};
+      mjr.forEach(function (b) { mk[b.from + ':' + b.to] = 1; });
+      A.ms.breaks.slice(-6).filter(function (b) { return !mk[b.from + ':' + b.to]; }).map(function (b) { return { b: b, major: false }; })
+        .concat(mjr.map(function (b) { return { b: b, major: true }; })).forEach(function (o) {
+          var b = o.b; if (b.to < vr.from - 5) return;
+          var y = Y(b.p), x0 = X(b.from), x1 = X(b.to); if (y == null || x0 == null || x1 == null) return;
+          var col = b.dir === 1 ? C.bull : C.bear, ch = b.kind === 'CHoCH', yl = Math.round(y) + 0.5;
+          ctx.strokeStyle = rgba(col, 0.9); ctx.setLineDash(ch || o.major ? [] : [3, 3]); ctx.lineWidth = o.major ? 2 : ch ? 1.5 : 1;
+          ctx.beginPath(); ctx.moveTo(x0, yl); ctx.lineTo(x1, yl); ctx.stroke(); ctx.setLineDash([]);
+          var t = (o.major ? 'Major ' : '') + b.kind + (b.dir === 1 ? ' ↑' : ' ↓'), f = '700 9.5px ' + MONO;
+          var key = (o.major ? 'msM:' : 'ms:') + b.kind + ':' + b.dir, side = b.dir === 1 ? -1 : 1, gap = ch ? 4 : 2, spots = [];
+          [0.5, 0.75, 0.25, 0.9].forEach(function (k) { spots.push([x0 + (x1 - x0) * k, side]); });
+          [0.5, 0.75, 0.25].forEach(function (k) { spots.push([x0 + (x1 - x0) * k, -side]); });
+          wordPill = ch ? col : null;
+          var put = spots.some(function (sp) { return word(t, sp[0], y + sp[1] * gap, col, 'center', sp[1] > 0 ? 'top' : 'bottom', f, key); });
+          if (!put) word(t, spots[0][0], y + side * gap, col, 'center', side > 0 ? 'top' : 'bottom', f, key, true);
+          wordPill = null;
+        });
+    }
+    // sweeps of the latest swings and of the major ones (the same sweep once)
+    if (S.on.swp) {
+      var seenSw = {}, allSw = A.swp.slice();
+      A.swp.forEach(function (s) { seenSw[s.i + ':' + s.p] = 1; });
+      A.swpM.slice(-6).forEach(function (s) { if (!seenSw[s.i + ':' + s.p]) allSw.push(s); });
+      allSw.forEach(function (s) {
+        if (s.i < vr.from - 2 || s.i > vr.to + 2) return;
+        var x = X(s.i), x0 = X(s.from), y = Y(s.p), ye = Y(s.ext); if (x == null || x0 == null || y == null || ye == null) return;
+        var col = C.liq, up = s.side === 'buy';
+        ctx.strokeStyle = rgba(col, 0.8); ctx.lineWidth = 1; ctx.setLineDash([1, 2]);
+        ctx.beginPath(); ctx.moveTo(x0, Math.round(y) + 0.5); ctx.lineTo(x, Math.round(y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = col; ctx.beginPath();
+        if (up) { ctx.moveTo(x - 4, ye - 10); ctx.lineTo(x + 4, ye - 10); ctx.lineTo(x, ye - 4); }
+        else { ctx.moveTo(x - 4, ye + 10); ctx.lineTo(x + 4, ye + 10); ctx.lineTo(x, ye + 4); }
+        ctx.closePath(); ctx.fill();
+        word('SWEEP', x, up ? ye - 12 : ye + 12, col, 'center', up ? 'bottom' : 'top', '700 9.5px ' + MONO, 'sweep:' + s.side) ||
+          word('SWEEP', x, up ? ye - 24 : ye + 24, col, 'center', up ? 'bottom' : 'top', '700 9.5px ' + MONO, 'sweep:' + s.side);
       });
-      var swept = {}; if (S.on.swp) A.swp.forEach(function (x) { swept[x.i] = 1; });
-      A.sw.slice(-24).forEach(function (s) {
-        if (!s.lab || s.i < vr.from || s.i > vr.to || swept[s.i]) return;
+    }
+    // swing marks (swingMarks: against the recent top or bottom). A candle that is a swing high and a swing low (an
+    // outside candle) gets both; where its own candle swept the same side, the mark goes beyond SWEEP and its triangle.
+    if (S.on.ms) {
+      var sweptAt = {}; if (S.on.swp) A.swp.forEach(function (x) { sweptAt[x.i + (x.side === 'buy' ? 'H' : 'L')] = 1; });
+      var sw0 = Math.max(0, A.sw.length - 24);
+      A.sw.forEach(function (s, si) {
+        var lab = A.swl[si];
+        if (si < sw0 || !lab || s.i < vr.from || s.i > vr.to) return;
         var x = X(s.i), y = Y(s.p); if (x == null || y == null) return;
-        var col = rgba(C.struct, 0.85);
-        word(s.lab, x, y + (s.type === 'H' ? -4 : 4), col, 'center', s.type === 'H' ? 'bottom' : 'top', '600 9px ' + MONO, 'sw:' + s.lab);
+        var off = sweptAt[s.i + s.type] ? 26 : 4;
+        word(lab, x, y + (s.type === 'H' ? -off : off), rgba(C.struct, 0.85), 'center', s.type === 'H' ? 'bottom' : 'top', '600 9px ' + MONO, 'sw:' + lab);
       });
     }
     // order blocks and gaps say where they are, low to high (and "tested", or how much of a gap is filled): inside the
@@ -3228,6 +3313,8 @@ details.sa-more summary:hover { color: var(--fg); }
       var sps = spots.slice();   // and a little above or below the usual places, still against the box
       spots.forEach(function (sp) { [-12, 12, -24, 24].forEach(function (d) { sps.push([sp[0] + d, sp[1]]); }); });
       cands.forEach(function (cx) { sps.forEach(function (sp) { var cv = wordCover(short, cx, sp[0], 'left', sp[1], f) + (sp === spots[0] || spots.indexOf(sp) >= 0 ? 0 : 1); if (!best || cv < best.cv) best = { cv: cv, x: cx, sp: sp }; }); });
+      // a tested zone does not push its name over other labels (chart review 10 Dec 2026: piled labels on 1H)
+      if (tail && tail.indexOf('tested') >= 0) return;
       if (best && word(short, best.x, best.sp[0], col, 'left', best.sp[1], f, key, true)) lineHits.boxes[lineHits.boxes.length - 1].full = name + ' ' + full + (tail || '');
     }
     var narrowLbl = W < 520;
@@ -3235,12 +3322,12 @@ details.sa-more summary:hover { color: var(--fg); }
     if (S.on.ob) nearFirst(OBZ, function (o) { return (o.top + o.bot) / 2; }).forEach(function (o) {
       if (far && o.tested) return;
       var ar = o.dir === 1 ? '↑ ' : '↓ ', nm = ar + (narrowLbl ? 'OB' : o.dir === 1 ? 'Bull OB' : 'Bear OB');
-      zoneWord(nm, ar + 'OB', o.bot, o.top, o.i, C.ob, 'ob:' + o.dir, o.dir === 1 ? 1 : -1, o.tested ? ' · tested' : '');
+      zoneWord(nm, ar + 'OB', o.bot, o.top, o.i, o.dir === 1 ? C.bull : C.bear, 'ob:' + o.dir, o.dir === 1 ? 1 : -1, o.tested ? ' · tested' : '');
     });
     if (S.on.fvg) nearFirst(FVZ, function (g) { return (g.top + g.bot) / 2; }).forEach(function (g) {
       var pct = Math.round((g.filled || 0) * 100), nm = (g.dir === 1 ? '↑ ' : '↓ ') + 'FVG';
       if (far && pct >= 50) return;
-      zoneWord(nm, nm, g.bot0 != null ? g.bot0 : g.bot, g.top0 != null ? g.top0 : g.top, g.i, C.fvg, 'fvg:' + g.dir, 0, pct >= 5 ? ' · ' + pct + '% filled' : '');
+      zoneWord(nm, nm, g.bot0 != null ? g.bot0 : g.bot, g.top0 != null ? g.top0 : g.top, g.i, g.dir === 1 ? C.bull : C.bear, 'fvg:' + g.dir, 0, pct >= 5 ? ' · ' + pct + '% filled' : '');
     });
     // chart patterns: the defining points joined by a thin line, the key line dashed, an arrow on the candle that broke it,
     // a dotted target, and the name above or below. A broken trend line is named where it broke.
@@ -3393,7 +3480,10 @@ details.sa-more summary:hover { color: var(--fg); }
         ctx.strokeStyle = rgba(o.l.color, 0.6); ctx.lineWidth = 1; ctx.beginPath();
         ctx.moveTo(xl, o.y); ctx.lineTo(xl - 8, o.l.y); ctx.lineTo(xl - 16, o.l.y); ctx.stroke();
       }
-      tag(ctx, o.l.text, xR, o.y, o.l.color, S.on.vol && o.y + 7 >= H * 0.86 ? rgba(C.chart, 0.97) : null, 'right');
+      // over the volume bars, or over the latest candles (chart review 10 Dec 2026: a confluence label sat on them), on a backdrop
+      ctx.font = '600 10px ' + MONO; var lw = ctx.measureText(o.l.text).width + 8;
+      var bg = S.on.vol && o.y + 7 >= H * 0.86 || overCandles(xR - lw, o.y - 7, lw, 14) ? rgba(C.chart, 0.97) : null;
+      tag(ctx, o.l.text, xR, o.y, o.l.color, bg, 'right');
     });
   }
 
@@ -3423,10 +3513,15 @@ details.sa-more summary:hover { color: var(--fg); }
     ctx.fillStyle = '#0d0c0a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(l1, bx + bw2 / 2, by + 11); ctx.font = '500 10.5px ' + MONO; ctx.fillText(l2, bx + bw2 / 2, by + 26); ctx.textAlign = 'left';
   }
-  var legendBox = null;
+  var legendBox = null, btnBox = null;
   function measureLegend() {
     var lg = document.querySelector('.legend'), cr = $('chart').getBoundingClientRect(), lr = lg && lg.getBoundingClientRect();
     legendBox = lr && lr.width ? { x: lr.left - cr.left, y: lr.top - cr.top, w: lr.width + 6, h: lr.height + 4 } : null;
+    // the corner buttons sit just left of the price scale, whatever its width
+    var psw = 0; try { psw = chart.priceScale('right').width(); } catch (x) {}
+    if (psw > 0) document.documentElement.style.setProperty('--ps', Math.round(psw) + 'px');
+    var bb = $('chartBtns'), br = bb && bb.getBoundingClientRect();
+    btnBox = br && br.width ? { x: br.left - cr.left - 4, y: br.top - cr.top - 4, w: br.width + 8, h: br.height + 8 } : null;
   }
   if (window.ResizeObserver) new ResizeObserver(function () { measureLegend(); overlay.refresh(); }).observe(document.querySelector('.legend'));
   window.addEventListener('resize', measureLegend);
@@ -3521,11 +3616,12 @@ details.sa-more summary:hover { color: var(--fg); }
       // the line's price on the newest candle, as its label on the chart shows it, against the price now
       var up = t.kind === 'up', now = tlAt(t, A.B.length - 1), c = A.price, brk = t.state === 'broken', ago = last - t.brk;
       var st = brk ? [up ? 'Broke down' : 'Broke up', up ? 's' : 'b'] : ['Intact', 'n'];
-      // the structure mark on its second point compares that swing with the one just before it, not with the line's
-      // first point, so a rising line's second low can be marked LL: say so where it is
-      var m2 = A.sw.filter(function (x) { return x.i === t.i1 && x.type === (up ? 'L' : 'H'); })[0], lab = m2 && m2.lab;
+      // the mark drawn on its second point (swingMarks) compares that swing with the last six of its kind, not with the
+      // line's first point, so a rising line's second low can be marked LL: say so where it is
+      var k2 = -1; A.sw.forEach(function (x, k) { if (x.i === t.i1 && x.type === (up ? 'L' : 'H')) k2 = k; });
+      var lab = k2 >= 0 && A.swl ? A.swl[k2] : null;
       var d = 'Through two swing ' + (up ? 'lows, the later one higher' : 'highs, the later one lower') + ', ' + t.touches + ' touches. ' +
-        (lab && lab !== (up ? 'HL' : 'LH') ? 'Its second point is marked ' + lab + ' on the chart: that mark compares it with the swing ' + (up ? 'low' : 'high') + ' just before it, not with the line\'s first point. ' : '') +
+        (lab && lab !== (up ? 'HL' : 'LH') ? 'Its second point is marked ' + lab + ' on the chart: that mark compares it with the last six swing ' + (up ? 'lows' : 'highs') + ', not with the line\'s first point. ' : '') +
         (brk ? 'Broke ' + (ago === 0 ? 'on the last closed candle' : ago + (ago === 1 ? ' candle' : ' candles') + ' ago') + '. ' : '') +
         'The line is at ' + px(now) + ' now; price is ' + px(Math.abs(c - now)) + (c >= now ? ' above' : ' below') + ' it.';
       h += '<li><span class="t">' + (up ? 'Up' : 'Down') + ' trend line</span><span class="pill ' + st[1] + '">' + st[0] + '</span><span class="d">' + d + '</span></li>';
@@ -3615,7 +3711,7 @@ details.sa-more summary:hover { color: var(--fg); }
     if (A.piv) ['P', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3', 'PDH', 'PDL', 'PWH', 'PWL'].forEach(function (k) {
       var per = { D: 'Daily', W: 'Weekly', M: 'Monthly' }[A.piv.mode];
       var nm = { P: per + ' pivot', PDH: 'Prev day high', PDL: 'Prev day low', PWH: 'Prev week high', PWL: 'Prev week low' }[k] || (per + ' ' + k);
-      add(A.piv[k], nm, C.piv);
+      add(A.piv[k], nm, k === 'P' ? C.piv : /^(R|PDH|PWH)/.test(k) ? C.bear : C.bull);
     });
     var n = A.B.length - 1;
     add(A.I.ema200[n], 'EMA 200', C.ema200); add(A.I.vwap[n], 'VWAP', C.vwap);
@@ -3627,8 +3723,8 @@ details.sa-more summary:hover { color: var(--fg); }
     A.eq.forEach(function (e) { add(e.p, e.t === 'H' ? 'Equal highs' : 'Equal lows', C.liq); });
     if (A.pools.above[0]) add(A.pools.above[0].p, 'Untaken high (liquidity)', C.liq);
     if (A.pools.below[0]) add(A.pools.below[0].p, 'Untaken low (liquidity)', C.liq);
-    A.ob.forEach(function (o) { add((o.top + o.bot) / 2, o.dir === 1 ? 'Bull order block' : 'Bear order block', C.ob); });
-    A.fvg.forEach(function (g) { add((g.top + g.bot) / 2, g.dir === 1 ? 'Fair value gap ↑' : 'Fair value gap ↓', C.fvg); });
+    A.ob.forEach(function (o) { add((o.top + o.bot) / 2, o.dir === 1 ? 'Bull order block' : 'Bear order block', o.dir === 1 ? C.bull : C.bear); });
+    A.fvg.forEach(function (g) { add((g.top + g.bot) / 2, g.dir === 1 ? 'Fair value gap ↑' : 'Fair value gap ↓', g.dir === 1 ? C.bull : C.bear); });
     if (A.sess && A.sess.last) {
       var asd = new Date(A.B[A.sess.last.from].t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
       var asp = A.sess.last.partial ? ' (partial: the candles here miss part of the session)' : '';
@@ -4578,7 +4674,7 @@ details.sa-more summary:hover { color: var(--fg); }
     }
     if (a === 'tl') {
       var up = b === 'up', nt = +c > 0 ? ' touched ' + c + ' times' : '';
-      var thru = ' the line through two recent swing ' + (up ? 'lows, the later one higher' : 'highs, the later one lower'), marks = ' The HH, HL, LH and LL marks compare each swing with the one just before it, not with the line\'s other point, so its points can carry any of them.';
+      var thru = ' the line through two recent swing ' + (up ? 'lows, the later one higher' : 'highs, the later one lower'), marks = ' The HH, HL, LH and LL marks compare each swing with the last six of its kind, not with the line\'s other point.';
       if (d === 'b') return (up ? 'Up' : 'Down') + ' trend line broken: a candle closed more than a quarter of an ATR ' + (up ? 'below' : 'above') + thru + nt + ' before it broke. It is shown for a few more candles, then dropped.' + marks;
       return (up ? 'Up' : 'Down') + ' trend line:' + thru + ' (the dots), ' + nt.trim() + '. Many traders watch for a reaction when price comes back to it. It breaks when a candle closes more than a quarter of an ATR ' + (up ? 'below' : 'above') + ' it.' + marks;
     }
@@ -4597,12 +4693,16 @@ details.sa-more summary:hover { color: var(--fg); }
       'ms:BOS:-1': 'Break of structure down: a close below the last swing low, with the trend. The downtrend is carrying on.',
       'ms:CHoCH:1': 'Change of character up: the first break above a swing high after a fall. An early sign the trend may be turning up.',
       'ms:CHoCH:-1': 'Change of character down: the first break below a swing low after a rise. An early sign the trend may be turning down.',
-      'sw:HH': 'Higher high: a top above the last one. Higher highs and higher lows make an uptrend.',
-      'sw:HL': 'Higher low: a bottom above the last one. Higher highs and higher lows make an uptrend.',
-      'sw:LH': 'Lower high: a top below the last one. Lower highs and lower lows make a downtrend.',
-      'sw:LL': 'Lower low: a bottom below the last one. Lower highs and lower lows make a downtrend.',
-      'sw:EH': 'Equal high: a top at the level of the last one. Stops gather above it.',
-      'sw:EL': 'Equal low: a bottom at the level of the last one. Stops gather below it.',
+      'msM:BOS:1': 'Major break of structure up: a close above a major swing high (12 candles each side, 9 on 1D), with the trend. It marks the older highs the latest swing no longer follows.',
+      'msM:BOS:-1': 'Major break of structure down: a close below a major swing low (12 candles each side, 9 on 1D), with the trend. It marks the older lows the latest swing no longer follows.',
+      'msM:CHoCH:1': 'Major change of character up: the first close above a major swing high (12 candles each side, 9 on 1D) after a fall.',
+      'msM:CHoCH:-1': 'Major change of character down: the first close below a major swing low (12 candles each side, 9 on 1D) after a rise.',
+      'sw:HH': 'Higher high: a top above every swing high of the last six. Higher highs and higher lows make an uptrend.',
+      'sw:HL': 'Higher low: a bottom above the lowest of the last six swing lows. Higher highs and higher lows make an uptrend.',
+      'sw:LH': 'Lower high: a top below the highest of the last six swing highs. Lower highs and lower lows make a downtrend.',
+      'sw:LL': 'Lower low: a bottom below every swing low of the last six. Lower highs and lower lows make a downtrend.',
+      'sw:EH': 'Equal high: a top at the level of the highest of the last six. Stops gather above it.',
+      'sw:EL': 'Equal low: a bottom at the level of the lowest of the last six. Stops gather below it.',
       'ob:1': 'Bullish order block: the last down candle before a strong move up. Price often reacts when it comes back to it. "Tested": price has been back to it once. Dashed: it lies inside a support or resistance zone.',
       'ob:-1': 'Bearish order block: the last up candle before a strong move down. Price often reacts when it comes back to it. "Tested": price has been back to it once. Dashed: it lies inside a support or resistance zone.',
       'fvg:1': 'Fair value gap up: a gap left by a fast move up (three candles that do not overlap). Price often comes back to fill it. The faded part is already filled; the gap goes once 80% of it is.',
@@ -4991,7 +5091,7 @@ details.sa-more summary:hover { color: var(--fg); }
     el.style.left = (ts.width() + 1) + 'px'; el.style.width = Math.max(40, chart.priceScale('right').width() - 2) + 'px';
     el.style.top = (y + 10) + 'px'; el.hidden = false;
   }
-  setInterval(function () { tickStatus(); updateHud(); updateCountdown(); }, 1000);
+  setInterval(function () { tickStatus(); updateHud(); updateCountdown(); measureLegend(); }, 1000);
 
   /* ================= recompute loop ================= */
   function recompute(full) {
@@ -5542,7 +5642,7 @@ details.sa-more summary:hover { color: var(--fg); }
   function groupHead(g, sub) { return '<div class="ph' + (sub ? ' sub' : '') + '"><span class="lbl">' + g[1] + '</span><button type="button" data-all="' + g[0] + '">Toggle all</button></div>'; }
   function layerRows(gid) {
     return LAYERS.filter(function (l) { return l.g === gid; }).map(function (l) {
-      return '<button class="opt" type="button" data-id="' + l.id + '" aria-pressed="' + S.on[l.id] + '"><span class="sw" style="--sw: var(' + l.sw + ')"></span>' +
+      return '<button class="opt" type="button" data-id="' + l.id + '" aria-pressed="' + S.on[l.id] + '"><span class="sw' + (l.dir ? ' dir' : '') + '" style="--sw: var(' + l.sw + ')"></span>' +
         '<span class="t">' + l.name + '<small>' + l.desc + '</small></span><span class="switch" aria-hidden="true"></span></button>';
     }).join('');
   }

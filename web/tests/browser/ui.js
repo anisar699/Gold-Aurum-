@@ -124,8 +124,8 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   const tLbl = await cq.evaluate(() => review.hits().boxes.filter(b => b.key === 'tl:down:2:i').map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))[0]);
   await cq.mouse.click(qb.x + tLbl.x, qb.y + tLbl.y); await cq.waitForTimeout(500);
   const tToast = await cq.evaluate(() => document.getElementById('toast').textContent);
-  ok('trend lines (screenshot review): a click on a line\'s label says it runs through two swing highs, the later one lower, and that the HH/LL marks compare each swing with the one just before it, not with the line',
-    /Down trend line: the line through two recent swing highs, the later one lower/.test(tToast) && /marks compare each swing with the one just before it, not with the line's other point/.test(tToast) && !/lower highs/.test(tToast), tToast);
+  ok('trend lines (screenshot review): a click on a line\'s label says it runs through two swing highs, the later one lower, and that the HH/LL marks compare each swing with the last six of its kind, not with the line',
+    /Down trend line: the line through two recent swing highs, the later one lower/.test(tToast) && /marks compare each swing with the last six of its kind, not with the line's other point/.test(tToast) && !/lower highs/.test(tToast), tToast);
   const pc = await cq.evaluate(() => { const p = review.S.A.pat[0], c = o => review.pcol(Object.assign({}, p, o));
     const br = Object.assign({}, p, { kind: 'asc', dir: 1, brk: p.end + 1, brkDir: -1, state: 'broken', target: 3500 }), fl = Object.assign({}, br, { state: 'failed', fail: p.end + 4 });
     return { forming: c({}), up: c({ kind: 'asc', dir: 1 }), down: c({ kind: 'asc', dir: 1, brk: p.end + 1, brkDir: -1, state: 'broken' }), symUp: c({ brk: p.end + 1, brkDir: 1, state: 'broken' }),
@@ -138,7 +138,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     now: review.S.A.tl.map(t => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(t.p0 + t.slope * (review.S.A.B.length - 1 - t.i0))) }));
   ok('chart patterns: the Overview lists the same shape and lines in words (state, the edges to watch, the height; each trend line\'s price on the newest candle and how far the price is from it), with or without the layers on',
     pp.vis && pp.hint === '15m · closed candles' && pp.rows === 3 && /Symmetrical triangle\s+Forming/.test(pp.text) && /A close beyond either edge breaks it; the widest height is [\d,.]+\./.test(pp.text) &&
-    /Up trend line\s+Intact/.test(pp.text) && /Down trend line\s+Intact/.test(pp.text) && /Through two swing lows, the later one higher, 2 touches\. (Its second point is marked (LL|EL) on the chart: that mark compares it with the swing low just before it, not with the line's first point\. )?The line is at [\d,.]+ now; price is [\d,.]+ (above|below) it\./.test(pp.text) && !/higher lows|lower highs/.test(pp.text) &&
+    /Up trend line\s+Intact/.test(pp.text) && /Down trend line\s+Intact/.test(pp.text) && /Through two swing lows, the later one higher, 2 touches\. (Its second point is marked (LL|EL) on the chart: that mark compares it with the last six swing lows, not with the line's first point\. )?The line is at [\d,.]+ now; price is [\d,.]+ (above|below) it\./.test(pp.text) && !/higher lows|lower highs/.test(pp.text) &&
     pp.now.every(v => pp.text.includes('The line is at ' + v + ' now')), pp);
   await cq.keyboard.press('2'); await cq.waitForTimeout(500);
   const p5 = await cq.evaluate(() => ({ text: document.getElementById('patL').innerText, pat: review.S.A.pat.length, tl: review.S.A.tl.map(t => t.kind + '/' + t.state).join() }));
@@ -258,13 +258,16 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const h = s => Math.round(document.querySelector(s).getBoundingClientRect().height);
     const notes = [...document.querySelectorAll('.notices .notice')].filter(n => !n.hidden).reduce((a, n) => a + n.getBoundingClientRect().height, 0);
     const icon = id => document.querySelector('#' + id + ' svg').innerHTML;
-    const row = ['viewBtn', 'layersBtn', 'drawBtn', 'full', 'fit'].map(id => document.getElementById(id).getBoundingClientRect());
+    const row = ['viewBtn', 'layersBtn', 'drawBtn'].map(id => document.getElementById(id).getBoundingClientRect());
+    const cw = document.querySelector('.chart-wrap').getBoundingClientRect(), corner = ['full', 'fit'].map(id => document.getElementById(id).getBoundingClientRect());
     return { hdr: h('.hdr'), tools: h('.tools'), chartTop: Math.round(document.querySelector('.chart-wrap').getBoundingClientRect().top - notes), sw: document.documentElement.scrollWidth,
       sameIcon: icon('full') === icon('fit'), oneRow: row.every(r => Math.abs(r.top - row[0].top) < 2 && r.width > 0 && r.right <= innerWidth),
+      inCorner: corner.every(r => r.width >= 28 && r.top >= cw.top && r.top - cw.top <= 20 && r.right <= cw.right && r.left >= cw.left + cw.width / 2),
       hidden: ['menus', 'draw'].every(id => getComputedStyle(document.getElementById(id)).display === 'none') };
   });
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
   ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
+  ok('phone: Full view and Reset view sit in the chart\'s top-right corner', lay.inCorner, lay);
   const pill = await q.evaluate(() => {
     document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'recorded up to 3 Dec, 11:16 UTC';
     const s = document.getElementById('status').getBoundingClientRect(), h = document.querySelector('.hdr').getBoundingClientRect();
@@ -510,21 +513,22 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
       end.hidden && end.done === 'true' && end.targets === 0 && again && re.n === '1 of 4' && esc.hidden && esc.targets === 0, { end, again, re, esc });
     await gp.close();
   }
-  // overlay colours: one colour per kind of drawing in both themes, none of them the candles' green or red (a zone's
-  // direction is told by the arrow in its label)
+  // overlay colours: one colour per kind of drawing in both themes, none of them the candles' green or red; order
+  // blocks, gaps, breaks and the pivots' R/S sides are drawn by direction in --bull and --bear (chart review 10 Dec 2026)
   {
     const res = {};
     for (const th of ['dark', 'light']) {
       const p = await page(1280, 720);
       await p.evaluate(t => localStorage.setItem('aurum.theme', JSON.stringify(t)), th); await p.reload(); await p.locator('#loading').waitFor({ state: 'hidden' });
-      res[th] = await p.evaluate(() => { const C = review.col(); return { t: document.documentElement.dataset.theme, ob: C.ob, fvg: C.fvg, sr: C.sr, conf: C.conf, liq: C.liq, struct: C.struct, piv: C.piv, up: C.up, down: C.down }; });
+      res[th] = await p.evaluate(() => { const C = review.col(); return { t: document.documentElement.dataset.theme, ob: C.ob, fvg: C.fvg, sr: C.sr, conf: C.conf, liq: C.liq, struct: C.struct, piv: C.piv, bull: C.bull, bear: C.bear, up: C.up, down: C.down }; });
       await p.close();
     }
     const kinds = ['ob', 'fvg', 'sr', 'conf', 'liq', 'struct', 'piv'];
     const apart = t => new Set(kinds.map(k => res[t][k])).size === kinds.length && kinds.every(k => /^#[0-9a-f]{6}$/.test(res[t][k]) && res[t][k] !== res[t].up && res[t][k] !== res[t].down);
-    ok('overlay colours: order blocks, gaps, support/resistance, confluence, liquidity, structure and pivots each have their own colour in dark and light, none the candles\' green or red',
+    ok('overlay colours: each kind has its own colour in dark and light, none the candles\' green or red, and bullish and bearish drawings take --bull and --bear',
       res.dark.t === 'dark' && res.light.t === 'light' && apart('dark') && apart('light') && res.dark.ob === '#a78bfa' && res.light.ob === '#6d28d9' && res.dark.fvg === '#38bdf8' && res.light.fvg === '#075985' &&
-      res.dark.conf === '#fbbf24' && res.light.conf === '#854d0e', res);
+      res.dark.conf === '#fbbf24' && res.light.conf === '#854d0e' &&
+      res.dark.bull === '#4ade80' && res.dark.bear === '#f87171' && res.light.bull === '#15803d' && res.light.bear === '#b91c1c', res);
   }
   // the Smart view on 5m keeps, of each kind of zone, the one price is in and the nearest above and below; layers chosen
   // by hand show them all. On 1D the Smart view leaves the intraday confluence off (it stays in Layers).

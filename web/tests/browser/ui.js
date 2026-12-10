@@ -269,6 +269,24 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
   ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
   ok('phone: Share, Reset view and Full view sit in the chart\'s top-right corner', lay.inCorner, lay);
+  // phone full view: the tools panel slides down over the top of the chart, and the corner buttons move below it,
+  // so Share, Reset view and Full view can still be tapped; once the panel slides away they go back to the corner
+  await q.tap('#full'); await q.waitForFunction(() => document.body.classList.contains('full') && !document.body.classList.contains('idle'));
+  await q.waitForTimeout(300);
+  const tappable = () => q.evaluate(() => {
+    const tb = document.querySelector('.tools').getBoundingClientRect();
+    const b = ['shareBtn', 'fit', 'full'].map(id => { const el = document.getElementById(id), r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { id, top: Math.round(r.top), w: Math.round(r.width), hit: !!hit && el.contains(hit) }; });
+    return { idle: document.body.classList.contains('idle'), toolsBottom: Math.round(tb.bottom), toolsShown: getComputedStyle(document.querySelector('.tools')).opacity === '1', b };
+  });
+  const open = await tappable();
+  ok('phone full view: with the tools panel out, Share, Reset view and Full view sit below it and can be tapped',
+    !open.idle && open.toolsShown && open.b.every(x => x.w >= 28 && x.hit && x.top >= open.toolsBottom), open);
+  await q.waitForFunction(() => document.body.classList.contains('idle'), null, { timeout: 6000 }); await q.waitForTimeout(300);
+  const shut = await tappable();
+  ok('phone full view: with the tools panel away, the three buttons are back in the top corner and can be tapped',
+    shut.b.every(x => x.w >= 28 && x.hit && x.top <= 24), shut);
+  await q.tap('#full'); await q.waitForFunction(() => !document.body.classList.contains('full'));
   const pill = await q.evaluate(() => {
     document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'recorded up to 3 Dec, 11:16 UTC';
     const s = document.getElementById('status').getBoundingClientRect(), h = document.querySelector('.hdr').getBoundingClientRect();

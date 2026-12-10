@@ -259,7 +259,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const notes = [...document.querySelectorAll('.notices .notice')].filter(n => !n.hidden).reduce((a, n) => a + n.getBoundingClientRect().height, 0);
     const icon = id => document.querySelector('#' + id + ' svg').innerHTML;
     const row = ['viewBtn', 'layersBtn', 'drawBtn'].map(id => document.getElementById(id).getBoundingClientRect());
-    const cw = document.querySelector('.chart-wrap').getBoundingClientRect(), corner = ['full', 'fit'].map(id => document.getElementById(id).getBoundingClientRect());
+    const cw = document.querySelector('.chart-wrap').getBoundingClientRect(), corner = ['shareBtn', 'fit', 'full'].map(id => document.getElementById(id).getBoundingClientRect());
     return { hdr: h('.hdr'), tools: h('.tools'), chartTop: Math.round(document.querySelector('.chart-wrap').getBoundingClientRect().top - notes), sw: document.documentElement.scrollWidth,
       sameIcon: icon('full') === icon('fit'), oneRow: row.every(r => Math.abs(r.top - row[0].top) < 2 && r.width > 0 && r.right <= innerWidth),
       inCorner: corner.every(r => r.width >= 28 && r.top >= cw.top && r.top - cw.top <= 20 && r.right <= cw.right && r.left >= cw.left + cw.width / 2),
@@ -267,7 +267,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
   });
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
   ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
-  ok('phone: Full view and Reset view sit in the chart\'s top-right corner', lay.inCorner, lay);
+  ok('phone: Share, Reset view and Full view sit in the chart\'s top-right corner', lay.inCorner, lay);
   const pill = await q.evaluate(() => {
     document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'recorded up to 3 Dec, 11:16 UTC';
     const s = document.getElementById('status').getBoundingClientRect(), h = document.querySelector('.hdr').getBoundingClientRect();

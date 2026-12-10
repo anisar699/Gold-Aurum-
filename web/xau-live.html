@@ -3319,10 +3319,12 @@ details.sa-more summary:hover { color: var(--fg); }
       for (xx = Math.min(W - sw - 4, xr != null ? xr - 14 : W); xx > x0 && cands.length < 40; xx -= 14) cands.push(xx);
       var sps = spots.slice();   // and a little above or below the usual places, still against the box
       // a gap's name stays on the gap itself: moved above or below it, it read as a different price
-      if (edge) spots.forEach(function (sp) { [-12, 12, -24, 24].forEach(function (d) { sps.push([sp[0] + d, sp[1]]); }); });
+      spots.forEach(function (sp) { [-12, 12, -24, 24].forEach(function (d) { if (edge || (sp[0] + d >= yT + 5 && sp[0] + d <= yB - 5)) sps.push([sp[0] + d, sp[1]]); }); });
       cands.forEach(function (cx) { sps.forEach(function (sp) { var cv = wordCover(short, cx, sp[0], 'left', sp[1], f) + (sp === spots[0] || spots.indexOf(sp) >= 0 ? 0 : 1); if (!best || cv < best.cv) best = { cv: cv, x: cx, sp: sp }; }); });
       // a tested zone does not push its name over other labels (chart review 10 Dec 2026: piled labels on 1H)
       if (tail && tail.indexOf('tested') >= 0) return;
+      // nor does a gap whose name finds no free place on the gap itself (it would cover another label)
+      if (!edge && best && wordCover(short, best.x, best.sp[0], 'left', best.sp[1], f) > 0) return;
       if (best && word(short, best.x, best.sp[0], col, 'left', best.sp[1], f, key, true)) lineHits.boxes[lineHits.boxes.length - 1].full = name + ' ' + full + (tail || '');
     }
     var narrowLbl = W < 520;

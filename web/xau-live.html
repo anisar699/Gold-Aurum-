@@ -375,7 +375,9 @@ a { color: var(--gold-soft); }
 @supports not (background: color-mix(in srgb, red 50%, transparent)) { .chart-btns .ghost { background: var(--panel); } }
 .chart-btns .ghost svg { width: 13px; height: 13px; }
 @media (hover: none) { .chart-btns { gap: 6px; } .chart-btns .ghost { width: 34px; height: 34px; } .chart-btns .ghost svg { width: 15px; height: 15px; } }
-body.full .chart-btns { top: calc(8px + env(safe-area-inset-top, 0px)); }
+body.full .chart-btns { top: calc(8px + env(safe-area-inset-top, 0px)); transition: top .2s ease; }
+/* while full view's tools panel is out, the corner buttons drop to just below it, so it never covers them */
+body.full:not(.idle) .chart-btns { top: calc(var(--toolsH, 0px) + 8px); }
 .loading {
   position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
   background: var(--chart); color: var(--sub); font-size: 13px; text-align: center; padding: 20px;
@@ -5775,18 +5777,29 @@ details.sa-more summary:hover { color: var(--fg); }
   toolsEl.addEventListener('pointerenter', function (e) { if (canHover && e.pointerType === 'mouse') toolsHover = true; });
   toolsEl.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') toolsHover = false; });
   function isFull() { return document.body.classList.contains('full'); }
+  // full view's tools panel wraps to one or more rows; its height places the corner buttons below it
+  function measureTools() { document.documentElement.style.setProperty('--toolsH', Math.round(toolsEl.getBoundingClientRect().height) + 'px'); }
+  if (window.ResizeObserver) new ResizeObserver(function () { if (isFull()) measureTools(); }).observe(toolsEl);
+  // once the buttons have moved, labels make room for them where they now are
+  var btnTimer = null;
+  function buttonsMoved() { clearTimeout(btnTimer); btnTimer = setTimeout(function () { measureLegend(); overlay.refresh(); }, 230); }
+  function setIdle(on) {
+    if (document.body.classList.contains('idle') === on) return;
+    document.body.classList.toggle('idle', on);
+    if (isFull()) buttonsMoved();
+  }
   function toast(html, ms) {
     var t = $('toast'); t.innerHTML = html; t.hidden = false; t.classList.remove('explain');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, ms || 3500);
   }
   function wake() {
-    document.body.classList.remove('idle');
+    setIdle(false);
     clearTimeout(idleTimer);
     idleTimer = setTimeout(function () {
       if (!isFull()) return;
       // keep the tools while they are in use: mouse over them, a menu open, or keyboard focus inside
       if (openKey || toolsHover || toolsEl.querySelector(':focus-visible')) { wake(); return; }
-      document.body.classList.add('idle');
+      setIdle(true);
     }, 2500);
   }
   var COVERED = ['.hdr', '.notices', '.side', '.statusbar'], focusBack = null;
@@ -5797,6 +5810,7 @@ details.sa-more summary:hover { color: var(--fg); }
     // what full view covers leaves the tab order; focus moves to the visible tools and comes back on exit
     if (on) { focusBack = document.activeElement; setInert(true); }
     document.body.classList.toggle('full', on);
+    if (on) measureTools();
     // focus rests on the chart itself, so the tools can still slide away; Tab reaches the tools or the Tools handle
     if (on) { if (!focusBack || focusBack === document.body || COVERED.some(function (sel) { var el = document.querySelector(sel); return el && el.contains(focusBack); })) document.querySelector('.chart-wrap').focus({ preventScroll: true }); }
     else { setInert(false); if (focusBack && document.contains(focusBack) && focusBack.focus) focusBack.focus({ preventScroll: true }); focusBack = null; }

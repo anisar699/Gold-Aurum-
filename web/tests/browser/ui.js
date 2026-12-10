@@ -262,7 +262,8 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const cw = document.querySelector('.chart-wrap').getBoundingClientRect(), corner = ['shareBtn', 'fit', 'full'].map(id => document.getElementById(id).getBoundingClientRect());
     return { hdr: h('.hdr'), tools: h('.tools'), chartTop: Math.round(document.querySelector('.chart-wrap').getBoundingClientRect().top - notes), sw: document.documentElement.scrollWidth,
       sameIcon: icon('full') === icon('fit'), oneRow: row.every(r => Math.abs(r.top - row[0].top) < 2 && r.width > 0 && r.right <= innerWidth),
-      inCorner: corner.every(r => r.width >= 28 && r.top >= cw.top && r.top - cw.top <= 20 && r.right <= cw.right && r.left >= cw.left + cw.width / 2),
+      inCorner: corner.every(r => r.width >= 28 && r.top >= cw.top && r.top - cw.top <= 20 && r.right <= cw.right && r.left + r.width / 2 >= cw.left + cw.width / 2) &&
+        corner.every((r, i) => !i || (Math.abs(r.top - corner[0].top) < 2 && r.left > corner[i - 1].right)), corner: corner.map(r => [Math.round(r.left), Math.round(r.right)]), cw: Math.round(cw.width),
       hidden: ['menus', 'draw'].every(id => getComputedStyle(document.getElementById(id)).display === 'none') };
   });
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);

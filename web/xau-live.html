@@ -3195,6 +3195,8 @@ details.sa-more summary:hover { color: var(--fg); }
     right.forEach(function (l) {
       if (placed.length >= cap) return;
       var w = ctx.measureText(l.text).width + 8, tries = [l.y, l.y - 15, l.y + 15, l.y - 30, l.y + 30];
+      // a level up under Reset view and Full view (the chart's top corner) moves to just below them, tied to its price
+      if (btnBox && l.y - 7 < btnBox.y + btnBox.h) tries.push(btnBox.y + btnBox.h + 8, btnBox.y + btnBox.h + 23);
       for (var q = 0; q < tries.length; q++) {
         var y = tries[q];
         if (y < 8 || y > H - 8) continue;

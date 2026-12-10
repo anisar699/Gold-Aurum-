@@ -71,7 +71,16 @@ partly filled, because a price that was reached stays reached.</p>
 <h2 id="structure">Structure, order blocks and gaps</h2>
 <ul>
   <li><b>BOS and CHoCH.</b> A close beyond the last confirmed swing high or low is a break. It is a change of
-    character (CHoCH) when the previous break went the other way, otherwise a break of structure (BOS).</li>
+    character (CHoCH) when the previous break went the other way, otherwise a break of structure (BOS). A break up is
+    drawn green and a break down red; a CHoCH has a solid line and a filled label, a BOS a dashed line.</li>
+  <li><b>Major breaks.</b> The same rule on swings three times as wide (a swing high must be the highest of three
+    times as many candles on each side), so an older swing that the smaller structure has moved past is still followed.
+    The chart draws the last four as Major BOS or Major CHoCH with a thicker line, and does not draw a smaller break of
+    the same swing twice.</li>
+  <li><b>Swing marks.</b> A swing high is a higher high (HH) when it tops every swing high of the last six, a lower
+    high (LH) when it is under the highest of them, an equal high (EH) when level with it; lows the same way (LL, HL,
+    EL). So a high under the recent top is LH even when the swing high just before it was lower still. A candle that
+    is both a swing high and a swing low carries both marks.</li>
   <li><b>Sweeps.</b> A wick beyond the last confirmed swing that closes back inside.</li>
   <li><b>Equal highs and lows.</b> Two swing highs (or lows) among the last 14, at most three swings apart and within
     0.15 ATR of each other, that price has not traded through since.</li>
@@ -159,9 +168,9 @@ words whether or not the layers are on.</p>
     an ATR through it after its second point breaks it. On each side the chart shows the intact line with the latest
     second point (with more touches on a tie) and, if a line through newer swings has broken, that one too.
     <em>Touches</em> counts the swing points within 0.3 ATR of the line, from its first point up to the break. The
-    HH, HL, LH and LL marks on the swings compare each one with the swing just before it, not with the line's other
-    point, so a rising line's second point is marked LL when a higher low came between the two; the line is about its
-    two points only.</li>
+    HH, HL, LH and LL marks on the swings compare each one with the last six swings of its kind, not with the line's
+    other point; since the line's first point is among them, a rising line's second point is marked HL and a falling
+    line's LH.</li>
 </ul>
 <p>A forming shape or an intact line is shown for up to 150 candles after its last point, and a broken one for 30
 candles after its break, if it broke within 150 candles. At most the three latest are listed. Two readings of the same swings (two defining

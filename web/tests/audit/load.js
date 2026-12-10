@@ -9,7 +9,7 @@ module.exports = function (file) {
     for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   };
   const names = ['clamp', 'tradingDay', 'tradingWeek', 'mergeSundays', 'bqRow', 'norm', 'ema', 'sma', 'rsi', 'trueRange', 'wilder',
-    'bollinger', 'vwapKey', 'vwap', 'supertrend', 'stoch', 'adx', 'williams', 'cci', 'swings', 'structure', 'srZones', 'zoneName',
+    'bollinger', 'vwapKey', 'vwap', 'supertrend', 'stoch', 'adx', 'williams', 'cci', 'swings', 'structure', 'swingMarks', 'srZones', 'zoneName',
     'contiguous', 'orderBlocks', 'fvgs', 'equalLevels', 'fib', 'volProfile', 'liqModel', 'sweeps', 'pools', 'zoneFmt', 'zoneMin',
     'sessions', 'lbmaFix', 'regime', 'regimeLabel', 'regimeClass', 'patAtr', 'patSide', 'patLead', 'patRise', 'patShare', 'patTri', 'patPick', 'chartPatterns', 'trendLines', 'monthKey', 'pivotsFromDaily', 'indicators', 'rate', 'verdict', 'bsearch', 'mergeHistory',
     'overlapZones', 'levelHits', 'retryDelay', 'saMode', 'saDefaults', 'saStr', 'saStrong', 'saPoolName', 'saSess', 'saSessName', 'saZonesAt',

@@ -46,9 +46,12 @@ export function facts(bars, nowSec) {
     const c = Bc.map(b => b.c), e20 = last(E.ema(c, 20)), e50 = last(E.ema(c, 50)), e200 = last(E.ema(c, 200)), rs = last(E.rsi(c, 14));
     const atr = last(E.wilder(E.trueRange(Bc), 14)) || (Bc[Bc.length - 1].h - Bc[Bc.length - 1].l) || 1;
     const sn = sec >= 86400 ? 3 : 4, sw = E.swings(Bc, sn), st = E.structure(Bc, sw, sn), br = st.breaks[st.breaks.length - 1];
-    const trend = e50 == null ? 'unknown' : e200 != null && price > e50 && e50 > e200 ? 'up' : e200 != null && price < e50 && e50 < e200 ? 'down' :
-      e200 == null ? (price > e50 ? 'up' : 'down') : 'mixed';
-    out.timeframes.push({ tf, trend, ema50: e50 == null ? null : r2(e50), ema200: e200 == null ? null : r2(e200), rsi14: rs == null ? null : Math.round(rs * 10) / 10,
+    // the chart's multi-timeframe table's rule (tfSummary in web/xau-live.html): up when EMA 20 is over EMA 50 and price
+    // over EMA 200, down the other way round, else range. Chart review 10 Dec 2026: the brief called 4H "down" (price
+    // under EMA 50 under EMA 200) while the table beside it said Range.
+    const trend = e20 == null || e50 == null ? 'unknown' : e20 > e50 && (e200 == null || price > e200) ? 'up' :
+      e20 < e50 && (e200 == null || price < e200) ? 'down' : 'range';
+    out.timeframes.push({ tf, trend, ema20: e20 == null ? null : r2(e20), ema50: e50 == null ? null : r2(e50), ema200: e200 == null ? null : r2(e200), rsi14: rs == null ? null : Math.round(rs * 10) / 10,
       atr14: r2(atr), structure: st.trend > 0 ? 'bullish' : st.trend < 0 ? 'bearish' : 'none',
       lastBreak: br ? { kind: br.kind, direction: br.dir > 0 ? 'up' : 'down', level: r2(br.p), closedAt: iso(Bc[br.to].t + sec) } : null });
     if (tf === '1H' || tf === '4H') {
@@ -130,7 +133,7 @@ export function template(f) {
     (ups.length === trends.length && trends.length ? '; trend up on every timeframe' : dns.length === trends.length && trends.length ? '; trend down on every timeframe' : '');
   const s = [];
   if (ups.length || dns.length) s.push((ups.length ? 'The trend is up on ' + list(ups) : '') + (ups.length && dns.length ? ' and down on ' + list(dns) : dns.length ? 'The trend is down on ' + list(dns) : '') +
-    ' (price against the 50 and 200 EMAs)' + (trends.length > ups.length + dns.length ? '; the rest is mixed.' : '.'));
+    ' (EMA 20 against EMA 50, price against EMA 200)' + (trends.length > ups.length + dns.length ? '; the rest is ranging.' : '.'));
   const b15 = tf('15m') && tf('15m').lastBreak;
   if (b15) s.push('On 15m the last structure break was a ' + b15.kind + ' ' + b15.direction + ' through ' + fmt(b15.level) + '.');
   if (f.day.high != null) s.push('Today\'s range is ' + fmt(f.day.low) + ' to ' + fmt(f.day.high) + ' in the ' + f.session + ' session.');
@@ -149,6 +152,7 @@ export function template(f) {
 export const SYSTEM = [
   'You write the market brief shown at the top of a gold (XAU/USD) charting terminal. Its readers are retail traders.',
   'Use only the facts in the JSON you are given. Every price you write must be one of the prices in it, written with two decimals exactly as given (for example 4,123.40); do not round or estimate prices, and quote no percentage other than the day\'s change.',
+  'A timeframe\'s trend is its trend field exactly as given, the same as the chart\'s own table: up, down, or range (no clear trend); never call a range timeframe up or down.',
   'Describe what the chart shows now: the trend on each timeframe, where price sits against the nearest zones and the daily pivots, the latest structure breaks and liquidity sweeps, and the levels worth watching.',
   'Do not give advice: never tell the reader to buy, sell, enter, exit or place orders, and do not predict where price will go. Do not mention news, events or anything that is not in the facts.',
   'Plain English, short sentences, no hype. headline: one line, at most 90 characters. summary: 2 to 4 sentences, at most 80 words. watch: 2 to 4 short lines, each naming one level or zone from the facts and what it is on the chart.'

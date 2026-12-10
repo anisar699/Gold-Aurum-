@@ -523,7 +523,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const kinds = ['ob', 'fvg', 'sr', 'conf', 'liq', 'struct', 'piv'];
     const apart = t => new Set(kinds.map(k => res[t][k])).size === kinds.length && kinds.every(k => /^#[0-9a-f]{6}$/.test(res[t][k]) && res[t][k] !== res[t].up && res[t][k] !== res[t].down);
     ok('overlay colours: order blocks, gaps, support/resistance, confluence, liquidity, structure and pivots each have their own colour in dark and light, none the candles\' green or red',
-      res.dark.t === 'dark' && res.light.t === 'light' && apart('dark') && apart('light') && res.dark.ob === '#a78bfa' && res.light.ob === '#6d28d9' && res.dark.fvg === '#38bdf8' && res.light.fvg === '#0369a1' &&
+      res.dark.t === 'dark' && res.light.t === 'light' && apart('dark') && apart('light') && res.dark.ob === '#a78bfa' && res.light.ob === '#6d28d9' && res.dark.fvg === '#38bdf8' && res.light.fvg === '#075985' &&
       res.dark.conf === '#fbbf24' && res.light.conf === '#854d0e', res);
   }
   // the Smart view on 5m keeps, of each kind of zone, the one price is in and the nearest above and below; layers chosen
@@ -547,6 +547,27 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     ok('Smart view: on 5m each kind of zone shows the one price is in and the nearest above and below, all of them once layers are chosen by hand; on 1D the intraday confluence starts off',
       r.view === 'smart' && r.tf === '5m' && ['sr', 'conf', 'ob', 'fvg'].every(k => r[k].ok) && ['sr', 'ob', 'fvg'].some(k => r[k].shown < r[k].all) && r.manual &&
       d.tf === '1D' && d.conf === false && d.ob === true && d.day < 0 && d.h4 >= 0 && d.d1all, { r, d });
+    await p.close();
+  }
+  // the right edge: short tags with the price, the whole text on a tap; zoomed out, fewer labels and the faint lines stay
+  {
+    const p = await page(1280, 720);
+    await p.evaluate(() => document.querySelector('#tfs [data-tf="5m"]').click()); await p.waitForTimeout(500);
+    const read = () => p.evaluate(() => {
+      const h = review.hits();
+      return { rows: h.boxes.filter(b => /^(sr|conf)/.test(b.key) && b.x > 700).map(b => ({ key: b.key, text: b.text, full: b.full || null, y: Math.round(b.y) })) };
+    });
+    const near = await read();
+    const wide = await p.evaluate(() => { const ts = review.ts(); const o = ts.options().barSpacing; ts.applyOptions({ barSpacing: 2.5 }); return o; });
+    await p.waitForTimeout(500);
+    const far = await p.evaluate(() => { const h = review.hits(); return { bs: review.ts().options().barSpacing, right: h.boxes.filter(b => b.x > 700 && b.w < 200 && /^(sr|conf|asia|piv|eq|hyp|vp)/.test(b.key)).length, ob: h.boxes.filter(b => /^ob:/.test(b.key)).length }; });
+    await p.evaluate(o => review.ts().applyOptions({ barSpacing: o }), wide); await p.waitForTimeout(500);
+    const back = await p.evaluate(() => { const h = review.hits(); return { right: h.boxes.filter(b => b.x > 700 && b.w < 200 && /^(sr|conf|asia|piv|eq|hyp|vp)/.test(b.key)).length, ob: h.boxes.filter(b => /^ob:/.test(b.key)).length }; });
+    ok('right edge: a support or resistance tag is short (R or S, the price, ×n) and a tap gives the whole name; a confluence keeps its timeframes',
+      near.rows.length >= 2 && near.rows.filter(r => /^sr:/.test(r.key)).every(r => /^(Flip )?[SR] [\d,]+(\.\d\d)?( ×\d+)?( · .+)?$|^Zone [\d,]+(\.\d\d)?/.test(r.text) && /Support|Resistance|Zone/.test(r.full || '')) &&
+      near.rows.filter(r => r.key === 'conf').every(r => /^Conf \d+[mHD]/.test(r.text) && /^Confluence /.test(r.full || '')), near);
+    ok('zoomed out (candles under 4 px apart) the right edge keeps at most 6 level labels and no more order-block labels than when zoomed in',
+      far.bs < 4 && far.right <= 6 && far.right <= back.right && far.ob <= back.ob, { far, back });
     await p.close();
   }
   await browser.close(); app.close();

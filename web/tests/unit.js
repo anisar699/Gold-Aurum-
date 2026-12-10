@@ -334,4 +334,18 @@ ok('patterns: every pattern has what the chart and the panel need (name, state, 
   const m = L.swingMarks(sw);
   ok('swing marks: HH tops the last six highs, LH stays under the recent top even after a lower high, EH/EL level with it, both marks on an outside bar',
     m.join() === ',,HH,HL,LH,LL,LH,HL,EH,HH,EL', m); }
+// fair value gaps (chart review 10 Dec 2026): a gap price has not reached stays when the ATR grows past it, one price
+// has trimmed goes once under 0.15 of the ATR it formed with
+{ const bar = (i, o, h, l, c) => ({ t: i * 60, o, h, l, c, v: 1 });
+  const B = [bar(0, 100, 101, 99, 100.5), bar(1, 100.5, 104, 100.5, 103.8), bar(2, 104, 106, 103, 105)];   // gap 101–103
+  for (let i = 3; i < 12; i++) B.push(bar(i, 105, 106, 104, 105));
+  const atr = B.map(() => 2);
+  const keep = L.fvgs(B, atr.map((a, i) => i < 5 ? 2 : 40), 60);   // ATR jumps to 40: 0.15 × 40 = 6, more than the 2-dollar gap
+  const C2 = B.slice(); C2.push(bar(12, 105, 105.5, 102.85, 105));   // price trims the gap to 101–102.85: 1.85 > 0.3 stays
+  const trimmed = L.fvgs(C2, C2.map(() => 2), 60);
+  const C3 = B.slice(); C3.push(bar(12, 105, 105.5, 101.2, 105));   // trimmed to 0.2 < 0.15 × 2: a sliver, gone
+  const sliver = L.fvgs(C3, C3.map(() => 2), 60);
+  ok('fair value gaps: an untouched gap stays as the ATR grows, a trimmed one goes once a sliver of the ATR it formed with',
+    keep.length === 1 && keep[0].filled === 0 && trimmed.length === 1 && Math.abs(trimmed[0].top - 102.85) < 1e-9 && sliver.length === 0,
+    { keep, trimmed: trimmed.map(g => [g.bot, g.top]), sliver: sliver.length }); }
 done();

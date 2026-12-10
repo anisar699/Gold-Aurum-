@@ -259,15 +259,16 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     const notes = [...document.querySelectorAll('.notices .notice')].filter(n => !n.hidden).reduce((a, n) => a + n.getBoundingClientRect().height, 0);
     const icon = id => document.querySelector('#' + id + ' svg').innerHTML;
     const row = ['viewBtn', 'layersBtn', 'drawBtn'].map(id => document.getElementById(id).getBoundingClientRect());
-    const cw = document.querySelector('.chart-wrap').getBoundingClientRect(), corner = ['full', 'fit'].map(id => document.getElementById(id).getBoundingClientRect());
+    const cw = document.querySelector('.chart-wrap').getBoundingClientRect(), corner = ['shareBtn', 'fit', 'full'].map(id => document.getElementById(id).getBoundingClientRect());
     return { hdr: h('.hdr'), tools: h('.tools'), chartTop: Math.round(document.querySelector('.chart-wrap').getBoundingClientRect().top - notes), sw: document.documentElement.scrollWidth,
       sameIcon: icon('full') === icon('fit'), oneRow: row.every(r => Math.abs(r.top - row[0].top) < 2 && r.width > 0 && r.right <= innerWidth),
-      inCorner: corner.every(r => r.width >= 28 && r.top >= cw.top && r.top - cw.top <= 20 && r.right <= cw.right && r.left >= cw.left + cw.width / 2),
+      inCorner: corner.every(r => r.width >= 28 && r.top >= cw.top && r.top - cw.top <= 20 && r.right <= cw.right && r.left + r.width / 2 >= cw.left + cw.width / 2) &&
+        corner.every((r, i) => !i || (Math.abs(r.top - corner[0].top) < 2 && r.left > corner[i - 1].right)), corner: corner.map(r => [Math.round(r.left), Math.round(r.right)]), cw: Math.round(cw.width),
       hidden: ['menus', 'draw'].every(id => getComputedStyle(document.getElementById(id)).display === 'none') };
   });
   ok('phone: quote bar and controls are compact and the chart starts in the top third, with no sideways scrolling', lay.hdr <= 160 && lay.tools <= 120 && lay.chartTop <= 844 / 3 && lay.sw <= 390, lay);
   ok('Reset view and Full view have different icons', !lay.sameIcon, lay);
-  ok('phone: Full view and Reset view sit in the chart\'s top-right corner', lay.inCorner, lay);
+  ok('phone: Share, Reset view and Full view sit in the chart\'s top-right corner', lay.inCorner, lay);
   const pill = await q.evaluate(() => {
     document.getElementById('statusText').textContent = 'Recorded'; document.getElementById('age').textContent = 'recorded up to 3 Dec, 11:16 UTC';
     const s = document.getElementById('status').getBoundingClientRect(), h = document.querySelector('.hdr').getBoundingClientRect();
@@ -425,6 +426,25 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
     ok((touch ? 'phone' : 'desktop') + ': a ' + (touch ? 'tap' : 'click') + ' on a level, a sweep or a structure label shows what it means; the guide stays away under automation', right && guideHidden, { seen, guideHidden, n: boxes.length });
     await e.close();
   }
+  // zooming in and out never changes the prices an order block or gap label shows (no rounding), and a gap's name
+  // stays on the gap (chart review 10 Dec 2026: the FVG price seemed to move up and down with the zoom)
+  {
+    const e = await page(1280, 720, false);
+    await e.waitForTimeout(800);
+    const grab = () => e.evaluate(() => review.hits().boxes.filter(b => /^(ob|fvg):/.test(b.key)).map(b => {
+      const m = /([\d,]+\.\d\d)–([\d,]+\.\d\d)/.exec(b.full || ''), lo = m && +m[1].replace(/,/g, ''), hi = m && +m[2].replace(/,/g, '');
+      const yHi = m && review.candle.priceToCoordinate(hi), yLo = m && review.candle.priceToCoordinate(lo), cy = b.y + b.h / 2;
+      return { key: b.key, shown: b.text, full: b.full, near: m ? cy >= yHi - 8 && cy <= yLo + 8 : false, bs: review.ts().options().barSpacing };
+    }));
+    const runs = [], bs0 = await e.evaluate(() => review.ts().options().barSpacing);
+    for (const bs of [2.5, 4, 14, bs0]) { await e.evaluate(v => review.ts().applyOptions({ barSpacing: v }), bs); await e.waitForTimeout(450); runs.push(await grab()); }
+    const all = runs.flat(), prices = s => (s.replace(/ · .*$/, '').match(/[\d,]*\d(\.\d+)?/g) || []);
+    const okPrices = all.every(l => prices(l.shown).every(p => /\.\d\d$/.test(p) && l.full.indexOf(p) >= 0));
+    const okNear = all.filter(l => /^fvg/.test(l.key)).every(l => l.near);
+    ok('desktop: zoomed in or out, an order block or gap label shows its exact prices (never rounded) and a gap\'s name stays on the gap',
+      all.length >= 3 && okPrices && okNear, { okPrices, okNear, bad: all.filter(l => !prices(l.shown).every(p => /\.\d\d$/.test(p) && l.full.indexOf(p) >= 0) || (/^fvg/.test(l.key) && !l.near)).slice(0, 6) });
+    await e.close();
+  }
   // order blocks and fair value gaps carry their prices, low to high, inside the box; a tap gives the exact prices
   for (const [w, h, touch] of [[1280, 720, false], [390, 844, true]]) {
     const e = await page(w, h, touch);
@@ -439,7 +459,7 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
         (/Bull OB/.test(l.full) ? l.full[0] === '↑' : /Bear OB/.test(l.full) ? l.full[0] === '↓' : true)) &&
       lb.some(l => /^↑ (Bull OB|OB) .* · tested$/.test(l.full)) && lb.some(l => /^[↑↓] FVG .* · \d+% filled$/.test(l.full));
     const core = l => l.full.replace(/ · (tested|\d+% filled)$/, '');
-    const okShown = lb.every(l => l.shown === l.full || core(l) === l.shown || core(l).endsWith(l.shown) || /^[↑↓] (Bull OB|Bear OB|OB|FVG)( [\d,]+(\.\d\d)?–[\d,]+(\.\d\d)?)?$/.test(l.shown)) &&
+    const okShown = lb.every(l => l.shown === l.full || core(l) === l.shown || core(l).endsWith(l.shown) || /^[↑↓] (Bull OB|Bear OB|OB|FVG)( [\d,]+\.\d\d–[\d,]+\.\d\d)?$/.test(l.shown)) &&
       lb.filter(l => l.shown === l.full).length >= 2 && lb.some(l => /^(ob)/.test(l.key)) && lb.some(l => /^fvg/.test(l.key));
     const okInside = lb.filter(l => l.tall).every(l => l.at >= l.lo - 0.01 && l.at <= l.hi + 0.01) && lb.some(l => l.tall);
     const cb = await e.locator('#chart').boundingBox(), t = lb.find(l => l.shown !== l.full) || lb[0];
@@ -459,14 +479,14 @@ const lwPath = env.lw(), snapshot = JSON.parse(fs.readFileSync(env.snapshot, 'ut
       const A = review.S.A, atr = A.I.atr[A.I.atr.length - 1], right = review.hits().boxes.filter(b => /^(sr|conf|piv|asia|eq|vp)/.test(b.key));
       const prices = right.map(b => (b.text.match(/[\d,]+\.\d\d/) || [])[0]).filter(Boolean);
       const merged = right.filter(b => b.also && b.also.length).map(b => b.text);
-      const gaps = A.fvg.map(g => ({ size: g.top - g.bot, filled: g.filled, orig: g.top0 >= g.top - 1e-9 && g.bot0 <= g.bot + 1e-9 }));
+      const gaps = A.fvg.map(g => ({ size: g.top - g.bot, filled: g.filled, a: g.a, orig: g.top0 >= g.top - 1e-9 && g.bot0 <= g.bot + 1e-9 }));
       const pane = review.chart.panes()[1], rsi = pane && pane.getSeries()[0];
       return { prices, merged, atr, gaps, rsi: rsi && rsi.priceFormatter().format(59.33), price: review.candle.priceFormatter().format(3653.6) };
     });
     ok('desktop: lines at the same price share one label ("… · PWH"), never two labels for one price',
       r.merged.length >= 1 && r.merged.every(t => / · \S/.test(t)) && new Set(r.prices).size === r.prices.length, r);
-    ok('desktop: a fair value gap keeps its first range, and goes once 80% filled or thinner than a sixth of an ATR',
-      r.gaps.length >= 1 && r.gaps.every(g => g.orig && g.size > 0 && g.filled < 0.8 && g.size >= 0.15 * r.atr - 1e-9) && r.gaps.some(g => g.filled > 0), r.gaps);
+    ok('desktop: a fair value gap keeps its first range, and goes once 80% filled or trimmed under 0.15 of the ATR it formed with; one price has not reached stays',
+      r.gaps.length >= 1 && r.gaps.every(g => g.orig && g.size > 0 && g.filled < 0.8 && g.a > 0 && (g.filled === 0 || g.size >= 0.15 * g.a - 1e-9)) && r.gaps.some(g => g.filled > 0), r.gaps);
     ok('desktop: RSI reads in whole numbers while prices keep two decimals', r.rsi === '59' && r.price === '3653.60', r);
     await e.locator('.menu-btn').filter({ hasText: 'Indicators' }).click(); await e.locator('#pop .opt[data-id="vwap"]').click(); await e.keyboard.press('Escape');
     await e.waitForTimeout(400);

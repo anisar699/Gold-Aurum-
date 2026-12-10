@@ -34,7 +34,7 @@ with the other colours. The Layers menu shows a half green, half red swatch for 
 - A right-edge label gets a backdrop when it sits over candles as well as over the volume bars.
 - A tested zone no longer forces its label onto a backdrop when there is no room; a tap on the zone still names it.
 - The watermark is fainter (2.2 % instead of 3.5 %).
-- Reset view and Full view sit in the chart's top-right corner, just left of the price scale; chart labels keep clear
+- Share, Reset view and Full view sit in the chart's top-right corner, just left of the price scale; chart labels keep clear
   of them.
 
 ## First round (10 Dec 2026, replaced by the third round above)

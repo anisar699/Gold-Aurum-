@@ -287,7 +287,7 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
   // #6: a chart picture says live spot price only when the page says Live
   const a6 = await R2.p.evaluate(() => {
     const { S, statusNow, pictureStatus } = review;
-    const keep = { market: S.market, hubUp: S.hubUp, hubEver: S.hubEver, tick: S.tick, src: S.src, lastAdv: S.lastAdv, hubOpenAt: S.hubOpenAt };
+    const keep = { market: S.market, hubUp: S.hubUp, hubEver: S.hubEver, tick: S.tick, src: S.src, lastAdv: S.lastAdv, hubOpenAt: S.hubOpenAt, cacheAt: S.cacheAt };
     const now = Date.now(), tk = { mid: 2650.5, bid: 2650.43, ask: 2650.57, spread: 0.14, ts: now, recv: performance.now() };
     const at = o => { Object.assign(S, o); const st = statusNow(), p = pictureStatus(); return { s: st && st.s, text: st && st.text, tf: S.tf, live: p.live, line: p.line, price: p.price }; };
     const r = {
@@ -296,7 +296,7 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
       closed: at({ market: 'closed' }),
       dropped: at({ market: 'open', hubUp: false }),
       noQuote: at({ tick: null }),
-      cache: at({ src: 'cache' })
+      cache: at({ src: 'cache', cacheAt: now - 3600000 })
     };
     Object.assign(S, keep);
     return r;

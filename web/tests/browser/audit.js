@@ -16,7 +16,7 @@ const frame = m => JSON.stringify(m) + '\x1e';
 const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 0.07, timestamp: new Date(ms).toISOString() });
 
 (async () => {
-  const app = await serve('S,SA,saMode,saGate,saBars,saCompute,saJournal,saCard,saTrack,saFind,renderSetups,selectTab,chart,iToT,tToI,putBar,saSave,subCandles,selectTf');
+  const app = await serve('S,SA,saMode,saGate,saBars,saCompute,saJournal,saCard,saTrack,saFind,renderSetups,selectTab,chart,iToT,tToI,putBar,saSave,subCandles,selectTf,closedBars,analyze,statusNow,pictureStatus,MAXBARS');
   const browser = await chromium.launch();
   const errors = [];
   async function page(opts = {}) {
@@ -221,6 +221,92 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
   });
   ok('Show on chart on another timeframe lands on the setup after the candles load (report 2 M-05)', m5.inView, m5);
   ok('a setup older than the loaded candles says so', /older than the 5m candles loaded/.test(m5.toast), m5.toast);
+
+  // ---- site audit 12 Dec 2026 ----
+  // #1: every candle before the newest confirmed one is checked, not only the last eight; a provider open candle no
+  // quote touched is not made final when the next one opens
+  const a1 = await R2.p.evaluate(() => {
+    const { S, closedBars, putBar } = review, keep = S.bars['30m'], sec = 1800;
+    const base = Math.floor(Date.now() / 1000 / sec) * sec + 30 * 86400;   // future times: nothing is overdue
+    const mk = (n, f) => Array.from({ length: n }, (_, i) => Object.assign({ t: base + i * sec, o: 10, h: 11, l: 9, c: 10.5, v: 1, open: false }, f ? f(i) : {}));
+    S.bars['30m'] = mk(40, i => i === 20 ? { est: true } : {}); const midEst = closedBars('30m').length;
+    S.bars['30m'] = mk(40, i => i >= 28 ? { est: true } : {}); const twelve = closedBars('30m').length;
+    S.bars['30m'] = mk(40, i => i === 39 ? { open: true } : {});
+    putBar('30m', { t: base + 40 * sec, o: 10, h: 11, l: 9, c: 10.5, v: 1, open: true }, false);
+    const B = S.bars['30m'], rolled = { est: B[39].est === true, open: B[39].open, n: closedBars('30m').length };
+    putBar('30m', { t: base + 39 * sec, o: 10, h: 11.5, l: 9, c: 11, v: 2 }, true);
+    const settled = { est: !!B[39].est, c: B[39].c, n: closedBars('30m').length };
+    // after a break in trading (here two days) the old open candle ended with the market: final, as before
+    S.bars['30m'] = mk(40, i => i === 39 ? { open: true } : {});
+    putBar('30m', { t: base + 39 * sec + 2 * 86400, o: 10, h: 11, l: 9, c: 10.5, v: 1, open: true }, false);
+    const gap = { est: !!S.bars['30m'][39].est, n: closedBars('30m').length };
+    S.bars['30m'] = keep;
+    return { midEst, twelve, rolled, settled, gap };
+  });
+  ok('audit 12 Dec #1: an unconfirmed candle anywhere stops the confirmed series there (one 20 back, or 12 quote-only candles)', a1.midEst === 20 && a1.twelve === 28, a1);
+  ok('audit 12 Dec #1: a provider open candle stays unconfirmed when the next opens, until the provider closes it', a1.rolled.est && a1.rolled.open === false && a1.rolled.n === 39 && !a1.settled.est && a1.settled.c === 11 && a1.settled.n === 40, a1);
+  ok('audit 12 Dec #1: across a break in trading the provider\'s last open candle is final when the next opens', !a1.gap.est && a1.gap.n === 40, a1.gap);
+
+  // #3: the series keeps the newest MAXBARS candles whatever arrives
+  const a3 = await R2.p.evaluate(() => {
+    const { S, putBar, MAXBARS } = review, keep = S.bars['30m'], sec = 1800;
+    const base = Math.floor(Date.now() / 1000 / sec) * sec - (MAXBARS + 10) * sec;
+    const row = (i, c) => ({ t: base + i * sec, o: 10, h: 12, l: 9, c: c || 10.5, v: 1, open: false });
+    const full = () => Array.from({ length: MAXBARS + 1 }, (_, i) => row(i)).filter((_, i) => i !== 600);   // MAXBARS rows, 600 missing
+    const sum = B => ({ n: B.length, first: B[0].t, last: B[B.length - 1].t });
+    const out = {};
+    S.bars['30m'] = full(); const f0 = sum(S.bars['30m']);
+    putBar('30m', row(-1), true); out.older = sum(S.bars['30m']);
+    putBar('30m', row(600), true); out.gap = Object.assign(sum(S.bars['30m']), { has: S.bars['30m'].some(b => b.t === base + 600 * sec) });
+    putBar('30m', row(700, 11.25), true); out.dup = Object.assign(sum(S.bars['30m']), { c: S.bars['30m'].find(b => b.t === base + 700 * sec).c });
+    putBar('30m', row(MAXBARS + 1), true); out.append = sum(S.bars['30m']);
+    S.bars['30m'] = full().slice(1); putBar('30m', row(-1), true); out.below = sum(S.bars['30m']);
+    S.bars['30m'] = keep;
+    return { f0, out, base, sec, max: MAXBARS };
+  });
+  const { f0, out: o3, base: b3, sec: s3, max: M } = a3;
+  ok('audit 12 Dec #3: at a full window an older candle is left out; a filled gap drops the oldest, never the newest; a duplicate replaces; a new one appends',
+    o3.older.n === M && o3.older.last === f0.last && o3.older.first === f0.first &&
+    o3.gap.n === M && o3.gap.last === f0.last && o3.gap.has && o3.gap.first === b3 + s3 &&
+    o3.dup.n === M && o3.dup.c === 11.25 && o3.dup.last === f0.last && o3.append.n === M && o3.append.last === b3 + (M + 1) * s3, a3);
+  ok('audit 12 Dec #3: below a full window an older closed candle is added in front', o3.below.n === M && o3.below.first === b3 - s3 && o3.below.last === f0.last, o3.below);
+
+  // #4: a forming candle's high and low do not move the zones or the equal highs and lows
+  const a4 = await R2.p.evaluate(() => {
+    const { S, analyze } = review, B = S.bars[S.tf], last = B[B.length - 1], keep = Object.assign({}, last), mk = S.market;
+    S.market = 'open'; last.est = true;
+    const pick = A => JSON.stringify({ sr: A.sr, eq: A.eq });
+    const before = pick(analyze());
+    last.h += 60; last.l -= 60;
+    const wide = pick(analyze());
+    Object.keys(last).forEach(k => delete last[k]); Object.assign(last, keep); S.market = mk;
+    return { same: before === wide, n: before.length };
+  });
+  ok('audit 12 Dec #4: zones and equal levels stay put while the forming candle\'s range changes', a4.same && a4.n > 20, a4);
+
+  // #6: a chart picture says live spot price only when the page says Live
+  const a6 = await R2.p.evaluate(() => {
+    const { S, statusNow, pictureStatus } = review;
+    const keep = { market: S.market, hubUp: S.hubUp, hubEver: S.hubEver, tick: S.tick, src: S.src, lastAdv: S.lastAdv, hubOpenAt: S.hubOpenAt, cacheAt: S.cacheAt };
+    const now = Date.now(), tk = { mid: 2650.5, bid: 2650.43, ask: 2650.57, spread: 0.14, ts: now, recv: performance.now() };
+    const at = o => { Object.assign(S, o); const st = statusNow(), p = pictureStatus(); return { s: st && st.s, text: st && st.text, tf: S.tf, live: p.live, line: p.line, price: p.price }; };
+    const r = {
+      live: at({ src: 'biquote', market: 'open', hubUp: true, hubEver: true, tick: tk, hubOpenAt: 0, lastAdv: performance.now() }),
+      stale: at({ lastAdv: performance.now() - 120000 }),
+      closed: at({ market: 'closed' }),
+      dropped: at({ market: 'open', hubUp: false }),
+      noQuote: at({ tick: null }),
+      cache: at({ src: 'cache', cacheAt: now - 3600000 })
+    };
+    Object.assign(S, keep);
+    return r;
+  });
+  const notLive = ['stale', 'closed', 'dropped', 'noQuote', 'cache'];
+  ok('audit 12 Dec #6: the picture says live spot price exactly when the page status is Live', a6.live.live === (a6.live.s === 'live') && (a6.live.s !== 'live' || /live spot price$/.test(a6.live.line)), a6.live);
+  ok('audit 12 Dec #6: a delayed, closed, disconnected, quote-less or saved chart picture names its state and time, never live',
+    notLive.every(k => !a6[k].live && !/live spot price/.test(a6[k].line)) && a6.stale.s !== 'live' && a6.stale.line.startsWith(a6.stale.text + ' · last quote ') &&
+    a6.closed.line.startsWith('Market closed · last quote ') && a6.dropped.line.startsWith('Reconnecting · last quote ') &&
+    a6.noQuote.line.startsWith('Reconnecting · no quote · ' + a6.noQuote.tf + ' candle of ') && /, its close$/.test(a6.noQuote.line) && /saved candles, offline$/.test(a6.cache.line), a6);
   await R2.ctx.close();
 
   await browser.close(); app.close();

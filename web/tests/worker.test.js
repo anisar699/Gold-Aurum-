@@ -474,6 +474,13 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       ok('site audit R2: a password hash with another iteration count (or scheme) is marked for re-hashing; the new hash is stored once, only over the hash it replaces, and still verifies',
         Au4.needsRehash(old) && !Au4.needsRehash(cur) && Au4.needsRehash('garbage') && Au4.needsRehash(null) && rh === 1 && stale === 0 && now2 === fresh &&
         /^pbkdf2\$20000\$/.test(now2) && await Au4.verifyPassword('old-pass-123', now2), { rh, stale });
+      // site audit 12 Dec 2026 #9: the iteration count is a Worker setting; a hash made with the old count is re-hashed
+      // at the next sign-in, and old hashes still verify. Out-of-range or missing values keep the default.
+      Au4.setCost('60000'); const c60 = Au4.passwordCost(), h60 = await Au4.hashPassword('old-pass-123');
+      const up = Au4.needsRehash(now2) && !Au4.needsRehash(h60) && /^pbkdf2\$60000\$/.test(h60) && await Au4.verifyPassword('old-pass-123', now2) && await Au4.verifyPassword('old-pass-123', h60);
+      Au4.setCost('5'); const tooLow = Au4.passwordCost(); Au4.setCost('9999999'); const tooHigh = Au4.passwordCost(); Au4.setCost(undefined); const dflt = Au4.passwordCost();
+      ok('site audit 12 Dec #9: PBKDF2_ITERATIONS raises the cost; hashes at the old count are re-hashed at sign-in and both verify; bad values keep 20,000',
+        c60 === 60000 && up && tooLow === 20000 && tooHigh === 20000 && dflt === 20000 && !Au4.needsRehash(now2), { c60, tooLow, tooHigh, dflt });
     }
   }
 
@@ -1435,6 +1442,16 @@ const orderArgs = (...a) => [...a, ...Array(Math.max(0, 21 - a.length)).fill(nul
       Br.guard(hd('Gold down 1.25% on the day; trend up on every timeframe'), fDn) === null && Br.guard(hd('Gold rises 0.00% on the day'), fFlat) === null &&
       Br.guard(Br.template(fUp), fUp) === null && Br.guard(Br.template(fDn), fDn) === null && / down 1\.25% /.test(Br.template(fDn).headline) && / up 1\.25% /.test(Br.template(fUp).headline),
       ['Gold rises 1.25% on the day', 'Gold slips 1.25% as sellers return'].map(h => [Br.guard(hd(h), fDn), Br.guard(hd(h), fUp)]));
+    // site audit 12 Dec 2026 #7: a signed percent with the wrong sign, and a day word inside a trend clause, are refused;
+    // a trend clause without a day word, and the right sign in any form, pass
+    const dirCases = [
+      [hd('Gold today +1.25%'), fDn, /^percent/], [hd('Gold today −1.25%'), fUp, /^percent/], [hd('Gold today -1.25%'), fUp, /^percent/],
+      [hd('Gold rises today as the hourly trend turns'), fDn, /^direction/], [hd('Gold weaker on the hourly chart today'), fUp, /^direction/],
+      [hd('Gold today −1.25%'), fDn, null], [hd('Gold today -1.25%'), fDn, null], [hd('Gold today +1.25%'), fUp, null],
+      [hd('Gold slips 1.25% as the hourly trend turns up'), fDn, null], [sm('Gold is up 1.25% while the 1H trend turns down.'), fUp, null]];
+    const dirGot = dirCases.map(([b, fx]) => Br.guard(b, fx));
+    ok('brief (site audit 12 Dec #7): a signed percent must match the day; a trend clause that talks about today is checked; the right direction passes',
+      dirCases.every(([, , re], i) => re ? re.test(dirGot[i] || '') : dirGot[i] === null), dirCases.map(([b], i) => [b.headline, dirGot[i]]));
     // 7 Dec: DeepSeek wrote "holds above 3,800" with the price at 3,809 and the guard refused it
     const lo = Math.floor(f.price / 100) * 100, hi = Math.ceil(f.price / 100) * 100, far = lo - 300;
     const rd = x => x.toLocaleString('en-US');

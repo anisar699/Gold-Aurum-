@@ -198,7 +198,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const adm1 = await post('/api/login', { username: 'boss', password: 'boss-password-1' });
     const codeMail = await findMail(/^Admin sign-in code: \d{6}$/), theCode = codeMail ? /(\d{6})/.exec(subjectOf(codeMail))[1] : '';
     const wrongCode = await post('/api/login/code', { challenge: adm1.json && adm1.json.challenge, code: theCode === '000000' ? '111111' : '000000' });
-    const adm = await post('/api/login/code', { challenge: adm1.json && adm1.json.challenge, code: theCode }), A = adm.cookie;
+    const adm = await post('/api/login/code', { challenge: adm1.json && adm1.json.challenge, code: theCode });
+    let A = adm.cookie;   // replaced below once the admin changes their own password (site audit 12 Dec 2026 #8)
     const reuse = await post('/api/login/code', { challenge: adm1.json && adm1.json.challenge, code: theCode });
     ok('an admin sign-in needs the 6-digit code emailed to the owner: the password alone gives no session, a wrong code is refused, a code works once',
       adm1.status === 202 && adm1.json.code === true && !adm1.cookie && adm1.json.sentTo === 'ow…@example.com' && /^To: <owner@example\.com>/m.test(codeMail || '') &&
@@ -225,6 +226,24 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
       const m3 = await findMail(/^Admin sign-in code: \d{6}$/, seen3), c3 = m3 ? /(\d{6})/.exec(subjectOf(m3))[1] : '';
       const third = await post('/api/login/code', { challenge: p3.json && p3.json.challenge, code: c3 }), A3 = third.cookie;
       ok('a third sign-in works beside the first', third.status === 200 && (await get('/api/session', A3)).status === 200 && (await get('/api/session', A)).status === 200);
+      // site audit 12 Dec 2026 #8: an admin who changes their own password is signed out everywhere else; the device
+      // that changed it carries on with a new session. Both ways in: the account page and the admin page's own row.
+      const ch = await post('/api/account/password', { current: 'boss-password-1', password: 'boss-password-2' }, A3), A4 = ch.cookie;
+      await wait(600);
+      ok('site audit 12 Dec #8: an admin\'s own password change (account page) ends the other devices\' sessions and their open pages; this device gets a new session',
+        ch.status === 200 && /^aurum_session=1\./.test(A4 || '') && A4 !== A3 && (await get('/api/session', A4)).status === 200 && (await get('/api/admin/users', A4)).status === 200 &&
+        (await get('/api/session', A)).status === 401 && (await get('/api/session', A3)).status === 401 && gotA.some(m => /logout/.test(m)),
+        { ch: ch.json, gotA, closedA });
+      const seen5 = emails().slice();
+      const p5 = await post('/api/login', { username: 'boss', password: 'boss-password-2' });
+      const m5c = await findMail(/^Admin sign-in code: \d{6}$/, seen5), c5 = m5c ? /(\d{6})/.exec(subjectOf(m5c))[1] : '';
+      const A5 = (await post('/api/login/code', { challenge: p5.json && p5.json.challenge, code: c5 })).cookie;
+      const bossRow = (((await get('/api/admin/users?q=boss', A4)).json || {}).users || []).find(u => u.username === 'boss'), bossId = bossRow ? bossRow.id : 0;
+      const ed = await post('/api/admin/users/' + bossId, { password: 'boss-password-1' }, A4), A6 = ed.cookie;
+      ok('site audit 12 Dec #8: the same through the admin page\'s own row: the other device (signed in after the first change) is signed out, this one carries on',
+        !!A5 && ed.status === 200 && /^aurum_session=1\./.test(A6 || '') && (await get('/api/session', A6)).status === 200 && (await get('/api/session', A5)).status === 401 &&
+        (await get('/api/session', A4)).status === 401 && (await post('/api/login', { username: 'boss', password: 'boss-password-2' })).status === 401, ed.json);
+      A = A6;
       wsA.close();
     }
     ok('a bad timeframe is a 400; near-miss API paths are 404', (await get('/api/history?tf=2h', A)).status === 400 &&
@@ -475,7 +494,8 @@ const SETUP = 'setup-' + Math.random().toString(36).slice(2);
     const pwAnon = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'pwuser-pass-2' });
     const pwOk = await post('/api/account/password', { current: 'pwuser-pass-1', password: 'pwuser-pass-2' }, PW);
     ok('a customer changes their own password: the current one is checked; a short one, another site and no session are refused; the session stays signed in',
-      pwWrong.status === 403 && pwShort.status === 400 && pwEvil.status === 403 && pwAnon.status === 401 && pwOk.status === 200 && (await get('/api/session', PW)).status === 200,
+      pwWrong.status === 403 && pwShort.status === 400 && pwEvil.status === 403 && pwAnon.status === 401 && pwOk.status === 200 && (await get('/api/session', PW)).status === 200 &&
+      !pwOk.headers.get('set-cookie'),   // a customer keeps the one session (site audit 12 Dec 2026 #8 changes admins only)
       { pwWrong: pwWrong.json, pwShort: pwShort.json, pwOk: pwOk.json });
     ok('after the change only the new password signs in', (await post('/api/login', { username: 'pwuser', password: 'pwuser-pass-1' })).status === 401 &&
       (await post('/api/login', { username: 'pwuser', password: 'pwuser-pass-2' })).status === 200);

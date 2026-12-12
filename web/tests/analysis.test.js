@@ -89,4 +89,48 @@ const held4 = [bar(0, 1, 2, 0.5, 1.1), bar(300, 1, 2, 0.5, 1.2), bar(600, 1, 2, 
 const sparse = L.mergeHistory(held4, [bar(300, 1, 2, 0.5, 1.25), bar(900, 1, 2, 0.5, 1.45), bar(1500, 1, 2, 0.5, 1.6)], 0);
 ok('a sparse refresh keeps the confirmed candle it omits (600) and takes its own values; an unconfirmed estimate inside the window (1200) gives way',
   sparse.map(b => b.t).join() === '0,300,600,900,1500' && sparse[1].c === 1.25 && sparse[2].c === 1.3, sparse.map(b => [b.t, b.c]));
+// ---- site audit 12 Dec 2026 ----
+// #2: a stored closed row does not block the provider's open row for the forming candle, in either arrival order,
+// and the fresher close is kept on the row that survives
+{
+  const low = () => [Object.assign(bar(900, 10, 13, 8, 9), { open: false })];
+  const cur = () => [bar(600, 10, 11, 9, 10), Object.assign(bar(900, 10, 12.5, 9, 12), { open: true, qts: 950000 })];
+  const inc = () => [bar(600, 10, 11, 9, 10.2), Object.assign(bar(900, 10, 12, 9, 11), { open: true })];
+  const a = L.mergeHistory(cur(), inc(), 940000, low());
+  const la = a[a.length - 1];
+  ok('audit #2: stored row first, then the provider window: the forming candle is the provider\'s open row with the fresher close',
+    a.length === 2 && la.t === 900 && la.open === true && la.c === 12 && la.qts === 950000, a);
+  const b = L.mergeHistory(a, [], 0, low(), [600, 900]);
+  const lb = b[b.length - 1];
+  ok('audit #2: the stored row arriving after the window does not replace the forming candle', lb.t === 900 && lb.open === true && lb.c === 12, b);
+  const fin = L.mergeHistory(cur(), [bar(600, 10, 11, 9, 10.2), Object.assign(bar(900, 10, 12, 9, 11), { open: false })], 940000, low());
+  ok('audit #2: a provider close for the candle wins over a quote close', fin[1].open === false && fin[1].c === 11, fin);
+}
+// #5: the order block's own candle must be inside the same unbroken run as the move
+{
+  const t0 = T('2026-11-24T10:00:00Z'), A = [1, 1, 1, 1, 1, 1, 1];
+  const mk = (gapAfterAnchor, dir) => {
+    const up = [[100, 101.2, 99.8, 101], [101, 101.5, 100, 100.2], [100.2, 100.8, 100.1, 100.6], [100.6, 100.9, 100.5, 100.8], [100.8, 101.1, 100.7, 101], [101, 103.6, 100.9, 103.4]];
+    const rows = dir > 0 ? up : up.map(x => [200 - x[0], 200 - x[2], 200 - x[1], 200 - x[3]]);
+    return rows.map((x, i) => bar(t0 + i * 900 + (gapAfterAnchor && i >= 2 ? 3 * 86400 : 0), x[0], x[1], x[2], x[3]));
+  };
+  [1, -1].forEach(d => {
+    const keep = L.orderBlocks(mk(false, d), A, 900).filter(o => o.dir === d);
+    const cut = L.orderBlocks(mk(true, d), A, 900).filter(o => o.dir === d);
+    ok('audit #5: ' + (d > 0 ? 'bullish' : 'bearish') + ' block four candles back qualifies when trading is unbroken', keep.length === 1 && keep[0].i === 1, keep);
+    ok('audit #5: ' + (d > 0 ? 'bullish' : 'bearish') + ' block is dropped when a break lies between it and the move', cut.length === 0, cut);
+  });
+}
+// #10: the learn page's worked example matches the chart's own gap rules
+{
+  const t0 = T('2026-11-24T10:00:00Z'), A = [6, 6, 6, 6];   // the page's ATR of 6 dollars
+  const bull = L.fvgs([bar(t0, 3765, 3770, 3764, 3769), bar(t0 + 900, 3769, 3776, 3768, 3775), bar(t0 + 1800, 3775, 3778, 3772.5, 3777), bar(t0 + 2700, 3777, 3778, 3771, 3774)], A, 900).filter(g => g.dir === 1);
+  const bear = L.fvgs([bar(t0, 3757, 3758, 3752.5, 3753), bar(t0 + 900, 3753, 3754, 3746, 3747), bar(t0 + 1800, 3747, 3750, 3744, 3745), bar(t0 + 2700, 3745, 3751, 3744, 3749)], A, 900).filter(g => g.dir === -1);
+  const page = require('fs').readFileSync(require('path').join(__dirname, '..', 'learn', 'order-blocks-and-fair-value-gaps.html'), 'utf8');
+  ok('audit #10: bullish gap 3,770.00-3,772.50, dip to 3,771.00 leaves 3,770.00-3,771.00, 60% filled',
+    bull.length === 1 && bull[0].bot === 3770 && bull[0].top === 3771 && Math.abs(bull[0].filled - 0.6) < 1e-9, bull);
+  ok('audit #10: bearish gap 3,750.00-3,752.50, rally to 3,751.00 leaves 3,751.00-3,752.50, 40% filled',
+    bear.length === 1 && bear[0].bot === 3751 && bear[0].top === 3752.5 && Math.abs(bear[0].filled - 0.4) < 1e-9, bear);
+  ok('audit #10: the learn page states those numbers', /3,770\.00[^<]{0,40}3,771\.00/.test(page) && /60%/.test(page) && /3,751\.00[^<]{0,40}3,752\.50/.test(page) && /40%/.test(page));
+}
 done();

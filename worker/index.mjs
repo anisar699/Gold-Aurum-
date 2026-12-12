@@ -703,9 +703,25 @@ export async function cotRun(env, t = now(), force = false) {
   return r.said;
 }
 
+// An admin who changes their own password (here or on the admin page) is signed out on every other device, and this
+// device gets a new session (site audit 12 Dec 2026 #8: the other devices stayed signed in). Returns the statements to
+// run with the password change and what to do after them: { stmts, cookie, after() }. A customer has one session at a
+// time anyway, so nothing changes for them.
+async function ownPasswordSessions(env, url, me, meHash, t) {
+  if (me.role !== 'admin') return { stmts: [], cookie: null, after: async () => {} };
+  const token = A.randomToken(), hash = await A.tokenHash(token);
+  return {
+    stmts: [env.DB.prepare(A.SQL.adminClear).bind(me.id), env.DB.prepare(A.SQL.adminAdd).bind(me.id, hash, t), env.DB.prepare(A.SQL.rotate).bind(me.id, hash, t)],
+    cookie: A.sessionCookie(me.id, token, url.protocol === 'https:'),
+    // the pages open on the other devices are told at once; this device's page (on the old session) stays open and
+    // carries on with the new cookie
+    after: () => kick(env, me.id, meHash || null, 'password')
+  };
+}
+
 // the signed-in customer's own password: the current one is checked first (wrong tries count towards the same lock as
-// sign-in); the session stays signed in
-async function changePassword(request, env, url, me) {
+// sign-in); the session stays signed in (an admin's: see ownPasswordSessions)
+async function changePassword(request, env, url, me, meHash) {
   if (!sameOrigin(request, url)) return fail(403, 'Wrong origin');
   const b = await readJson(request, 1024), { ip, ua } = client(request), t = now();
   const row = await env.DB.prepare(A.SQL.passCheck).bind(me.id).first();
@@ -721,9 +737,11 @@ async function changePassword(request, env, url, me) {
   const pp = A.passwordProblem(b.password); if (pp) return fail(400, pp);
   if (b.password === cur) return fail(400, 'Choose a password different from the current one');
   // (an admin sign-in code sent for the old password stops working)
+  const own = await ownPasswordSessions(env, url, me, meHash, t);
   await env.DB.batch([env.DB.prepare(A.SQL.setPassword).bind(me.id, await A.hashPassword(b.password)), env.DB.prepare(G.SQL.forget).bind(me.id),
-    env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 1, 'changed the password')]);
-  return json({ ok: true });
+    env.DB.prepare(A.SQL.logLogin).bind(me.id, t, ip, ua, 1, 'changed the password'), ...own.stmts]);
+  await own.after();
+  return json({ ok: true }, 200, own.cookie ? { 'set-cookie': own.cookie } : {});
 }
 
 async function sessionSocket(request, env, url) {
@@ -755,7 +773,7 @@ async function setup(request, env, url) {
 const ROLES = ['user', 'admin'];
 const STATUSES = ['all', 'active', 'expiring', 'expired', 'disabled', 'trial'];
 const TRIAL_SECONDS = 86400;   // a trial account: 24 hours from its creation
-async function admin(request, env, ctx, url, me) {
+async function admin(request, env, ctx, url, me, meHash) {
   const path = url.pathname, m = request.method, t = now(), cut = t - A.SESSION_DAYS * 86400;
   if (m !== 'GET' && !sameOrigin(request, url)) return fail(403, 'Wrong origin');
   if (path === '/api/admin/sales' && m === 'GET') {
@@ -880,13 +898,16 @@ async function admin(request, env, ctx, url, me) {
     if (!self) { reason = reason || 'password'; signOut = true; }
   }
   if (!set.length) return fail(400, 'Nothing to change');
+  // the admin's own new password: their other devices are signed out, this one gets a new session
+  const own = self && 'password' in b ? await ownPasswordSessions(env, url, me, meHash, t) : null;
   if (signOut) { set.push('sid'); vals.push(null); }
   const endAdmin = signOut || ('role' in b && b.role !== 'admin');   // every device of an admin ends with it
   // (a new password also ends any admin sign-in code sent for the old one)
   await env.DB.batch([env.DB.prepare(`UPDATE users SET ${set.map((k, i) => `${k} = ?${i + 2}`).join(', ')} WHERE id = ?1`).bind(id, ...vals),
-    ...('password' in b ? [env.DB.prepare(G.SQL.forget).bind(id)] : []), ...(endAdmin ? [env.DB.prepare(A.SQL.adminClear).bind(id)] : [])]);
+    ...('password' in b ? [env.DB.prepare(G.SQL.forget).bind(id)] : []), ...(endAdmin ? [env.DB.prepare(A.SQL.adminClear).bind(id)] : []), ...(own ? own.stmts : [])]);
   if (reason) await kick(env, id, null, reason);
-  return json({ ok: true });
+  if (own) await own.after();
+  return json({ ok: true }, 200, own && own.cookie ? { 'set-cookie': own.cookie } : {});
 }
 
 // ---------------------------------------------------------------- candle API -------------------------------
@@ -1427,7 +1448,7 @@ async function route(request, env, ctx) {
     if (path === '/api/session' && m === 'GET') return w.user ? json({ ok: true, account: account(w.user), now: now() }) : fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (!w.user) return fail(401, A.REASONS[w.reason], { reason: w.reason });
     if (path === '/api/history' && m === 'GET') return history(url, env, ctx);
-    if (path === '/api/account/password' && m === 'POST') return changePassword(request, env, url, w.user);
+    if (path === '/api/account/password' && m === 'POST') return changePassword(request, env, url, w.user, w.hash);
     if (path === '/api/push') return pushApi(request, env, url, w);
     if (path === '/api/brief' && m === 'GET') return briefApi(env, w.user);
     if (path === '/api/cot' && m === 'GET') return cotApi(env);
@@ -1449,7 +1470,7 @@ async function route(request, env, ctx) {
       const r = await cotRun(env, now(), true);
       return cotApi(env, r);
     }
-    if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, ctx, url, w.user) : fail(403, 'Admins only');
+    if (path.startsWith('/api/admin/')) return isAdmin ? admin(request, env, ctx, url, w.user, w.hash) : fail(403, 'Admins only');
     return fail(404, 'Not found');
   }
   if (!get) return new Response('Method not allowed', { status: 405, headers: NO_STORE });
@@ -1589,6 +1610,7 @@ function withHsts(res, request) {
 
 export default {
   async fetch(request, env, ctx) {
+    A.setCost(env.PBKDF2_ITERATIONS);   // the password hashing cost (worker/auth.mjs)
     try { return withHsts(await route(request, env, ctx), request); }
     catch (e) {
       if (e instanceof HttpError) return withHsts(fail(e.status, e.message), request);

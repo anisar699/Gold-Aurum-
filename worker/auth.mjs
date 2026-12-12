@@ -3,16 +3,27 @@
 // - Passwords: PBKDF2-SHA256 with a random 16-byte salt, stored as "pbkdf2$<iterations>$<salt>$<hash>".
 //   20,000 iterations take about 3 ms, inside the Workers Free plan's 10 ms CPU per request; the admin page
 //   generates long random passwords by default, which is what really protects a leaked table.
+//   The cost can be raised with the Worker variable PBKDF2_ITERATIONS (20,000 to 1,000,000; setCost, called for every
+//   request): each account moves to it at its next correct sign-in (needsRehash), with no reset. Measured on 12 Dec 2026
+//   (Node 22 WebCrypto, CPU per derivation): 20,000 4.7 ms, 40,000 6.4 ms, 60,000 9.4 ms, 100,000 17 ms, 600,000 116 ms.
+//   A sign-in that upgrades a hash, or a password change, derives twice, so on the Free plan's 10 ms the default stays;
+//   on Workers Paid (30 s) a value such as 600,000 fits (site audit 12 Dec 2026 #9).
 // - Sessions: the cookie holds "<user id>.<random token>"; the users table keeps only the token's SHA-256 and
 //   when it was issued. One session per user: a new login replaces the stored hash, so the older device's
 //   cookie stops matching at once, and its open page is told over the session socket.
 //   The exception is the admin role: an admin may be signed in on several devices (the owner's phone and laptop).
 //   Each admin sign-in is also kept in admin_sessions (token hash, issued time; the newest MAX_ADMIN_SESSIONS), and a
 //   cookie is accepted if it is the newest one in users.sid or is listed there. Signing out, a new password set by
-//   another admin, disabling, expiring or removing the role ends all of them.
+//   another admin, disabling, expiring or removing the role ends all of them. An admin who changes their own password
+//   keeps only the device they changed it on, with a new session (site audit 12 Dec 2026 #8).
 import { sha256 } from './security.mjs';
 
-export const PBKDF2_ITERATIONS = 20000;
+export const PBKDF2_ITERATIONS = 20000;   // the default cost (see the top of this file)
+const COST_MIN = 20000, COST_MAX = 1000000;
+let cost = PBKDF2_ITERATIONS;
+// the cost for new hashes: the Worker variable PBKDF2_ITERATIONS when it is a whole number in range, else the default
+export function setCost(v) { const n = Number(v); cost = Number.isInteger(n) && n >= COST_MIN && n <= COST_MAX ? n : PBKDF2_ITERATIONS; return cost; }
+export const passwordCost = () => cost;
 export const SESSION_DAYS = 30;
 export const COOKIE = 'aurum_session';
 export const MAX_FAILS = 5;          // wrong passwords in a row before the account is locked for a while
@@ -36,7 +47,7 @@ async function derive(password, salt, iterations) {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256));
 }
-export async function hashPassword(password, iterations = PBKDF2_ITERATIONS) {
+export async function hashPassword(password, iterations = cost) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   return `pbkdf2$${iterations}$${b64url(salt)}$${b64url(await derive(password, salt, iterations))}`;
 }
@@ -48,17 +59,17 @@ export function sameBytes(a, b) {
 }
 export async function verifyPassword(password, stored) {
   const p = String(stored || '').split('$');
-  if (p.length !== 4 || p[0] !== 'pbkdf2' || !(+p[1] > 0 && +p[1] <= 1000000)) return false;
+  if (p.length !== 4 || p[0] !== 'pbkdf2' || !(+p[1] > 0 && +p[1] <= COST_MAX)) return false;
   try { return sameBytes(await derive(password, fromB64url(p[2]), +p[1]), fromB64url(p[3])); } catch { return false; }
 }
 // a stored hash made with another iteration count (or another scheme) is replaced at the next correct sign-in, so a
-// change of PBKDF2_ITERATIONS reaches every account without a reset (site audit R2)
+// change of the cost reaches every account without a reset (site audit R2); a failed sign-in leaves it as it is
 export function needsRehash(stored) {
   const p = String(stored || '').split('$');
-  return p.length !== 4 || p[0] !== 'pbkdf2' || +p[1] !== PBKDF2_ITERATIONS;
+  return p.length !== 4 || p[0] !== 'pbkdf2' || +p[1] !== cost;
 }
 // spends the same work as a real check, so an unknown username answers no faster than a wrong password
-export async function dummyVerify(password) { await derive(String(password || ''), new Uint8Array(16), PBKDF2_ITERATIONS); }
+export async function dummyVerify(password) { await derive(String(password || ''), new Uint8Array(16), cost); }
 
 export const tokenHash = token => sha256(token, 'hex');
 
@@ -189,6 +200,8 @@ export const SQL = {
   adminDel: 'DELETE FROM admin_sessions WHERE user_id = ?1 AND hash = ?2',
   adminClear: 'DELETE FROM admin_sessions WHERE user_id = ?1',
   signOut: 'UPDATE users SET sid = NULL WHERE id = ?1',
+  // a new session for the device the user is on (after an admin changes their own password)
+  rotate: 'UPDATE users SET sid = ?2, sid_at = ?3 WHERE id = ?1',
   signOutIf: 'UPDATE users SET sid = NULL WHERE id = ?1 AND sid = ?2',
   logLogin: 'INSERT INTO logins (user_id, t, ip, ua, ok, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
   logins: 'SELECT t, ip, ua, ok, why FROM logins WHERE user_id = ?1 ORDER BY t DESC LIMIT 50',

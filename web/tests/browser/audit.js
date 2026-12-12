@@ -236,11 +236,16 @@ const tick = (mid, ms) => ({ symbol: 'XAUUSD', mid, bid: mid - 0.07, ask: mid + 
     const B = S.bars['30m'], rolled = { est: B[39].est === true, open: B[39].open, n: closedBars('30m').length };
     putBar('30m', { t: base + 39 * sec, o: 10, h: 11.5, l: 9, c: 11, v: 2 }, true);
     const settled = { est: !!B[39].est, c: B[39].c, n: closedBars('30m').length };
+    // after a break in trading (here two days) the old open candle ended with the market: final, as before
+    S.bars['30m'] = mk(40, i => i === 39 ? { open: true } : {});
+    putBar('30m', { t: base + 39 * sec + 2 * 86400, o: 10, h: 11, l: 9, c: 10.5, v: 1, open: true }, false);
+    const gap = { est: !!S.bars['30m'][39].est, n: closedBars('30m').length };
     S.bars['30m'] = keep;
-    return { midEst, twelve, rolled, settled };
+    return { midEst, twelve, rolled, settled, gap };
   });
   ok('audit 12 Dec #1: an unconfirmed candle anywhere stops the confirmed series there (one 20 back, or 12 quote-only candles)', a1.midEst === 20 && a1.twelve === 28, a1);
   ok('audit 12 Dec #1: a provider open candle stays unconfirmed when the next opens, until the provider closes it', a1.rolled.est && a1.rolled.open === false && a1.rolled.n === 39 && !a1.settled.est && a1.settled.c === 11 && a1.settled.n === 40, a1);
+  ok('audit 12 Dec #1: across a break in trading the provider\'s last open candle is final when the next opens', !a1.gap.est && a1.gap.n === 40, a1.gap);
 
   // #3: the series keeps the newest MAXBARS candles whatever arrives
   const a3 = await R2.p.evaluate(() => {

@@ -5139,8 +5139,9 @@ details.sa-more summary:hover { color: var(--fg); }
     if (!last || bar.t > last.t) {
       // a candle built from live quotes is only an estimate until biquote's own candle replaces it
       // (site audit 12 Dec 2026 #1: a provider's open candle that no quote touched used to become final here, when the
-      // next one opened; it stays unconfirmed too, until the provider's closed candle or a reload settles it)
-      if (last) { if (last.open) last.est = true; last.open = false; }
+      // next one opened; it stays unconfirmed too, until the provider's closed candle or a reload settles it). After a
+      // break in trading (the weekend, the daily pause) the candle ended with the market, so it is final as before.
+      if (last) { if (last.open && (last.qts || bar.t - last.t <= Math.min(TF[tf].sec, 86400))) last.est = true; last.open = false; }
       B.push(bar); if (B.length > MAXBARS) { B.shift(); bumped(tf, true); } else bumped(tf, false);
       return;
     }

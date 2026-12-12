@@ -86,17 +86,24 @@ const ADVICE = /\b(you should|we recommend|recommend(ed|s)?|consider (buying|sel
 const UPW = /\b(up|rise[sn]?|rising|rose|gain(s|ed|ing)?|higher|climb(s|ed|ing)?|advanc(e|es|ed|ing)|rall(y|ies|ied|ying)|jump(s|ed|ing)?|surg(e|es|ed|ing)|firm(s|ed|er|ing)?|rebound(s|ed|ing)?)\b/i;
 const DNW = /\b(down|fall(s|ing|en)?|fell|drop(s|ped|ping)?|lower|declin(e|es|ed|ing)|slip(s|ped|ping)?|los(e|es|ing|t)|slid(e|es|ing)?|sink(s|ing)?|sank|tumbl(e|es|ed|ing)|weak(er|ens|ened|ening)?|eas(e|es|ed|ing)|retreat(s|ed|ing)?|sell-?off)\b/i;
 // The day's direction (site audit F8): a clause that speaks of the day's move must not say the opposite of the facts.
-// In the headline every clause counts except one about the trend on a timeframe ("trend up on every timeframe"); in the
-// summary and the watch list, a clause with a percentage or "on the day". A flat day (under 0.01%) is not checked.
+// In the headline every clause counts; in the summary and the watch list, a clause with a percentage or "on the day".
+// Only the part of a clause that is about the trend on a timeframe ("trend up on every timeframe") may go the other way:
+// a clause is cut at the words that join two statements (as, while, but, and…), and a part is let through for the
+// trend only when it says nothing about the day as well (site audit 12 Dec 2026 #7: "Gold rises today as the hourly
+// trend turns" passed whole on a down day). A flat day (under 0.01%) is not checked. Signed percentages are checked
+// in guard.
+const DAYW = /\b(today|on the day|day's|session)\b|%/i;
+const TRENDY = /trend|ema|timeframe|\b(1m|5m|15m|30m|1h|4h|1d|daily|weekly|hourly)\b|structure|bos|choch|rsi/i;
 function direction(b, f) {
   const pct = f.day && Number.isFinite(f.day.changePct) ? f.day.changePct : 0;
   if (Math.abs(pct) < 0.01) return null;
   const wrong = pct > 0 ? DNW : UPW;
   // clauses end at a comma or full stop that is not inside a number ("3,768.91", "1.25%"), at ; : ! ? and at a dash
   const clauses = t => String(t).split(/,(?!\d)|\.(?!\d)|[;:!?\n]|\s[–—-]\s/);
-  const trendy = /trend|ema|timeframe|\b(1m|5m|15m|30m|1h|4h|1d|daily|weekly|hourly)\b|structure|bos|choch|rsi/i;
-  for (const c of clauses(b.headline)) if (!trendy.test(c) && wrong.test(c)) return 'direction ' + c.trim();
-  for (const c of clauses([b.summary].concat(b.watch).join('\n'))) if (/%|on the day|today's move|day's change/i.test(c) && wrong.test(c)) return 'direction ' + c.trim();
+  const parts = c => c.split(/\b(?:as|while|whereas|but|and|though|although|with|after|yet|even if)\b/i);
+  const bad = c => parts(c).some(p => wrong.test(p) && (!TRENDY.test(p) || DAYW.test(p)));
+  for (const c of clauses(b.headline)) if (bad(c)) return 'direction ' + c.trim();
+  for (const c of clauses([b.summary].concat(b.watch).join('\n'))) if (/%|on the day|today's move|day's change/i.test(c) && bad(c)) return 'direction ' + c.trim();
   return null;
 }
 // a written brief is kept only if each price in it is one of the facts' (two decimals within a cent; a whole number
@@ -112,12 +119,18 @@ export function guard(b, f) {
   // dates and clock times are not prices
   const nums = text.replace(/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?( \d{4})?\b/g, ' ');
   const P = factPrices(f);
-  for (const m of nums.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(\s*%)?/g)) {
-    const v = +(m[1].replace(/,/g, '') + (m[2] || ''));
-    if (m[3]) { if (Math.abs(Math.abs(v) - Math.abs(f.day.changePct)) > 0.051) return 'percent ' + m[0]; continue; }
+  // a sign written before a percentage (+1.25%, -1.25%, −1.25% with the Unicode minus) must be the day's own; a minus
+  // right after a digit is a range ("1.20-1.25%"), not a sign
+  for (const m of nums.matchAll(/(?<![\d.,])([+\-\u2212])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(\s*%)?/g)) {
+    const v = +(m[2].replace(/,/g, '') + (m[3] || ''));
+    if (m[4]) {
+      if (Math.abs(Math.abs(v) - Math.abs(f.day.changePct)) > 0.051) return 'percent ' + m[0];
+      if (m[1] && Math.abs(f.day.changePct) >= 0.01 && (m[1] === '+') !== (f.day.changePct > 0)) return 'percent sign ' + m[0];
+      continue;
+    }
     if (v < 500) continue;   // timeframes, RSI, counts, years
-    const tol = m[2] ? 0.011 : 1.0;
-    if (!m[2] && v % 100 === 0 && (v === Math.floor(f.price / 100) * 100 || v === Math.ceil(f.price / 100) * 100)) continue;
+    const tol = m[3] ? 0.011 : 1.0;
+    if (!m[3] && v % 100 === 0 && (v === Math.floor(f.price / 100) * 100 || v === Math.ceil(f.price / 100) * 100)) continue;
     if (!P.some(p => Math.abs(p - v) <= tol)) return 'price ' + m[0];
   }
   return null;

@@ -1570,11 +1570,13 @@ details.sa-more summary:hover { color: var(--fg); }
     for (var i = 3; i < B.length; i++) {
       var a = atr[i]; if (!a || !contiguous(B, i, 3, sec)) continue;
       var b = B[i], body = Math.abs(b.c - b.o), j;
+      // the block is the last opposite candle among the four before the move, and no break in trading may lie between
+      // it and the move either (site audit 12 Dec 2026 #5: only the three candles before the move were checked)
       if (b.c > b.o && body > 1.25 * a && b.c > Math.max(B[i - 1].h, B[i - 2].h, B[i - 3].h)) {
-        for (j = i - 1; j >= Math.max(0, i - 4); j--) if (B[j].c < B[j].o) { res.push({ dir: 1, i: j, top: B[j].h, bot: B[j].l, made: i }); break; }
+        for (j = i - 1; j >= Math.max(0, i - 4); j--) if (B[j].c < B[j].o) { if (contiguous(B, i, i - j, sec)) res.push({ dir: 1, i: j, top: B[j].h, bot: B[j].l, made: i }); break; }
       }
       if (b.c < b.o && body > 1.25 * a && b.c < Math.min(B[i - 1].l, B[i - 2].l, B[i - 3].l)) {
-        for (j = i - 1; j >= Math.max(0, i - 4); j--) if (B[j].c > B[j].o) { res.push({ dir: -1, i: j, top: B[j].h, bot: B[j].l, made: i }); break; }
+        for (j = i - 1; j >= Math.max(0, i - 4); j--) if (B[j].c > B[j].o) { if (contiguous(B, i, i - j, sec)) res.push({ dir: -1, i: j, top: B[j].h, bot: B[j].l, made: i }); break; }
       }
     }
     var alive = res.filter(function (ob) {
@@ -2666,18 +2668,22 @@ details.sa-more summary:hover { color: var(--fg); }
     return null;
   }
   // the confirmed candles of a timeframe, for everything that marks structure (swings, breaks, sweeps, zones, order
-  // blocks, gaps) on the chart and in the setup analyzer alike. The series ends at the first of its newest candles
-  // that is not final: one built from our own quotes that biquote has not replaced, or one the provider still marks
-  // open. Elapsed time alone does not close a candle while the market is open; while it is closed the provider's
+  // blocks, gaps) on the chart and in the setup analyzer alike. The series ends at the first candle, however far
+  // back, that is not final: one built from our own quotes that biquote has not replaced, or one the provider still
+  // marks open. Elapsed time alone does not close a candle while the market is open; while it is closed the provider's
   // last open candle is final (biquote keeps Friday's last candle open all weekend). In a recording (snapshot, saved
   // copy, the demo) an open candle is final if its time was up when it was recorded, else partial and left out.
+  // Site audit 12 Dec 2026 #1: only the newest eight were looked at, so an estimate further back than that entered the
+  // confirmed series. The whole series is read now; a candle overdue for the provider's close asks for the timeframe
+  // again (saOverdue, once a minute) and the summary says how many candles the structure is waiting for.
   function closedBars(tf) {
     var B = S.bars[tf]; if (!B || !B.length) return [];
     var now = Date.now() / 1000, sec = TF[tf].sec, cap = capturedAt(tf), end = B.length;
-    for (var k = Math.max(0, B.length - 8); k < B.length; k++) {
+    for (var k = 0; k < B.length; k++) {
       var b = B[k], final = cap ? cap / 1000 >= b.t + sec : S.market === 'closed' && k === B.length - 1 && now >= b.t + sec;
       if (b.est || (b.open && !final)) { end = k; break; }
     }
+    if (end < B.length - 1 && S.src === 'biquote' && now > B[end].t + sec + 20) saOverdue(tf);
     return end === B.length ? B : B.slice(0, end);
   }
   function analyze() {
@@ -2690,9 +2696,13 @@ details.sa-more summary:hover { color: var(--fg); }
     // rating still include those candles, shown as "live bar" (or a partial candle in a recording).
     var Bc = closedBars(S.tf), forming = Bc.length < B.length;
     var sw = swings(Bc, sn), st = structure(Bc, sw, sn);
+    // zones and equal highs and lows are sized by the ATR of the confirmed candles (the one the other timeframes' zones
+    // use, zonesFor), so a forming candle's wick does not move a zone's edges (site audit 12 Dec 2026 #4). The live ATR
+    // (atr) stays for the readout and for distances from the current price.
+    var nl = Bc.length - 1, catr = nl >= 0 ? I.atr[nl] || (Bc[nl].h - Bc[nl].l) || 1 : atr;
     var A = {
-      B: B, I: I, price: price, atr: atr, forming: forming, nc: Bc.length, sw: sw, ms: st, sr: srZones(Bc, sw, atr, price), ob: orderBlocks(Bc, I.atr, sec), fvg: fvgs(Bc, I.atr, sec, B.slice(Bc.length)),
-      eq: equalLevels(Bc, sw, atr), fib: fib(B), liq: liqModel(Bc, price, sw), piv: pivotsFromDaily(S.bars['1D'], (S.src === 'snapshot' ? S.snapAt : Date.now()) / 1000, sec), rating: rate(B, I)
+      B: B, I: I, price: price, atr: atr, catr: catr, forming: forming, nc: Bc.length, sw: sw, ms: st, sr: srZones(Bc, sw, catr, price), ob: orderBlocks(Bc, I.atr, sec), fvg: fvgs(Bc, I.atr, sec, B.slice(Bc.length)),
+      eq: equalLevels(Bc, sw, catr), fib: fib(B), liq: liqModel(Bc, price, sw), piv: pivotsFromDaily(S.bars['1D'], (S.src === 'snapshot' ? S.snapAt : Date.now()) / 1000, sec), rating: rate(B, I)
     };
     A.swp = sweeps(Bc, sw, sn);
     A.swl = swingMarks(sw);
@@ -3574,7 +3584,8 @@ details.sa-more summary:hover { color: var(--fg); }
   function renderSide() {
     var A = S.A; if (!A) return;
     var R = A.rating;
-    $('sumTf').textContent = S.tf + ' chart' + (A.forming ? (S.src === 'biquote' ? ' · includes live bar' : ' · last candle partial') : '');
+    var held = A.B.length - A.nc;
+    $('sumTf').textContent = S.tf + ' chart' + (A.forming ? (S.src === 'biquote' ? (held > 1 ? ' · structure waits for ' + (held - 1) + ' unconfirmed candle' + (held > 2 ? 's' : '') : ' · includes live bar') : ' · last candle partial') : '');
     $('verdict').textContent = R.label;
     $('verdict').style.color = R.score >= 0.1 ? C.up : R.score <= -0.1 ? C.down : C.fg;
     drawGauge(R.score);
@@ -4436,12 +4447,7 @@ details.sa-more summary:hover { color: var(--fg); }
     }, 1500);
   }
   // the setup analyzer reads the same confirmed candles as the chart (closedBars); an overdue one is fetched again
-  function saBars(tf) {
-    var B = S.bars[tf]; if (!B || !B.length) return [];
-    var Bc = closedBars(tf), end = Bc.length;
-    if (end < B.length - 1 && Date.now() / 1000 > B[end].t + TF[tf].sec + 20) saOverdue(tf);
-    return Bc;
-  }
+  function saBars(tf) { return closedBars(tf); }
   // a candle past its close that the provider has not confirmed: ask biquote for the timeframe again (once a minute)
   function saOverdue(tf) {
     var t = Date.now(); SA.reload = SA.reload || {};
@@ -5055,29 +5061,33 @@ details.sa-more summary:hover { color: var(--fg); }
   function ago(ms) { var a = Math.max(0, Math.round(ms / 1000)); return a < 60 ? a + 's ago' : a < 3600 ? Math.round(a / 60) + 'm ago' : Math.round(a / 3600) + 'h ago'; }
   function setStatus(s, text) { var el = $('status'); if (el.dataset.s !== s) el.dataset.s = s; put('statusText', text); }
   function liveNow() { return S.lastAdv > 0 && S.lastAdv > S.hubOpenAt && S.hubUp; }
-  function tickStatus() {
-    if (S.demo) { setStatus(S.demo.state === 'error' ? 'offline' : S.demo.state === 'ready' ? 'snapshot' : 'connecting', S.demo.state === 'error' ? 'Demo unavailable' : S.demo.state === 'ready' ? 'Recorded' : 'Loading');
-      put('age', S.demo.state === 'ready' && S.snapAt ? 'recorded up to ' + dayTime(S.snapAt) + ' ' + tzShort(S.snapAt) : ''); return; }
-    if (S.src === 'snapshot') { setStatus('snapshot', 'Snapshot'); put('age', dayTime(S.snapAt)); return; }
+  // the feed's state in words, for the status pill and the age beside it, and for a shared chart picture (chartPicture),
+  // so a picture never says live when the page does not (site audit 12 Dec 2026 #6): { s, text, age }, or null before
+  // any source is chosen
+  function statusNow() {
+    if (S.demo) return { s: S.demo.state === 'error' ? 'offline' : S.demo.state === 'ready' ? 'snapshot' : 'connecting', text: S.demo.state === 'error' ? 'Demo unavailable' : S.demo.state === 'ready' ? 'Recorded' : 'Loading',
+      age: S.demo.state === 'ready' && S.snapAt ? 'recorded up to ' + dayTime(S.snapAt) + ' ' + tzShort(S.snapAt) : '' };
+    if (S.src === 'snapshot') return { s: 'snapshot', text: 'Snapshot', age: dayTime(S.snapAt) };
     // short status words, so the phone's price row keeps them whole; the detail is in the age (site audit F6)
-    if (S.src === 'cache') { setStatus('offline', 'Offline'); put('age', 'saved candles · ' + dayTime(S.cacheAt)); return; }
-    if (!S.src) return;
-    if (navigator.onLine === false) { setStatus('offline', 'Offline'); put('age', S.tick ? 'last quote ' + dayTime(S.tick.ts) : ''); return; }
+    if (S.src === 'cache') return { s: 'offline', text: 'Offline', age: 'saved candles · ' + dayTime(S.cacheAt) };
+    if (!S.src) return null;
+    if (navigator.onLine === false) return { s: 'offline', text: 'Offline', age: S.tick ? 'last quote ' + dayTime(S.tick.ts) : '' };
     var wait = Math.ceil((net.coolUntil - Date.now()) / 1000);
     var stale = (S.stale[S.tf] ? ' · history refresh failed' : '') + (wait > 0 ? ' · the feed asked us to wait, retry in ' + wait + 's' : ''), recv = S.tick ? 'quote ' + ago(mono() - S.tick.recv) : '';
-    if (S.market === 'closed') { setStatus('closed', 'Market closed'); put('age', (S.tick ? 'last ' + dayTime(S.tick.ts) : '') + stale); return; }
-    if (!S.hubUp) { if (S.hubEver) setStatus('offline', 'Reconnecting'); else setStatus('connecting', 'Connecting'); put('age', recv + stale); return; }
-    if (!liveNow()) { setStatus('delayed', 'Waiting'); put('age', 'for ticks' + (recv ? ' · ' + recv : '') + stale); return; }
+    if (S.market === 'closed') return { s: 'closed', text: 'Market closed', age: (S.tick ? 'last ' + dayTime(S.tick.ts) : '') + stale };
+    if (!S.hubUp) return S.hubEver ? { s: 'offline', text: 'Reconnecting', age: recv + stale } : { s: 'connecting', text: 'Connecting', age: recv + stale };
+    if (!liveNow()) return { s: 'delayed', text: 'Waiting', age: 'for ticks' + (recv ? ' · ' + recv : '') + stale };
     // quotes arriving but carrying an old provider time: Delayed, with the quote's own time (a clock far ahead of the
     // quotes, when the server's time is unknown, could be either: said so)
     var lag = quoteLag();
-    if (lag > LAG_MAX || lag < -LAG_MAX) {
-      setStatus('delayed', lag > 0 ? (CLOCK.known ? 'Delayed' : 'Delayed or clock off') : 'Device clock off');
-      put('age', 'quote time ' + dayTime(S.tick.ts) + ' · ' + lagText(lag) + stale); return;
-    }
+    if (lag > LAG_MAX || lag < -LAG_MAX)
+      return { s: 'delayed', text: lag > 0 ? (CLOCK.known ? 'Delayed' : 'Delayed or clock off') : 'Device clock off', age: 'quote time ' + dayTime(S.tick.ts) + ' · ' + lagText(lag) + stale };
     var age = mono() - S.lastAdv;
-    put('age', ago(age) + stale);
-    if (age < 30000) setStatus('live', 'Live'); else setStatus('delayed', 'Delayed');
+    return age < 30000 ? { s: 'live', text: 'Live', age: ago(age) + stale } : { s: 'delayed', text: 'Delayed', age: ago(age) + stale };
+  }
+  function tickStatus() {
+    var st = statusNow(); if (!st) return;
+    setStatus(st.s, st.text); put('age', st.age);
   }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
   // full view hides the quote bar, so the chart carries its own status, rating and costs
@@ -5128,14 +5138,19 @@ details.sa-more summary:hover { color: var(--fg); }
     var last = B[B.length - 1];
     if (!last || bar.t > last.t) {
       // a candle built from live quotes is only an estimate until biquote's own candle replaces it
-      if (last) { if (last.open && last.qts) last.est = true; last.open = false; }
+      // (site audit 12 Dec 2026 #1: a provider's open candle that no quote touched used to become final here, when the
+      // next one opened; it stays unconfirmed too, until the provider's closed candle or a reload settles it)
+      if (last) { if (last.open) last.est = true; last.open = false; }
       B.push(bar); if (B.length > MAXBARS) { B.shift(); bumped(tf, true); } else bumped(tf, false);
       return;
     }
     // older than the newest bucket: only a closed candle may fill a gap (an open one there is a stale revision)
-    if (bar.t < B[0].t) { if (!closed) return; bar.open = false; B.unshift(bar); if (B.length > MAXBARS) B.pop(); bumped(tf, true); return; }
+    // the series keeps the newest MAXBARS candles whatever arrives (site audit 12 Dec 2026 #3: a closed candle older
+    // than a full window pushed the newest one out): one older than a full window is left out, and a filled gap drops
+    // the oldest candle, never the newest
+    if (bar.t < B[0].t) { if (!closed || B.length >= MAXBARS) return; bar.open = false; B.unshift(bar); bumped(tf, true); return; }
     var i = bsearch(B, bar.t);
-    if (B[i].t !== bar.t) { if (!closed) return; bar.open = false; B.splice(i + 1, 0, bar); bumped(tf, true); return; }
+    if (B[i].t !== bar.t) { if (!closed) return; bar.open = false; B.splice(i + 1, 0, bar); if (B.length > MAXBARS) B.shift(); bumped(tf, true); return; }
     var cur = B[i];
     if (!closed && i === B.length - 1 && cur.open) {
       // a bar built from the first quote seen mid-bucket takes the provider's real open
@@ -5357,21 +5372,24 @@ details.sa-more summary:hover { color: var(--fg); }
   // 6 Dec it no longer had Friday's last ones, the daily one among them), never after its newest candle.
   // A forming bar keeps a close fresher than the request.
   // win: the provider window [first, last] (inc), or the last one seen (pw) when only stored rows are merged.
+  // Stored candles are marked (store: true): a stored copy's "closed" is the archive's word, not the provider's, so it
+  // never stops the provider's own copy, open or not, or a forming candle's live close (site audit 12 Dec 2026 #2: a
+  // stored closed copy replaced the provider's open one and the newer live close, and froze the candle).
   function mergeHistory(cur, inc, started, low, pw) {
     cur = cur || []; inc = inc || [];
     var first = inc.length ? inc[0].t : pw ? pw[0] : Infinity, lastT = inc.length ? inc[inc.length - 1].t : pw ? pw[1] : -Infinity, map = new Map(), i;
-    (low || []).forEach(function (b) { if (b.t < first || b.t <= lastT) map.set(b.t, b); });
+    (low || []).forEach(function (b) { if (b.t < first || b.t <= lastT) { b.store = true; map.set(b.t, b); } });
     // a candle the provider's window does not mention keeps its place if it was confirmed (a sparse answer is not a
     // deletion); only estimates built from our own quotes give way inside the window
     cur.forEach(function (b) { if (!inc.length || b.t < first || b.t > lastT || (!b.open && !b.est && !b.qts)) map.set(b.t, b); });
     // inside it the provider's window wins, except that an open copy (often a response that left before the candle
     // closed) never reopens or rewrites a candle the provider has already closed for us; our own estimates give way
-    inc.forEach(function (b) { var had = map.get(b.t); if (b.open && had && had.open === false && !had.est) return; map.set(b.t, b); });
+    inc.forEach(function (b) { var had = map.get(b.t); if (b.open && had && had.open === false && !had.est && !had.store) return; map.set(b.t, b); });
     var out = Array.from(map.values()).sort(function (a, b) { return a.t - b.t; });
-    var tail = null;
+    // a forming candle keeps a close fresher than the request, on the row the merge kept for that time
+    var tail = null, nb = inc.length ? map.get(lastT) : null;
     if (inc.length) cur.forEach(function (b) { if (b.t === lastT) tail = b; });
-    var nb = inc.length ? inc[inc.length - 1] : null;
-    if (tail && nb && tail.qts && tail.qts > started && nb.open) {
+    if (tail && nb && tail !== nb && tail.qts && tail.qts > started && nb.open) {
       nb.c = tail.c; nb.h = Math.max(nb.h, tail.h); nb.l = Math.min(nb.l, tail.l); nb.qts = tail.qts;
     }
     return out.slice(-MAXBARS);
@@ -6026,9 +6044,8 @@ details.sa-more summary:hover { color: var(--fg); }
     // a narrow chart (a phone) puts the note under the address instead of beside it
     var narrow = W / k < 460, foot = Math.round((narrow ? 46 : 30) * k);
     var c = document.createElement('canvas'); c.width = W; c.height = shot.height + head + foot;
-    var x = c.getContext('2d'), B = S.bars[S.tf], t = S.tick;
-    var last = t ? t.mid : B && B.length ? B[B.length - 1].c : null;
-    var at = t && t.ts ? t.ts : B && B.length ? B[B.length - 1].t * 1000 : Date.now();
+    var x = c.getContext('2d'), B = S.bars[S.tf], t = S.tick, info = pictureStatus();
+    var last = info.price;
     x.fillStyle = C.frame; x.fillRect(0, 0, W, c.height);
     x.drawImage(shot, 0, head);
     x.fillStyle = C.line; x.fillRect(0, head - Math.max(1, Math.round(k)), W, Math.max(1, Math.round(k))); x.fillRect(0, head + shot.height, W, Math.max(1, Math.round(k)));
@@ -6047,14 +6064,14 @@ details.sa-more summary:hover { color: var(--fg); }
     if (last != null && isFinite(last)) {
       x.fillStyle = C.fg; x.font = '600 ' + Math.round(16 * k) + 'px ' + MONO; x.fillText(fmt(last), px, y1);
       px += x.measureText(fmt(last)).width + Math.round(8 * k);
-      if (t && isFinite(t.pct) && S.market !== 'closed') {
+      if (info.live && t && isFinite(t.pct)) {
         var pc = (t.pct >= 0 ? '+' : '') + t.pct.toFixed(2) + '%';
         x.fillStyle = t.pct >= 0 ? C.up : C.down; x.font = '500 ' + Math.round(12 * k) + 'px ' + MONO;
         if (px + x.measureText(pc).width <= W - pad) x.fillText(pc, px, y1);   // left out when it would run off the edge
       }
     }
     x.fillStyle = C.muted; x.font = '500 ' + Math.round(11 * k) + 'px ' + MONO;
-    x.fillText(dayTime(at) + ' ' + tzShort(at) + ' · ' + (S.src === 'biquote' ? 'live spot price' : S.src === 'snapshot' ? 'saved snapshot' : 'recorded candles'), lx, y2);
+    x.fillText(info.line, lx, y2);
     // below the chart: the address, and what the picture is
     var fy = head + shot.height + Math.round(20 * k);
     x.fillStyle = C['gold-soft']; x.font = '600 ' + Math.round(12.5 * k) + 'px ' + DISPLAY; x.fillText(SITE_HOST, pad, fy);
@@ -6062,6 +6079,22 @@ details.sa-more summary:hover { color: var(--fg); }
     if (narrow) x.fillText('Chart picture · not financial advice', pad, fy + Math.round(16 * k));
     else { x.textAlign = 'right'; x.fillText('Chart picture · not financial advice', W - pad, fy); }
     return c;
+  }
+  // what the picture's price is and how fresh, in the page's own status words: "live spot price" only while the page
+  // says Live; otherwise the state (Market closed, Reconnecting, Delayed…) with the quote's time, or, with no quote,
+  // the timeframe's last candle and its time. { price, line, live }
+  function pictureStatus() {
+    var B = S.bars[S.tf], t = S.tick, st = statusNow(), b = B && B.length ? B[B.length - 1] : null;
+    var when = function (ms) { return dayTime(ms) + ' ' + tzShort(ms); };
+    var candle = b ? S.tf + ' candle of ' + when(b.t * 1000) + ', its close' : 'no price yet';
+    if (S.src !== 'biquote' || S.demo) {
+      var what = S.demo ? 'recorded candles (demo)' : S.src === 'snapshot' ? 'saved snapshot' : S.src === 'cache' ? 'saved candles, offline' : 'recorded candles';
+      return { price: b ? b.c : null, live: false, line: candle + ' · ' + what };
+    }
+    if (st && st.s === 'live' && t) return { price: t.mid, live: true, line: when(t.ts) + ' · live spot price' };
+    var word = st ? st.text : 'Not live';
+    if (t) return { price: t.mid, live: false, line: word + ' · last quote ' + when(t.ts) };
+    return { price: b ? b.c : null, live: false, line: word + ' · no quote · ' + candle };
   }
   function pictureName() {
     var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
